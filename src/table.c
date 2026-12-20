@@ -1,3 +1,37 @@
+/* 1436:0CDE. Reset the level and the 281 part descriptors. */
+#include "parts.h"
+
+extern int action, level_state, level_dirty;
+extern char level_name[], level_author[], status_color, player_color;
+void mouse_04d8(int);
+void ov64_89(void);
+void ov65_61(void);
+void ov60_4d(void);
+
+void reset_level(void)
+{
+    origin_x = 0;
+    origin_y = 0;
+    ov64_89();
+    clear_parts();
+    ov65_61();
+    ov60_4d();
+    level_state = 0;
+    head_a = tail_a = 0;
+    head_b = tail_b = 0;
+    head_c = tail_c = 0;
+    reset_parts();
+    level_name[0] = 0;
+    level_author[0] = 0;
+    status_color = 0;
+    player_color = 3;
+    level_dirty = 1;
+    saved_x = origin_x;
+    saved_y = origin_y;
+    action = IDLE;
+    mouse_04d8(-1);
+}
+
 /* 1436:0D7A. Two operations supplied by overlay 68. */
 void prepare_entry(int index);
 void clear_entry(int index);
@@ -7,7 +41,7 @@ void overlay_clear(int index);
 void prepare_all(void)
 {
     int i;
-    for (i = 0; i < 281; i++)
+    for (i = 0; i < PART_TYPE_COUNT; i++)
         prepare_entry(i);
 }
 
@@ -20,7 +54,7 @@ void prepare_entry(int index)
 void clear_all(void)
 {
     int i;
-    for (i = 0; i < 281; i++)
+    for (i = 0; i < PART_TYPE_COUNT; i++)
         clear_entry(i);
 }
 

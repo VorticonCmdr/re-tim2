@@ -14,10 +14,15 @@ def word(data, pos):
     return unpack_from('<H', data, pos)[0]
 
 
-def relocations(data):
+def relocation_records(data):
+    """Keep the original MZ offset and paragraph in linker order."""
     table = word(data, 24)
     for i in range(word(data, 6)):
-        off, seg = unpack_from('<HH', data, table + i * 4)
+        yield unpack_from('<HH', data, table + i * 4)
+
+
+def relocations(data):
+    for off, seg in relocation_records(data):
         yield 16 * seg + off
 
 

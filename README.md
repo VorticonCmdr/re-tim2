@@ -38,22 +38,24 @@ Offsets below are inclusive file offsets in the installed executable.
 | Source | File range | Functions | Exact bytes |
 | --- | --- | ---: | ---: |
 | src/main.c | 19766–1980E | 1 | 169 |
+| src/init.c | 1980F–19BE4 | 2 | 982 |
 | src/startup.c | 19BE5–1A00A | 7 | 1,062 |
-| src/table.c | 1A4DA–1A538 | 4 | 95 |
+| src/loop.c | 1A00B–1A43D | 3 | 1,075 |
+| src/table.c | 1A43E–1A538 | 5 | 251 |
 | src/parts.c | 1A539–1AA21 | 11 | 1,257 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code** | | **34** | **3,490** |
-| src/startup.c literals | 4B52C–4B5A4 | | 121 |
+| **Game code** | | **40** | **5,703** |
+| src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 70 relocation sites in the partial link match. The Borland startup
+All 190 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
 
 Names and types are inferred. For example, the part free list uses
 186-byte records, and the table at DS:04BA indexes 72-byte descriptors.
-The size checks in parts.c enforce both layouts. The code intentionally
+The size checks in parts.h enforce both layouts. The code intentionally
 preserves the original compiler's behavior, including legacy file handling
 and a calibration loop that reads uninitialized stack bytes. This source
 is for the 16-bit Borland target.
@@ -66,10 +68,34 @@ The mapper parses 34 overlays, 311 stub entries and 3,070 overlay fixups.
 The calls listing shows candidates with a relocated far-call operand.
 It omits near calls and indirect dispatch.
 
-Segment 1436 has two remaining gaps, using exclusive ends here.
+### Segment 1436 is complete
 
-- 0x1980F–0x19BE5 contains initialization and cleanup.
-- 0x1A00B–0x1A4DA contains the game loop and related routines.
+The FBOV record at index 8 spans 1436:0006 through 1436:12C1 inclusive.
+All 29 functions match across 4,796 consecutive bytes, with SHA-256
+`1c5accea3dda5f8d44e86e952246b43724cdde0ea22ff12d9ab54eebdb595c40`.
+The first six bytes of the paragraph belong to the preceding segment.
+
+| Entry | Routine | File offset | Bytes |
+| --- | --- | --- | ---: |
+| 1436:00AF | init_game | 1980F | 811 |
+| 1436:03DA | cleanup_game | 19B3A | 171 |
+| 1436:08AB | setup_playfield | 1A00B | 206 |
+| 1436:0979 | game_loop | 1A0D9 | 569 |
+| 1436:0BB2 | update_turn | 1A312 | 300 |
+| 1436:0CDE | reset_level | 1A43E | 156 |
+
+The four object files MAIN, LOOP, TABLE and PARTS reproduce the original
+ordering and encoding of all 182 MZ relocation entries for this segment.
+SOURCES in tools/layout.py groups main.c, init.c and startup.c into MAIN.
+Compiling those files separately produced identical instructions but
+changed the relocation order. The chosen grouping is inferred.
+
+Some external calls still use their overlay or routine offsets as names.
+The original loop keeps the playfield transition flag in SI and does
+not initialize it in the prologue. The C reconstruction preserves that
+behavior. Its first read depends on the path through the event loop.
+
+### Extending the build
 
 To extend the partial link, add a C module to src/ and its file interval
 to UNITS in tools/layout.py. Remove any superseded CODE labels. The

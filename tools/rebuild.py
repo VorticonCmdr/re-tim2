@@ -7,8 +7,8 @@ import tempfile
 
 from bc40.runtime import segments
 from bc40.toolchain import extract, install_compiler, run_batch
-from layout import generate, UNITS
-from tim2 import Image, ROOT, word, relocations
+from layout import generate, SOURCES, UNITS
+from tim2 import Image, ROOT, word, relocation_records, relocations
 
 
 def dos_text(path, text):
@@ -20,11 +20,14 @@ def prepare(work, image):
     install_compiler(work)
     objects = generate(work, image)
     dos_text(work / 'LINK.RSP', '+'.join(objects) + ',partial,partial\n')
+    for header in (ROOT / 'src').glob('*.h'):
+        dos_text(work / header.name.upper(), header.read_text())
     commands = ['@echo off']
     # BCC derives the shared CODE segment name from the input filename.
     for name, units in UNITS.values():
         for obj, _, _ in units:
-            source = (ROOT / 'src' / (obj+'.c')).read_text()
+            source = '\n'.join((ROOT / 'src' / (part + '.c')).read_text()
+                               for part in SOURCES.get(obj, (obj,)))
             dos_text(work / (obj.upper()+'.SRC'), source)
             commands.extend([f'copy {obj}.src {name}.c > nul',
                              f'bcc -c -mm -2 -O -G -Z -o{obj}.obj {name}.c > {obj}.log',
@@ -62,6 +65,24 @@ def compare(image, linked, ranges):
     return len(relocs)
 
 
+def check_segment(image, linked, index):
+    """Check a complete segment independently of the object boundaries."""
+    seg = image.segments[index]
+    start = seg.base + seg.start
+    end = seg.base + seg.end
+    name = f'{seg.paragraph:04X}'
+    compare(image, linked, [(name, image.header + start, image.header + end)])
+
+    def entries(data):
+        return [(off, para) for off, para in relocation_records(data)
+                if start <= para * 16 + off < end]
+
+    expected = entries(image.data)
+    if entries(linked) != expected:
+        raise ValueError(f'{name}: MZ relocation encoding or order differs')
+    return end - start, len(expected)
+
+
 def check(work, image):
     linked = (work / 'PARTIAL.EXE').read_bytes()
     ranges = [('C0M', 0x5400, 0x56a3)]
@@ -81,8 +102,10 @@ def check(work, image):
                   for r in image.relocs)
     if count != checked:
         raise ValueError('Unexpected relocation outside the recovered regions')
+    size, records = check_segment(image, linked, 8)
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
+    print(f'Segment 1436: {size} bytes and {records} ordered relocation records exact')
     print(f'{total} game code bytes, {count} MZ relocation sites verified')
 
 
