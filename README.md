@@ -849,21 +849,8 @@ six-byte records at DS:61A6 and DS:61D6. The game overrides the library's
 zero buffer default with 0x500 paragraphs (20 KiB) at DS:034C.
 OVRHALT and OVRHP supply the error handler and far return in segment 0000.
 
-### Overlay information at 44D7 is complete
-
-FBOV entry 42 spans 44D7:0000 through 44D7:049F. All 1,184 bytes and
-96 ordered relocation records match. OVRDAT supplies the memory
-descriptors before OVRDATA. TLINK generates the 94 eight-byte segment
-records at 44F1:0000 and appends the name `tim.exe` and the DOS date.
-
-[The layout generator](tools/layout.py) declares each resident segment
-in order and uses word or paragraph alignment for gaps. Additional
-padding segments would change the directory length and the addresses
-used by OVRMAN. Data-only C modules use `-zC_TEXT` to merge their empty
-code sections into the resident runtime. Each of the 34 overlay stubs
-has a separate STUBSEG reservation. Their code, entry tables and
-overlay payloads remain unrecovered. The partial executable has an
-FBOV trailer with a zero-length payload.
+The overlay manager shares its state and segment directory in
+[segment 44D7](#segment-44d7-is-complete).
 
 ### Segment 417F is complete
 
@@ -1109,6 +1096,41 @@ The [tests](tools/test_rebuild.py) check all five references from
 outstanding list and saves the new pointer if the slot was free. At 0411,
 0429 and 0440, `free_file_list` checks the pointer, passes it to
 `deallocate` after clearing the tags, and resets both words to zero.
+
+### Segment 44D7 is complete
+
+FBOV entries 40 and 41 have zero length. Entry 42 spans 44D7:0000
+through 44D7:049F inclusive. All 1,184 bytes and 96 ordered MZ relocation
+records match. The segment SHA-256 is
+`1199ec0c60b370f28db6138e03a772e6cd2f88db76602aaa5e923da803de17d7`.
+
+The first 416 bytes come from Borland's `OVERLAY.LIB` and paragraph
+alignment. TLINK 6.00 generates the remaining 768 bytes in `_EXEINFO_`.
+The ranges below include trailing alignment bytes.
+
+| Offset | Source | Contents |
+| --- | --- | --- |
+| 0000–002F | OVRMAN, OVRSWAP, OVRDETEC | INT 3Fh handler pointer, swap state and `VDISK` signature |
+| 0030–007F | OVRDAT | EMS and XMS state, six descriptor table entries |
+| 0080–010F | OVRDATA | Swap and exit callbacks, hook, backlink and 128-byte filename buffer |
+| 0110–012F | OVRDATA | INT 3Fh trap, overlay file, heap and load list state |
+| 0130–014F | OVRDAT | Extended and expanded memory records, 16 bytes each |
+| 0150–019F | OVRDAT | `VDISK FAKE` record and boot handler |
+| 01A0–048F | TLINK | 94 eight-byte segment records at 44F1:0000 |
+| 0490–049F | TLINK | `tim.exe` in a 12-byte field followed by November 8, 1994 |
+
+Two relocations adjust the handler at 405A:04F1 and the default hook at
+0000:13F0. The remaining 94 adjust the first word of each directory row.
+TLINK encodes those sites relative to 44F1 in ascending order. The
+[verifier](tools/rebuild.py) also follows the FBOV trailer's file pointer.
+The directory starts at file offset 4A310 in TIM2.EXE and 48310 in the
+current partial link. Both resolve to load offset 44F10.
+
+The [layout generator](tools/layout.py) keeps the directory length stable
+by aligning existing segments and merging empty C code sections into
+`_TEXT`. Each of the 34 overlay stubs has a separate STUBSEG reservation.
+Their code, entry tables and overlay payloads remain unrecovered. The
+partial executable has an FBOV trailer with a zero-length payload.
 
 ### Extending the build
 

@@ -8,7 +8,7 @@ import tempfile
 from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
 from layout import CM_MEMBERS, generate, OVERLAY_MEMBERS, segment_name, SOURCES, STRING_SUPPORT, UNITS
-from tim2 import Image, ROOT, word, relocation_records, relocations
+from tim2 import Image, ROOT, fbov_directory, word, relocation_records, relocations
 import trigtab
 
 
@@ -121,6 +121,13 @@ def check_ordered_range(image, linked, name, first, last):
 
 def check_segment(image, linked, index):
     """Check a complete segment independently of the object boundaries."""
+    if index == 42:
+        # TLINK points into 44D7 from outside the MZ image. The absolute
+        # file offsets differ because the partial link has a smaller header.
+        _, table, count = fbov_directory(linked)
+        relative = table - word(linked, 8) * 16
+        if relative != image.table - image.header or count != len(image.segments):
+            raise ValueError('44D7: FBOV directory offset or count differs')
     seg = image.segments[index]
     base = image.header + seg.base
     return check_ordered_range(image, linked, f'{seg.paragraph:04X}',

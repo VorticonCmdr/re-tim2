@@ -5,7 +5,7 @@ import unittest
 
 from layout import CODE, UNITS
 from rebuild import check_ordered_range, check_segment, compare
-from tim2 import Image, ROOT, relocation_records, word
+from tim2 import Image, ROOT, fbov_directory, relocation_records, word
 from trigtab import arctangent, cosine
 
 
@@ -955,20 +955,66 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(entries[word(linked, ds+offset+2)], name)
             self.assertEqual(word(linked, ds+offset+4), 0x405a)
 
+    def test_overlay_state(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        state = self.image.segments[42]
+        start = base + state.base
+        data = linked[start:start+state.end]
+        entries = self.map_entries(42)
+        for offset, name in [(0x32, '_EMSHANDLE'), (0x86, '_OVRHOOK__'),
+                             (0x8c, '_OVRFILENAME'), (0x110, '_OVRTRAP__'),
+                             (0x130, '_EXTREC'), (0x140, '_EMSREC'),
+                             (0x150, '_FAKEVDISK'), (0x18f, '_BOOTHANDLER'),
+                             (0x1a0, '_SEGTABLE__'), (0x49c, '_EXEDATE__')]:
+            self.assertEqual(entries[offset], name)
+
+        # OVRMAN installs the initial INT 3Fh handler. OVRDATA's default
+        # swap and exit callbacks point at the near and far return stubs.
+        self.assertEqual(unpack_from('<HH', data, 2), (0x4f1, 0x405a))
+        self.assertEqual(unpack_from('<3H', data, 0x80), (0x1253, 0x1254, 0x1254))
+        ret = base + self.image.segments[29].base + 0x1253
+        self.assertEqual(linked[ret:ret+2], b'\xc3\xcb')
+        self.assertEqual(unpack_from('<HH', data, 0x86), (0x13f0, 0))
+        self.assertEqual(linked[base+0x13f0], 0xcb)
+        self.assertEqual(data[0x8c:0x10c], bytes(128))
+        self.assertEqual(data[0x110:0x112], b'\xcd\x3f')
+
+        # The EMS handle starts invalid. The GDT has six descriptors.
+        self.assertEqual(word(data, 0x32), 0xffff)
+        descriptors = [(word(data, i), data[i+5]) for i in range(0x4d, 0x7d, 8)]
+        self.assertEqual(descriptors, [(0, 0x93)]*2 + [(0xffff, 0x92)]*2 + [(0, 0x93)]*2)
+        self.assertEqual(data[0x130:0x150], bytes(32))
+        self.assertEqual(data[0x162:0x16d], b'VDISK FAKE\0')
+        self.assertEqual(data[0x18f:0x194], bytes.fromhex('2e ff2e 2f00'))
+
     def test_linked_overlay_directory(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
-        # The MZ headers differ in size. Follow TLINK's file pointer rather
-        # than assuming the installed directory's absolute file address.
-        end = (word(linked, 4) - 1) * 512 + (word(linked, 2) or 512)
-        sig, size, table, count = unpack_from('<4sIII', linked, end)
-        self.assertEqual((sig, table-base, count), (b'FBOV', 0x44f10, 94))
-        self.assertEqual(end + 16 + size, len(linked))
+        _, table, count = fbov_directory(linked)
+        self.assertEqual((table-base, count), (0x44f10, 94))
         rows = [unpack_from('<4H', linked, table + 8*i) for i in range(count)]
         self.assertEqual(rows, self.image.segments)
         self.assertEqual(linked[table+8*count:table+8*count+16],
                          pack('<12sBBH', b'tim.exe', 8, 11, 1994))
+        # The directory is inside 44D7 but TLINK encodes its relocations
+        # relative to _EXEINFO_ at 44F1, one per row in ascending order.
+        refs = [(off, para) for off, para in relocation_records(linked)
+                if 0x44d70 <= para * 16 + off < 0x45210]
+        self.assertEqual(refs, [(4, 0x44d7), (0x88, 0x44d7)] +
+                         [(8*i, 0x44f1) for i in range(count)])
         self.assertEqual(check_segment(self.image, linked, 42), (1184, 96))
+
+    def test_misdirected_overlay_directory(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        end, table, count = fbov_directory(linked)
+        # The segment itself is unchanged in each case.
+        for pointer, rows in [(table+8, count), (table, count-1), (end, count)]:
+            with self.subTest(pointer=pointer, rows=rows):
+                bad = bytearray(linked)
+                pack_into('<II', bad, end+8, pointer, rows)
+                with self.assertRaisesRegex(ValueError, 'FBOV directory'):
+                    check_segment(self.image, bad, 42)
 
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()

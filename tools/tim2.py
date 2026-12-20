@@ -26,6 +26,19 @@ def relocations(data):
         yield 16 * seg + off
 
 
+def fbov_directory(data):
+    """Return the trailer offset, absolute directory offset and row count."""
+    end = (word(data, 4) - 1) * 512 + (word(data, 2) or 512)
+    if not 0 <= end <= len(data) - 16:
+        raise ValueError('Missing FBOV trailer')
+    sig, size, table, count = unpack_from('<4sIII', data, end)
+    if sig != b'FBOV' or end + 16 + size != len(data):
+        raise ValueError('Bad FBOV envelope')
+    if table < word(data, 8) * 16 or table + 8 * count > end:
+        raise ValueError('FBOV directory outside MZ load image')
+    return end, table, count
+
+
 class Segment(NamedTuple):
     paragraph: int
     end: int
@@ -50,10 +63,8 @@ class Image:
         if hashlib.sha256(data).hexdigest() != SHA256:
             raise ValueError(f'{path} is not the installed TIM2 target ({SHA256})')
         self.header = word(data, 8) * 16
-        self.fbov = (word(data, 4) - 1) * 512 + (word(data, 2) or 512)
-        sig, size, table, count = unpack_from('<4sIII', data, self.fbov)
-        if sig != b'FBOV' or self.fbov + 16 + size != len(data):
-            raise ValueError('Bad FBOV envelope')
+        self.fbov, table, count = fbov_directory(data)
+        self.table = table
         self.segments = [Segment(*unpack_from('<4H', data, table + 8*i)) for i in range(count)]
         self.relocs = set(relocations(data))
         self.overlays = {}
