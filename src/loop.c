@@ -2,6 +2,7 @@
 #include "sound.h"
 #include "partbin.h"
 #include "events.h"
+#include "panel.h"
 
 #define MODE_TWO_PLAYER 2
 #define MODE_MENU 7
@@ -20,7 +21,6 @@ void select_default_cursor(void);
 void set_palette(void far *);
 int show_cursor(int);
 void prepare_all(void);
-void ov54_3e(void);
 void mouse_palette(void far *);
 void ov70_2a(void);
 void ov73_39(void);
@@ -60,7 +60,7 @@ void setup_playfield(void)
             part_types[i]->create(0);
     init_goal_bar();
     open_bin();
-    ov54_3e();
+    show_panel();
     sound_id = 1000;
     play_sound(sound_id, 0, 0, 1);
 }

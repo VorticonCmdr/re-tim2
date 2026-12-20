@@ -1,6 +1,7 @@
 /* 1562:01CD. Clipping, field and widget drawing, and frame presentation. */
 #include "sound.h"
 #include "iface.h"
+#include "panel.h"
 
 extern int page_base, work_page, widget_group, frame_number, level_state;
 void mouse_rect(int, int, int, int);
@@ -8,7 +9,6 @@ int update_tooltip(WidgetPtr, int);
 void ov65_48(void);
 void select_default_cursor(void);
 void reset_tooltip(void);
-void ov54_2f(int);
 void clear_widget_damage(void);
 
 /* This caller supplies the far edges in the last two fields. */
@@ -161,7 +161,7 @@ void draw_field(int partial)
     }
     reset_tooltip();
     if (level_state)
-        ov54_2f(0);
+        set_panel_toggle(0);
     clear_widget_damage();
     if (partial && level_number > 5000)
         set_widget_dirty(0, level_number, 1);

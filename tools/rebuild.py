@@ -248,6 +248,8 @@ def check(work, image):
         ('menu data', 0x4e3de, 0x4e41a),
         ('parts bin stub', 0x4a7a0, 0x4a801),
         ('parts bin data', 0x4e41a, 0x4e46a),
+        ('control panel stub', 0x4a810, 0x4a853),
+        ('control panel data', 0x4e46a, 0x4e4a6),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

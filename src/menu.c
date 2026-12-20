@@ -1,13 +1,14 @@
 /* Overlay 52. Main menu and the description below its buttons. */
 #include "turns.h"
 #include "partbin.h"
+#include "panel.h"
 
 #define MENU_GROUP 16000
 #define MENU_HELP 16017
 #define FIRST_DESCRIPTION 5001
 #define CHOICE_OFFSET 10000
 
-extern int idle_ticks, idle_exit, level_state, pick_background, menu_edit;
+extern int idle_ticks, idle_exit, level_state, pick_background;
 extern int menu_result, menu_description, dialog_fonts[];
 extern int player, timed_ticks, round_index, two_player, match_index, state_67f7;
 extern PartPtr drag_a, drag_b;
@@ -33,8 +34,6 @@ int setup_match(void);
 int far_number(Text);
 unsigned far_length(const char far *);
 void draw_text_box(Box);
-void ov54_39(void);
-void ov54_3e(void);
 void ov60_57(int);
 unsigned ov67_52(int);
 int ov67_57(int);
@@ -171,7 +170,7 @@ void menu_event(register unsigned id)
         ov69_43(ov67_8e(-1), 0);
         close_goal_bar();
         init_goal_bar();
-        ov54_39();
+        hide_panel();
         menu_result = 1;
         pick_background = 0;
         configure_bin();
@@ -193,7 +192,7 @@ void menu_event(register unsigned id)
         ov69_43(ov67_8e(5), 2);
         close_goal_bar();
         init_goal_bar();
-        ov54_39();
+        hide_panel();
         pick_background = 0;
         configure_bin();
         reset_view(1);
@@ -237,8 +236,8 @@ void menu_event(register unsigned id)
         break;
     }
     if (mode != old_mode) {
-        ov54_39();
-        if (menu_edit) ov54_3e();
+        hide_panel();
+        if (menu_edit) show_panel();
     }
 }
 

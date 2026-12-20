@@ -1467,6 +1467,61 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 53)
                 linked[start+offset] ^= 1
 
+    def test_panel_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(54, CODE)
+        self.assertEqual(check_segment(self.image, linked, 54), (67, 0))
+        self.assertEqual(check_overlay(self.image, linked, 54), (2433, 112, 15))
+        stub = word(linked, 8) * 16 + 0x45410
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (27344, 2433, 224, 7))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(sorted(entries), [m.start() for m in re.finditer(b'\x55\x8b\xec', code)])
+        names = self.map_entries(54)
+        self.assertEqual([names[pos] for pos in entries], [
+            'CLOSE_PANEL', 'UNLOCK_PARTS', 'LOCK_PARTS', 'SET_PANEL_TOGGLE',
+            'PANEL_EVENT', 'HIDE_PANEL', 'SHOW_PANEL'])
+        fixups = unpack_from('<112H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[54].fixups)
+        self.assertTrue(all(code[p-3] == 0x9a for p in fixups))
+        # Dispatch 10002–10012. The unused ID 10007 returns immediately.
+        self.assertEqual(unpack_from('<11H', code, 0x700),
+                         (0x303, 0x3fe, 0x44d, 0x49c, 0x53d, 0x6fc,
+                          0x552, 0x69f, 0x5a1, 0x5e4, 0x6b2))
+        # TLINK relaxes four forward calls to set_panel_toggle.
+        for pos in (0x236, 0x4f8, 0x6dc, 0x6ea):
+            self.assertEqual(code[pos:pos+3], b'\x90\x0e\xe8')
+            self.assertEqual(pos + 5 + unpack_from('<h', code, pos+3)[0], entries[3])
+
+    def test_panel_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('control panel data', 0x4e46a, 0x4e4a6)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual(symbols[0x331a], 'MENU_EDIT')
+        self.assertEqual(symbols[0x331c], 'PANEL_CONTROLS')
+        self.assertEqual(symbols[0x7400], 'PANEL_GROUP')
+        self.assertEqual(word(linked, ds+0x331a), 1)
+        self.assertEqual(unpack_from('<10H', linked, ds+0x331c),
+                         (10008, 10011, 10006, 10005, 10004, 10003, 10002, 10009, 10010, 10012))
+        self.assertEqual(unpack_from('<11H', linked, ds+0x3330),
+                         (10002, 10003, 10004, 10005, 10006, 10008, 10010, 10009, 10011, 10012, 0))
+        self.assertEqual(word(linked, ds+0x3346), 0)
+        self.assertEqual(linked[ds+0x3348:ds+0x3356], b'CNTRLPNL.ITF\0\0')
+
+    def test_panel_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 27344
+        for region, offset in [('code', 0x236), ('code', 0x700), ('code', 2432),
+                               ('fixups', 2433), ('padding', 2671)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 54 ' + region):
+                    check_overlay(self.image, linked, 54)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1558,6 +1613,7 @@ class LayoutTests(unittest.TestCase):
             (51, '4532', 0x4a720, 0x4a75d),
             (52, '4536', 0x4a760, 0x4a798),
             (53, '453A', 0x4a7a0, 0x4a800),
+            (54, '4541', 0x4a810, 0x4a852),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

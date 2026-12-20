@@ -278,7 +278,7 @@ UNITS = {
     39: ('FSTATE', [('fstate', 0x4a160, 0x4a164)]),
 }
 
-OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU', 53: 'PARTBIN'}
+OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU', 53: 'PARTBIN', 54: 'PANEL'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -343,24 +343,27 @@ CODE = {
         '_lock_resource': 0x6bd, '_unlock_resource': 0x6f6, '_set_resource_data': 0x917,
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
-    7: {'_toggle_event': 0xa},
-    54: {'_ov54_2f': 0x2f, '_ov54_34': 0x34, '_ov54_39': 0x39, '_ov54_3e': 0x3e},
-    55: {'_ov55_6b': 0x6b},
+    7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
+    55: {'_ov55_6b': 0x6b, '_ov55_70': 0x70},
+    56: {'_ov56_34': 0x34},
     57: {'_ov57_25': 0x25},
-    60: {'_ov60_4d': 0x4d, '_ov60_57': 0x57},
+    58: {'_ov58_2f': 0x2f},
+    60: {'_ov60_4d': 0x4d, '_ov60_52': 0x52, '_ov60_57': 0x57},
+    62: {'_ov62_25': 0x25},
     63: {'_show_level_text': 0x39, '_ov63_3e': 0x3e},
     64: {'_ov64_89': 0x89},
     65: {'_ov65_48': 0x48, '_ov65_4d': 0x4d, '_ov65_52': 0x52, '_ov65_57': 0x57,
          '_ov65_61': 0x61},
     66: {'_ov66_20': 0x20},
-    67: {'_ov67_52': 0x52, '_ov67_57': 0x57, '_ov67_89': 0x89, '_ov67_8e': 0x8e,
+    67: {'_ov67_34': 0x34, '_ov67_52': 0x52, '_ov67_57': 0x57, '_ov67_89': 0x89, '_ov67_8e': 0x8e,
          '_overlay_shutdown': 0x93, '_ov67_98': 0x98},
     68: {'_overlay_clear': 0x25, '_overlay_prepare': 0x2a},
-    69: {'_ov69_43': 0x43},
+    69: {'_ov69_3e': 0x3e, '_ov69_43': 0x43},
     70: {'_ov70_20': 0x20, '_ov70_25': 0x25, '_ov70_2a': 0x2a, '_ov70_84': 0x84},
     71: {'_title_intro': 0x20, '_sierra_intro': 0x25},
     72: {'_draw_alt_goal': 0x20, '_ov72_25': 0x25, '_ov72_2a': 0x2a},
     73: {'_ov73_39': 0x39},
+    74: {'_ov74_25': 0x25},
     75: {'_ov75_2f': 0x2f},
     76: {'_ov76_2a': 0x2a},
     78: {'_credits': 0x34},
@@ -376,7 +379,7 @@ DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
         '_edit_cursor': 0x4aa, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
         '_mode': 0x4b4, '_bin_mode': 0x4b6, '_mode_flag': 0x4b8,
         '_part_types': 0x4ba, '_level_number': 0x30d4,
-        '_menu_edit': 0x331a, '_elapsed_ticks': 0x3732, '_has_voice': 0x3734,
+        '_elapsed_ticks': 0x3732, '_has_voice': 0x3734,
         '_text_color': 0x4550, '_text_mode': 0x4552, '_port_enabled': 0x4553,
         '_port_left': 0x4554, '_port_right': 0x4556, '_port_top': 0x4558,
         '_port_bottom': 0x455a, '_fill_style': 0x455c, '_fill_color': 0x455d,
@@ -440,7 +443,7 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_tip_pixels': 0x73d4, '_menu_result': 0x73dc, '_menu_description': 0x73de,
        '_icon_banks': 0x73e0, '_bin_count': 0x73f4, '_bin_group': 0x73f6,
        '_bin_space': 0x73f8, '_bin_page': 0x73fa, '_bin_height': 0x73fc,
-       '_panel_height': 0x73fe,
+       '_panel_height': 0x73fe, '_panel_group': 0x7400,
        '_widget': 0x7a7f,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
@@ -582,11 +585,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # MENU and PARTBIN contribute consecutive data at DS:328E
-                # and DS:32CA. Link overlays in stub order at this point.
+                # The overlay data runs from DS:31E6 through DS:3355.
+                # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x331a, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x3356, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

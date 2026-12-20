@@ -2,6 +2,7 @@
 #include "partbin.h"
 #include "turns.h"
 #include "sound.h"
+#include "panel.h"
 
 #define BIN_ID 11015
 #define BIN_SLOTS 10
@@ -15,7 +16,7 @@ extern int field_right, state_6716, mode_flag, bin_color, bin_mode;
 extern int bin_count, bin_group, bin_space, bin_page, bin_height, panel_height;
 extern int icon_banks[10], small_font, bitmap_flags, pick_background;
 extern unsigned char text_mode, text_color;
-extern int level_state, menu_edit, turn, player, timed_ticks, timer_active;
+extern int level_state, turn, player, timed_ticks, timer_active;
 extern int match_length;
 extern int round_index, match_index, grab_x, grab_y;
 extern int valentines, st_patricks, halloween, christmas;
@@ -39,8 +40,6 @@ int sprintf(char *, const char *, ...);
 int video_4e8d(char *);
 void video_5196(char *, int, int);
 int toupper(int);
-void ov54_39(void);
-void ov54_3e(void);
 void ov57_25(void);
 void ov60_4d(void);
 unsigned ov67_52(int);
@@ -221,8 +220,8 @@ update_buttons:
         break;
     case 11004:
         menu_edit = !menu_edit;
-        if (menu_edit) ov54_3e();
-        else ov54_39();
+        if (menu_edit) show_panel();
+        else hide_panel();
         break;
     case 11010:
         timed_ticks = 0;
@@ -230,7 +229,7 @@ update_buttons:
     case 11003:
         result = 0;
         action = RUN;
-        ov54_39();
+        hide_panel();
         draw_field(1);
         run_machine();
         if (action != WON || mode != 2) {
@@ -260,7 +259,7 @@ update_buttons:
                 }
             }
             end_run();
-            if (menu_edit) ov54_3e();
+            if (menu_edit) show_panel();
             wait_release();
             draw_field(0);
             action = IDLE;
@@ -304,7 +303,7 @@ resume_timer:
             while (previous == match_index)
                 match_index = random_word() % ov67_52(5);
             ov69_43(ov67_8e(5), 2);
-            if (menu_edit) ov54_3e();
+            if (menu_edit) show_panel();
             wait_release();
             mark_screen(1);
             ov80_2a();
@@ -517,7 +516,7 @@ int bin_input(WidgetPtr w, int event)
             current_part->saved_position.y = current_part->position.y = -100;
             tool = 9;
             reset_view(0);
-            ov54_39();
+            hide_panel();
             buttons = other_buttons = 0;
         }
     }

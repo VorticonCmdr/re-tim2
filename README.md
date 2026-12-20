@@ -25,8 +25,8 @@ python3 -B tools/tim2.py --calls
 
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
-use 8086 code generation. The tooltip, menu and parts bin overlays in
-4532, 4536 and 453A add `-Y` for overlay callbacks. The parts bin also
+use 8086 code generation. The C overlays in 4532, 4536, 453A and 4541
+add `-Y` for overlay callbacks. The parts bin also
 uses `-a1` for byte alignment. The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
@@ -40,8 +40,8 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For 4521, 452A, 4532, 4536 and 453A it checks the resident
-stubs, separate overlay code, ordered fixups and padding. A mismatch
+and the frame data in DGROUP. For overlays 49 through 54 it checks the
+resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
@@ -159,12 +159,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/tooltip.c (overlay 51) | 58910–59170 | 6 | 2,145 |
 | src/menu.c (overlay 52) | 591E0–59891 | 5 | 1,714 |
 | src/partbin.c (overlay 53) | 59970–5ABE3 | 13 | 4,724 |
-| **Game code segments, including tables** | | **964** | **206,851** |
+| src/panel.c (overlay 54) | 5AD20–5B6A0 | 7 | 2,433 |
+| **Game code segments, including tables** | | **971** | **209,284** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **215,040** |
+| **Code segments including overlay and string runtimes** | | | **217,473** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -194,6 +195,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 53 resident stub and entry table | 4A7A0–4A800 | | 97 |
 | Overlay 53 ordered fixups | 5ABE4–5ACFF | | 284 |
 | Overlay 53 alignment padding | 5AD00–5AD1F | | 32 |
+| Overlay 54 resident stub and entry table | 4A810–4A852 | | 67 |
+| Overlay 54 ordered fixups | 5B6A1–5B780 | | 224 |
+| Overlay 54 alignment padding | 5B781–5B78F | | 15 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -204,6 +208,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/tipdata.c and word alignment | 4E3A4–4E3DD | | 58 |
 | src/menu.c tab order and literals | 4E3DE–4E419 | | 60 |
 | src/partbin.c defaults, controls, tab order, literals and alignment | 4E41A–4E469 | | 80 |
+| src/panel.c defaults, controls, tab order, filename and alignment | 4E46A–4E4A5 | | 60 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -222,7 +227,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 578 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 690 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1160,8 +1165,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 27,344 bytes of payload for overlays
-49 through 53. Overlays 54 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 30,016 bytes of payload for overlays
+49 through 54. Overlays 55 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1544,6 +1549,44 @@ widgets and substitutes for external calls. It checked opening and
 closing the bin, inventory order, two-player picks, icon selection
 and release, paging, a keyboard shortcut, cursor boundaries, drawing
 and confirmation of a return to the menu.
+
+### Segment 4541 is complete
+
+FBOV row 54 describes a 67-byte resident stub at 4541:0000–0042.
+All seven routines in [panel.c](src/panel.c) compile from C with
+`bcc -c -mm -2 -O -G -Z -Y`. The Borland `_AX` extension keeps
+the subtraction of 10002 in AX before BX indexes the jump table
+at 0700. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 003E | `show_panel` |
+| 024B | 0039 | `hide_panel` |
+| 0295 | 0020 | `close_panel` |
+| 02E7 | 0034 | `panel_event` |
+| 0716 | 002A | `lock_parts` |
+| 082D | 0025 | `unlock_parts` |
+| 0936 | 002F | `set_panel_toggle` |
+
+The control panel reserves 48 pixels on the left of the field. Hiding
+it disables the widget group for reuse. Closing it unloads the group.
+The panel object supplies 60 bytes at DS:331A–3355, including the initial
+`menu_edit` flag, ten control IDs, the tab order, the saved state of
+control 10012, `CNTRLPNL.ITF` and one alignment byte.
+
+Both bulk commands traverse list B before list A. Locking skips parts
+with either the background or lock bit set. Unlocking visits every
+locked part. Each change presents two frames, with bit 0040 of
+`flags3` changing between them.
+
+The 2,672-byte payload at 5AD20–5B78F contains 2,433 bytes of code,
+112 ordered far call fixups and 15 alignment bytes. Its SHA-256 is
+`d0951350319605515ad3292c25a27231a133b048e3c8ebc96c335c27cf76788b`.
+
+An isolated DOSBox-X probe exercised all seven routines with synthetic
+widgets, part lists and substitutes for external calls. It checked panel
+reuse and unloading, mode changes, event routing, confirmation choices,
+toggle refresh and the part flags observed on each frame.
 
 ### Extending the build
 

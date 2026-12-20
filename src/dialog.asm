@@ -45,7 +45,7 @@ extrn _near_string:far
 extrn _release_tooltips:far
 extrn _load_tooltips:far
 extrn _bin_event:far
-extrn _ov54_34:far
+extrn _panel_event:far
 extrn _ov55_6b:far
 extrn _ov75_2f:far
 extrn _play_sound:far
@@ -319,7 +319,7 @@ _notify_control proc far
     jmp short L0114
 L0100:
     push si
-    call _ov54_34
+    call _panel_event
     add sp,2
     jmp short L0114
 L010b:

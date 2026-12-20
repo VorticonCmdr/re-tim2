@@ -7,6 +7,7 @@
 #include "field.h"
 #include "text.h"
 #include "gameheap.h"
+#include "panel.h"
 
 extern Point far cursor_points[CURSOR_COUNT];
 extern void far *game_palette, far *logo_palette, far *black_palette;
@@ -140,7 +141,6 @@ void init_game(void)
 }
 
 void release_dialog_resources(void);
-void ov54_39(void);
 void clear_parts(void);
 void clear_all(void);
 int free_bitmap(int);
@@ -154,7 +154,7 @@ void cleanup_game(void)
 {
     release_dialog_resources();
     release_dialog_resources();
-    ov54_39();
+    hide_panel();
     close_bin();
     close_goal_bar();
     clear_parts();
