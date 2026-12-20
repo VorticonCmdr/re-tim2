@@ -1919,6 +1919,54 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 61)
                 linked[start+offset] ^= 1
 
+    def test_hint_lock_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(62, CODE)
+        self.assertEqual(check_segment(self.image, linked, 62), (42, 0))
+        self.assertEqual(check_overlay(self.image, linked, 62), (284, 16, 4))
+        stub = word(linked, 8) * 16 + 0x45680
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (52992, 284, 32, 2))
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(entries, [0x95, 0])
+        names = self.map_entries(62)
+        self.assertEqual([names[pos] for pos in entries], ['HINT_LOCK_EVENT', 'SHOW_HINT_LOCK_BOX'])
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        fixups = unpack_from('<16H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[62].fixups)
+        # run_dialog gets the resident stub. After unloading, dispatch locally.
+        self.assertEqual([p for p in fixups if code[p-3] != 0x9a], [0x6a])
+        self.assertEqual(unpack_from('<BHBHBH', code, 0x69),
+                         (0x68, 62*8, 0x68, 0x20, 0x68, 0x371a))
+        self.assertEqual(code[0x82:0x8c], b'\xa1\x1a\x37\x05\x10\x27\x50\x90\x0e\xe8')
+        self.assertEqual(0x8e + unpack_from('<h', code, 0x8c)[0], entries[0])
+        # All four buttons save their ID. Only three deferred choices act on it.
+        self.assertEqual(unpack_from('<4H', code, 0x114), (0xcf,)*4)
+        self.assertEqual([unpack_from('<HH', code, p-2) for p in (0xe1, 0xf4, 0x10f)],
+                         [(0x2a, 54*8), (0x25, 54*8), (0x70, 65*8)])
+
+    def test_hint_lock_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('hint and lock data', 0x4e86a, 0x4e882)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        names = self.map_entries(83)
+        self.assertEqual(names[0x371a], 'HTLOCK_RESULT')
+        self.assertEqual(names[0x783a], 'HTLOCK_GROUP')
+        self.assertEqual(unpack_from('<6H', linked, ds+0x371a), (0, 31007, 31004, 31005, 31006, 0))
+        self.assertEqual(linked[ds+0x3726:ds+0x3732], b'HTLOCK.ITF\0\0')
+
+    def test_hint_lock_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 52992
+        for region, offset in [('code', 0x6a), ('code', 0x8c), ('code', 283),
+                               ('fixups', 284), ('padding', 319)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 62 ' + region):
+                    check_overlay(self.image, linked, 62)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2018,6 +2066,7 @@ class LayoutTests(unittest.TestCase):
             (59, '4559', 0x4a990, 0x4a9c3),
             (60, '455D', 0x4a9d0, 0x4aa2b),
             (61, '4563', 0x4aa30, 0x4aa72),
+            (62, '4568', 0x4aa80, 0x4aaa9),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

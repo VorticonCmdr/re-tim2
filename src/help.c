@@ -49,7 +49,7 @@ int ov65_4d(void);
 void ov65_52(void);
 void ov65_57(int);
 int ov65_5c(void);
-void ov65_70(void);
+void show_hint_box(void);
 int ov69_3e(int);
 void *fopen(const char *, const char *);
 int fclose(void *);
@@ -157,7 +157,7 @@ void show_help(int topic)
                 show_dialog(0, 31112, 31107, 0, 600);
             } else if (ov65_4d()) ov65_52();
             else ov65_57(2);
-        } else ov65_70();
+        } else show_hint_box();
         break;
     case PICK_HELP:
         if (mode == 3) set_help_topic(HELP_BOX);

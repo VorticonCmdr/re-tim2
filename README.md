@@ -26,7 +26,7 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E, 4552, 4555, 4559, 455D and 4563 add `-Y` for overlay callbacks.
+4546, 454E, 4552, 4555, 4559, 455D, 4563 and 4568 add `-Y` for overlay callbacks.
 The parts bin, file dialog and music box also use `-a1` for byte alignment.
 The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
@@ -41,7 +41,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 61 it checks the
+and the frame data in DGROUP. For overlays 49 through 62 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -168,12 +168,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/info.c (overlay 59) | 5E830–5EBF4 | 4 | 965 |
 | src/help.c (overlay 60) | 5EC50–5FED6 | 12 | 4,743 |
 | src/progpart.c (overlay 61) | 60060–61067 | 7 | 4,104 |
-| **Game code segments, including tables** | | **1,022** | **230,604** |
+| src/htlock.c (overlay 62) | 61150–6126B | 2 | 284 |
+| **Game code segments, including tables** | | **1,024** | **230,888** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **238,793** |
+| **Code segments including overlay and string runtimes** | | | **239,077** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -227,6 +228,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 61 resident stub and entry table | 4AA30–4AA72 | | 67 |
 | Overlay 61 ordered fixups | 61068–6112F | | 200 |
 | Overlay 61 alignment padding | 61130–6114F | | 32 |
+| Overlay 62 resident stub and entry table | 4AA80–4AAA9 | | 42 |
+| Overlay 62 ordered fixups | 6126C–6128B | | 32 |
+| Overlay 62 alignment padding | 6128C–6128F | | 4 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -245,6 +249,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/info.c tab order, filenames and alignment | 4E69C–4E6C1 | | 38 |
 | src/help.c tutorial state, tab order and literals | 4E6C2–4E721 | | 96 |
 | src/progpart.c colors, characters, slider values, tab order, literals and alignment | 4E722–4E869 | | 328 |
+| src/htlock.c result, tab order, filename and alignment | 4E86A–4E881 | | 24 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -263,7 +268,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 1,430 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 1,446 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1201,8 +1206,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 52,992 bytes of payload for overlays
-49 through 61. Overlays 62 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 53,312 bytes of payload for overlays
+49 through 62. Overlays 63 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1914,6 +1919,37 @@ parts and widgets, the rebuilt `far_number` and `far_length` helpers
 and simulated external calls. It checked resource filtering, acceptance,
 cancellation, slider positions and capture, keyboard input, preview
 drawing, overlap warnings and cleanup.
+
+### Segment 4568 is complete
+
+FBOV row 62 describes a 42-byte resident stub at 4568:0000–0029.
+Both routines in [htlock.c](src/htlock.c) match with
+`bcc -c -mm -2 -O -G -Z -Y`. The event handler uses Borland's `_AX`
+extension and one inline `JA` to reuse the first comparison's flags.
+TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0025 | `show_hint_lock_box` |
+| 0095 | 0020 | `hint_lock_event` |
+
+Panel button 10008 opens `HTLOCK.ITF`. The four entries in the jump
+table at 0114 all save the button ID at DS:371A. Event 65124 selects
+dismiss (31007). After unloading the interface, the dialog adds 10000
+to the saved ID and calls the handler locally. Choices 31004 and 31005
+lock and unlock parts. Choice 31006 resets the mouse bounds and opens
+the hint dialog.
+
+The 24 bytes at DS:371A–3731 hold the result word, tab order, filename
+and one alignment byte. The 320-byte payload at 61150–6128F contains
+284 bytes of code, 16 ordered fixups and four alignment bytes. The
+fixups cover 15 far calls and the callback passed to `run_dialog`.
+The payload SHA-256 is
+`331cba24bea923f51ce7b8b498daf7073e2d73cffccac0a291fb024bcd8c370c`.
+
+An isolated DOSBox-X probe exercised both routines with simulated
+external calls. It checked load failure, widget setup, all four buttons,
+cancellation, ignored events and the order of cleanup and actions.
 
 ### Extending the build
 

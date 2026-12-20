@@ -24,7 +24,7 @@ void set_delay(int);
 int file_dialog(int);
 void show_music_box(void);
 void show_gravity_box(void);
-void ov62_25(void);
+void show_hint_lock_box(void);
 int ov65_4d(void);
 void ov65_52(void);
 void ov65_57(int);
@@ -209,7 +209,7 @@ void panel_event(int id)
         break;
     case 10008 - FIRST_BUTTON:
         PREPARE_DIALOG();
-        ov62_25();
+        show_hint_lock_box();
         break;
     case 10010 - FIRST_BUTTON:
         if (ov65_4d()) ov65_52();
