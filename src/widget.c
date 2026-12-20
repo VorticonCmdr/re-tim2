@@ -13,8 +13,8 @@ void draw_widget_handle(WidgetPtr w)
                 return;
             port_left = clip_left;
         }
-        frame = w->orientation > 1 ? 42 : 41;
-        flip = (w->orientation & 1) ? 2 : 0;
+        frame = w->type > 1 ? 42 : 41;
+        flip = (w->type & 1) ? 2 : 0;
         if (flip)
             x = w->bounds.x - 4;
         else

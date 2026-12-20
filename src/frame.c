@@ -33,7 +33,7 @@ void finish_frame(int update)
         sound_state(3000, 0);
     }
     process_sounds();
-    turn_074c();
+    paint_goal_bar();
     cd_015c(0);
     if (!modal_a && !modal_b && modifiers == 1 &&
         (key_code == 16 || key_code == 22)) {

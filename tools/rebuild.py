@@ -111,6 +111,7 @@ def check(work, image):
     ranges.append(('literals', 0x4b4a4, 0x4b5a5))
     ranges.append(('field data', 0x4b5cc, 0x4b5ea))
     ranges.append(('sound data', 0x4e226, 0x4e2dc))
+    ranges.append(('turn data', 0x4e2dc, 0x4e336))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
@@ -119,7 +120,7 @@ def check(work, image):
         raise ValueError('Unexpected relocation outside the recovered regions')
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    for index in (8, 9, 10, 11, 12):
+    for index in (8, 9, 10, 11, 12, 13):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')

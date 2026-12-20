@@ -24,7 +24,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 compiler options described below. The verifier compares
 the resulting code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the five complete segments it checks
+locations of DOS relocation words. For the six complete segments it checks
 the entire byte range and the encoding and order of each relocation record.
 A mismatch fails the build.
 
@@ -60,14 +60,17 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/geometry.c | 26176–265B8 | 5 | 1,091 |
 | tools/trigtab.py (generated C arrays) | 265BA–279BB | 0 | 5,122 |
 | src/trig.c | 279BC–27AE3 | 5 | 296 |
+| src/goalbar.c | 27AE4–2844F | 9 | 2,412 |
+| src/head2hed.c | 28450–28942 | 5 | 1,267 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code segments, including tables** | | **225** | **59,144** |
+| **Game code segments, including tables** | | **239** | **62,823** |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
+| Goal bar and two-player setup data | 4E2DC–4E335 | | 90 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 549 relocation sites in the partial link match. The Borland startup
+All 648 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -249,6 +252,34 @@ lookups and signed_product to access their arguments without a BP frame.
 TLINK resolves the CS-relative table references. Short branches retain
 the original NOP padding. The 40 direct far calls found by the mapper
 target four routines. There is no direct far call to angle16 in that scan.
+
+### Segment 226E is complete
+
+FBOV index 13 spans 226E:0004 through 226E:0E62 inclusive. The two
+objects share TURNS_TEXT and reproduce all 99 MZ relocation records in
+order. The 3,679 original and rebuilt bytes have SHA-256
+`26395b6bc4c52162769ddbb6ca4b43c0fa87f64e582de2c72a27241871a8aa6c`.
+
+| Entry | Source | Routines |
+| --- | --- | --- |
+| 226E:0004 | goalbar.c | Load and unload the goal bar and draw individual widgets |
+| 226E:01B4 | goalbar.c | Update scores, countdown digits and the active player banner |
+| 226E:0336 | goalbar.c | Show or edit the 400-byte goal text at DS:68AF |
+| 226E:074C | goalbar.c | Paint the goal bar and copy it to the display |
+| 226E:0970 | head2hed.c | Set up names, round count and turn times |
+| 226E:0B24 | head2hed.c | Handle dialog events and refresh the setup digits |
+| 226E:0DBF | head2hed.c | Format and display the match result or a tie |
+
+The turn change in [loop.c](src/loop.c) calls set_player_banner and
+refresh_turn_clock. The scoreboard displays seconds and tenths from
+the countdown in ticks. Each player starts with 45 seconds and can
+choose 10 to 90 seconds in five-second steps.
+
+[head2hed.c](src/head2hed.c) uses Borland's `_AX` and inline branches
+to preserve the setup dialog's comparison order and jump tables. Both
+empty-name paths restore player A's name, including the path for player B.
+The verifier also checks DS:318C..31E5, including the interface filenames,
+initial settings, widget order and result format strings.
 
 ### Extending the build
 

@@ -12,7 +12,6 @@ extern int timer_active, timed_ticks, two_player;
 extern int pending_frames;
 extern Widget far *widget;
 extern int player, last_turn, turn, time_a, time_b;
-extern char label_a[], label_b[];
 extern WidgetPtr capture;
 extern PartPtr drag_a, drag_b, drag_c;
 
@@ -21,7 +20,6 @@ void select_default_cursor(void);
 void set_palette(void far *);
 void mouse_04d8(int);
 void prepare_all(void);
-void init_0004(void);
 void ov53_5c(void);
 void ov54_3e(void);
 void mouse_palette(void far *);
@@ -63,7 +61,7 @@ void setup_playfield(void)
     for (i = 0; i < PART_TYPE_COUNT; i++)
         if (part_types[i]->create)
             part_types[i]->create(0);
-    init_0004();
+    init_goal_bar();
     ov53_5c();
     ov54_3e();
     sound_id = 1000;
@@ -141,10 +139,6 @@ void game_loop(void)
     }
 }
 
-void turn_02ba(void);
-void turn_02f6(void);
-void ov50_43(int, char *, char *, int, int);
-
 void update_turn(void)
 {
     int cursor;
@@ -161,12 +155,12 @@ void update_turn(void)
             process_sounds();
             timed_ticks = player ? time_b : time_a;
             player_color = player ? 9 : 12;
-            turn_02ba();
-            turn_02f6();
+            set_player_banner();
+            refresh_turn_clock();
             present_frame();
             cursor = player ? 35 : 34;
             cursor_mode(cursor, -36);
-            ov50_43(0, label_b, label_a, 0, 0);
+            show_dialog(0, 31116, 31107, 0, 0);
             draw_field(0);
             present_frame();
             drag_b = drag_a = drag_c = 0;

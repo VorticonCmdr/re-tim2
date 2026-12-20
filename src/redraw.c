@@ -6,7 +6,6 @@ extern int page_base, work_page, widget_group, frame_number, level_state;
 void mouse_rect(int, int, int, int);
 void widget_bounds(int, int, Rect far *);
 void ov51_2f(int, int, int);
-void turn_0240(void);
 void ov65_48(void);
 void draw_widgets(int);
 void select_default_cursor(void);
@@ -119,7 +118,7 @@ void present_frame(void)
     PartPtr saved;
 
     ov51_2f(0, 0, 0);
-    turn_0240();
+    update_scoreboard();
     saved = current_part;
     if (level_number > 5000)
         current_part = 0;
@@ -175,7 +174,7 @@ void draw_field(int partial)
     event_18b0(level_number, 1);
     process_sounds();
     recycle_regions();
-    turn_074c();
+    paint_goal_bar();
     cursor_mode(-3, -1);
     wait_release();
 }

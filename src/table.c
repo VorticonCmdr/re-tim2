@@ -2,7 +2,7 @@
 #include "parts.h"
 
 extern int action, level_state, level_dirty;
-extern char level_name[], level_author[], status_color;
+extern char level_name[], level_goal[], status_color;
 extern unsigned char player_color;
 void mouse_04d8(int);
 void ov64_89(void);
@@ -23,7 +23,7 @@ void reset_level(void)
     head_c = tail_c = 0;
     reset_parts();
     level_name[0] = 0;
-    level_author[0] = 0;
+    level_goal[0] = 0;
     status_color = 0;
     player_color = 3;
     level_dirty = 1;

@@ -8,7 +8,6 @@ extern volatile int cursor_ticks;
 extern WidgetPtr capture;
 
 void read_input(void);
-int turn_0336(int);
 void set_delay(int);
 
 void poll_input(void)
@@ -24,7 +23,7 @@ void poll_input(void)
     if (input_active)
         input_seen = 1;
     if (restrict_mouse && (mode != 3 || mode_flag) &&
-        (action == 0x2000 || tool == 9 || !turn_0336(0)))
+        (action == 0x2000 || tool == 9 || !edit_goal(0)))
         pointer_y = screen_height;
     if ((modal_a || modal_b) && ((buttons | other_buttons) & 2)) {
         cursor_mode(40, -1);

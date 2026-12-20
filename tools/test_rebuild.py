@@ -42,6 +42,7 @@ class LayoutTests(unittest.TestCase):
             (10, (0x1a31, 7, 0x57c6), (22463, 78)),
             (11, (0x1fad, 6, 0x16e9), (5859, 100)),
             (12, (0x211b, 10, 0x1534), (5418, 0)),
+            (13, (0x226e, 4, 0xe63), (3679, 99)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -165,10 +166,37 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '211B: relocation differs'):
             check_segment(self.image, linked, 12)
 
+    def test_turn_functions(self):
+        entries = self.check_function_map(13, 14)
+        self.assertEqual(entries, {
+            0x0004: 'INIT_GOAL_BAR', 0x00d8: 'CLOSE_GOAL_BAR',
+            0x00f8: 'DRAW_GOAL_WIDGET', 0x01b4: 'UPDATE_DIGIT',
+            0x0240: 'UPDATE_SCOREBOARD', 0x02ba: 'SET_PLAYER_BANNER',
+            0x02f6: 'REFRESH_TURN_CLOCK', 0x0336: 'EDIT_GOAL',
+            0x074c: 'PAINT_GOAL_BAR', 0x0970: 'SETUP_MATCH',
+            0x0b24: 'MATCH_EVENT', 0x0ca4: 'SETUP_DIGIT',
+            0x0d2b: 'REFRESH_SETUP', 0x0dbf: 'SHOW_MATCH_RESULT',
+        })
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x226e]
+        self.assertEqual(len(calls), 30)
+        self.assertTrue(set(calls) <= entries.keys())
+
+    def test_turn_data(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        ranges = [('turn data', 0x4e2dc, 0x4e336)]
+        compare(self.image, linked, ranges)
+        # DS:31A6 holds the initialized settings before setup_match runs.
+        start = word(linked, 8) * 16 + 0x4e2f6 - self.image.header
+        self.assertEqual(linked[start:start+6], pack('<3H', 5, 2700, 2700))
+        linked[start] ^= 1
+        with self.assertRaisesRegex(ValueError, 'turn data at 0x4e2f6'):
+            compare(self.image, linked, ranges)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
-        for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31), (11, 0x1fad)]:
+        for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
+                                 (11, 0x1fad), (13, 0x226e)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -186,6 +214,7 @@ class LayoutTests(unittest.TestCase):
             (10, '1A31', 0x1f717, 0x24ed5),
             (11, '1FAD', 0x24ed6, 0x265b8),
             (12, '211B', 0x265ba, 0x27ae3),
+            (13, '226E', 0x27ae4, 0x28942),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

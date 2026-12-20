@@ -11,7 +11,7 @@ typedef struct Widget far *WidgetPtr;
 typedef struct Widget {
     WidgetPtr prev, next, sibling;
     int id;
-    unsigned orientation;
+    unsigned type;
     unsigned group;
     int unknown12;
     Rect bounds;
@@ -54,7 +54,6 @@ extern WidgetPtr modal_a, modal_b;
 int cursor_mode(int, int);
 WidgetPtr find_widget(int);
 void mouse_update(int, int);
-void turn_074c(void);
 WidgetPtr find_group(WidgetPtr, int, int);
 Bitmap far *ov53_2f(int);
 Bitmap far *get_bitmap(int, int);
@@ -66,6 +65,15 @@ int anim_start(int, int);
 int frame_end(int, int);
 void anim_bounds(int, int, Rect far *);
 int rope_slack(PartPtr, Rope *, int);
+
+int show_dialog(int, unsigned, unsigned, unsigned, int);
+void init_goal_bar(void);
+void close_goal_bar(void);
+void update_scoreboard(void);
+void set_player_banner(void);
+void refresh_turn_clock(void);
+int edit_goal(int);
+void paint_goal_bar(void);
 
 void refresh_mouse(void);
 void wait_release(void);

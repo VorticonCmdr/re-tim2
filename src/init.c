@@ -150,7 +150,6 @@ void init_game(void)
 void ov50_66(void);
 void ov54_39(void);
 void ov53_57(void);
-void close_00d8(void);
 void clear_parts(void);
 void clear_all(void);
 void free(void *);
@@ -169,7 +168,7 @@ void cleanup_game(void)
     ov50_66();
     ov54_39();
     ov53_57();
-    close_00d8();
+    close_goal_bar();
     clear_parts();
     clear_all();
     close_regions();
