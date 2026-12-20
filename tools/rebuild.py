@@ -35,6 +35,12 @@ def prepare(work, image, tasm):
                                  'if errorlevel 1 goto done'])
                 continue
             flags = '-c -mm -2 -O -G -Z'
+            if name == 'FRAMES':
+                # This graphics library uses 8086 instructions. The VQT
+                # reader's fixups follow TASM's ascending emission order.
+                flags = '-c -mm -2- -Od -G -Z'
+                if obj in ('vqt', 'vqtleaf', 'vqtdraw'):
+                    flags += ' -B'
             filename = name
             if obj == 'trigtab':
                 # Put initialized arrays in TRIG_TEXT, class CODE, outside
@@ -140,6 +146,8 @@ def check(work, image):
     ranges.append(('event data', 0x4f3ae, 0x4f3cb))
     ranges.append(('iface data', 0x4f3cc, 0x4f3d8))
     ranges.append(('file data', 0x4f3d8, 0x4f3f0))
+    frame_data = ('frame data', 0x50a48, 0x50a93)
+    ranges.append(frame_data)
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
@@ -148,11 +156,13 @@ def check(work, image):
         raise ValueError('Unexpected relocation outside the recovered regions')
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
+    # The two initialized VQT callbacks live in DGROUP.
+    check_ordered_range(image, linked, *frame_data)
     # Only the widget class table has been recovered in 422B.
     for unit in UNITS[31][1]:
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
-    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
                   33, 34, 35, 36, 37, 38, 39):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph

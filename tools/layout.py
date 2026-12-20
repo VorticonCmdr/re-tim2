@@ -3,8 +3,8 @@ from struct import pack
 
 # Segment IDs are indices into the FBOV table. Offsets are relative to the
 # segment paragraph. Compile fragments under a common name to share one CS.
-# TLINK emits relocations in reverse order per OMF data record. Their
-# boundaries help identify compilation units in 1436, 1562, 1A31, 1FAD, 226E and 2354.
+# BCC normally emits fixups in reverse order per OMF data record. TASM
+# emits them in ascending order. These boundaries help identify modules.
 SOURCES = {
     'anim': ('anim', 'animdraw', 'animread'),
     'mouse': ('mouse', 'mupdate', 'mkeys', 'mcursor'),
@@ -197,6 +197,15 @@ UNITS = {
         ('rename', 0x400bb, 0x40112),
         ('drive', 0x40112, 0x4017f),
     ]),
+    25: ('FRAMES', [
+        ('vqt', 0x4017f, 0x404c0),
+        ('vqtleaf', 0x404c0, 0x40705),
+        ('vqtdraw', 0x40705, 0x407de),
+        ('frload', 0x407de, 0x40c6e),
+        ('vqtfile', 0x40c6e, 0x40eb6),
+        ('vqtexp', 0x40eb6, 0x411ce),
+        ('vqtfast', 0x411ce, 0x41a07),
+    ]),
     31: ('CLASSES', [('classes', 0x47780, 0x477ee)]),
     33: ('MSTATE', [('mstate', 0x49810, 0x4988f)]),
     34: ('CHSTATE', [('chstate', 0x49890, 0x4989e)]),
@@ -223,10 +232,11 @@ CODE = {
         '_calloc': 0x12bf, '_free': 0x130c, '__abort': 0x13f1, '___ErrorMessage': 0x173e,
         '_chdir': 0x147f, '_setdisk': 0x18a4, '_remove': 0x2036,
         '_findfirst': 0x3f20, '_findnext': 0x3f57, '__getdcwd': 0x4906, '_rename': 0x516a,
-        '_exit': 0x17bf, '__exit': 0x17d2, 'F_LXMUL@': 0x180a, 'F_SCOPY@': 0x1842,
+        '_exit': 0x17bf, '__exit': 0x17d2, 'F_LXMUL@': 0x180a, '_multiply_long': 0x180a, 'F_SCOPY@': 0x1842,
         '_getdate': 0x185e, 'F_LDIV@': 0x18f0, '_divide_long': 0x18f0, 'F_LXLSH@': 0x199e,
         '_shift_left_long': 0x199e, 'F_LXRSH@': 0x19bf, '_shift_right_long': 0x19bf,
         'F_LXURSH@': 0x19df, 'F_PADA@': 0x1a00, '__setupio': 0x20a2, '_tolower': 0x21ca, '_toupper': 0x21fa,
+        '_compare_huge': 0x1821, 'F_PADD@': 0x1a88,
         '__ExceptInit': 0x2a3e,
         '_fclose': 0x3d77, '_fgets': 0x3eac, '_fopen': 0x418e, '_printf': 0x4d37,
         '_sprintf': 0x53c0, '_stricmp': 0x5494},
@@ -247,6 +257,12 @@ CODE = {
         '_open_video': 0x5dc2, '_stop_video': 0x5ef7, '_restore_video': 0x5f0c,
         '_use_font': 0x4d27, '_measure_text': 0x4e9e, '_measure_char': 0x531a,
         '_read_font': 0x6ebb, '_discard_font': 0x723a,
+        '_put_pixel': 0x5d8c, '_save_bank': 0x6938, '_restore_bank': 0x6982,
+        '_bank_size': 0x6e37, '_is_bank': 0x6ea1, '_read_headers': 0x7d94,
+        '_read_legacy_frames': 0x7f52, '_set_frame_flag': 0x7553,
+        '_release_frames': 0x8315, '_draw_packed': 0x395a, '_draw_scaled': 0x2114,
+        '_draw_planar': 0x2110, '_tile_packed': 0x6106, '_tile_planar': 0x4164,
+        '_read_legacy_screen': 0x7abe,
         '_open_bank': 0x69e3, '_find_chunk': 0x6a7f, '_close_bank': 0x6e6d},
     5: {'_init_memory': 0x4, '_allocate': 0x137, '_deallocate': 0x29c},
     6: {'_init_1358': 0x4, '_close_1358': 0x121,
@@ -256,8 +272,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa},
-    25: {'_read_frames': 0x66e, '_free_frames': 0x9cc, '_count_frames': 0x9dc, '_draw_bitmap': 0x9fc,
-         '_draw_tile': 0xa92},
     26: {'_driver_release': 0x32e3, '_driver_stop': 0x3421, '_driver_volume': 0x35c3,
         '_driver_position': 0x35df, '_driver_load': 0x3687, '_driver_play': 0x3a2e,
         '_start_drivers': 0x3c20, '_stop_drivers': 0x3cdc, '_resize_block': 0x3f6f},
@@ -289,7 +303,7 @@ CODE = {
     81: {'_ov81_20': 0x20},
     82: {'_ov82_b6': 0xb6, '_ov82_ca': 0xca, '_ov82_cf': 0xcf, '_ov82_101': 0x101},
 }
-DATA = {'_config_path': 0x2ac, '_temp_path': 0x2fc, '_cursor_frames': 0x34e,
+DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc, '_cursor_frames': 0x34e,
         '_extra_tick': 0x352, '_last_turn': 0x456, '_idle_ticks': 0x49a,
         '_pick_background': 0x49c, '_level_state': 0x49e, '_speed_rating': 0x4a0,
         '__stklen': 0x4a2, '_outline_style': 0x4a6, '_line_color': 0x4a8,
@@ -303,6 +317,7 @@ DATA = {'_config_path': 0x2ac, '_temp_path': 0x2fc, '_cursor_frames': 0x34e,
         '_third_page': 0x4560, '_color_mask': 0x4571, '_timer_ready': 0x51b2,
         '_keyboard_ready': 0x5252, '_mouse_ready': 0x5824, '__argv': 0x612a,
         '_draw_page': 0x4568, '_video_mode': 0x456d, '_screen_width': 0x4c3a, '_screen_height': 0x4c3c,
+        '_screen_rows': 0x4c42, '_solid_span': 0x502e, '_fast_pixel': 0x505e,
         '_frame_bytes': 0x503a, '_cursor_ticks': 0x51b3, '_music_driver': 0x59d0,
         '_audio_driver': 0x59d4, '_sample_rate': 0x59ee, '__nfile': 0x5ba4, '__heaplen': 0x5bd2}
 BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
@@ -373,7 +388,11 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_record_file': 0x81b2, '_first_record': 0x81b4, '_stream_ticks': 0x81b6,
        '_streaming': 0x81ba, '_stream_id': 0x81bb, '_stream_size': 0x81bd,
        '_stream_priority': 0x81bf, '_stream_timer': 0x81c1, '_keymap': 0x81c4,
-       '_key_sequence': 0x81c8, '_key_length': 0x81d2, '_interface_version': 0x81d4}
+       '_key_sequence': 0x81c8, '_key_length': 0x81d2, '_interface_version': 0x81d4,
+       '_reverse_y': 0x8d12, '_reverse_x': 0x8d14, '_index_bits': 0x8d18,
+       '_vqt_palette': 0x8d1a, '_vqt_busy': 0x8d1c, '_vqt_input': 0x8d1e,
+       '_vqt_flip': 0x8d26, '_vqt_stream': 0x8d28, '_next_color': 0x8d2a,
+       '_flipped_block': 0x8d2c, '_draw_zero': 0x8d2e}
 
 
 def record(tag, body):
@@ -449,6 +468,12 @@ def generate(work, image):
             if first != image.header + pos or before:
                 specs.append((segment, 'CODE', first-image.header-pos,
                               relative(before, pos-seg.base)))
+            if obj == 'vqt':
+                # Reserve the graphics globals before the VQT callbacks.
+                specs.append(('_DATA', 'DATA', 0x58f8-0x42a0, {}))
+            if obj == 'vqtfile':
+                # Two zero bytes separate BMP:SCL: and SCR:VQT:.
+                specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
                 # Per-type animation, anchor and geometry tables start at DS:3C72.
                 specs.append(('_DATA', 'DATA', 0x3c72-0x31e6, {}))
@@ -475,6 +500,6 @@ def generate(work, image):
         ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
     ])
     objects.insert(1, 'PREFIX')
-    specs.append(('_DATA', 'DATA', 0x61a6-0x42a0, {}))
+    specs.append(('_DATA', 'DATA', 0x61a6-0x5944, {}))
     flush()
     return objects

@@ -10,7 +10,8 @@ The copy on the local CD differs in 35 bytes at file offsets
 Use Python 3, bsdtar with LHa support, DOSBox-X and the February 15, 1994
 Borland C++ 4.0 images in `Borland C++ 4.0/DiskNN.img`. The planar bitmap
 decoder, EMS and VGA modules also need DOS Turbo Assembler, tested with
-version 3.1. Set `TASM` to its executable, pass `--tasm /path/to/TASM.EXE`,
+version 3.1. The VQT frame decoder uses TASM as well. Set `TASM` to
+its executable, pass `--tasm /path/to/TASM.EXE`,
 or place a copy or symlink at `build/TASM.EXE`. The tools, disks and game
 stay local.
 Set `DOSBOX_X` to the emulator executable if `dosbox-x` is outside PATH.
@@ -23,15 +24,16 @@ python3 -B tools/tim2.py --calls
 ```
 
 The build mounts a temporary directory and uses BCC 4.00 with
-`-c -mm -2 -O -G -Z` and TLINK 6.00. The tables in 211B and far data in
+`-c -mm -2 -O -G -Z` and TLINK 6.00. Segment 3AD7 uses 8086 code
+generation. The tables in 211B and far data in
 422B, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional compiler options
 described below.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the sixteen complete code segments,
-seven complete far data segments and the widget class table in 422B, it
-checks the entire byte range and the encoding and order of each relocation
-record. A mismatch fails the build.
+locations of DOS relocation words. It checks every byte and the encoding
+and order of each relocation record across seventeen complete code
+segments, seven complete far data segments, the frame data in DGROUP
+and the widget class table in 422B. A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
 reservations for missing code and data. Its companion PARTIAL.MAP lists
@@ -116,7 +118,14 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/remove.c | 40083–400BA | 1 | 56 |
 | src/rename.c | 400BB–40111 | 1 | 87 |
 | src/drive.c | 40112–4017E | 1 | 109 |
-| **Game code segments, including tables** | | **758** | **158,220** |
+| src/vqt.c | 4017F–404BF | 8 | 833 |
+| src/vqtleaf.c | 404C0–40704 | 1 | 581 |
+| src/vqtdraw.c | 40705–407DD | 1 | 217 |
+| src/frload.c | 407DE–40C6D | 6 | 1,168 |
+| src/vqtfile.c | 40C6E–40EB5 | 2 | 584 |
+| src/vqtexp.c | 40EB6–411CD | 1 | 792 |
+| src/vqtfast.asm | 411CE–41A06 | 6 | 2,105 |
+| **Game code segments, including tables** | | **783** | **164,500** |
 | src/classes.c | 47780–477ED | | 110 |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
@@ -140,9 +149,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | Recording, replay and keymap file modes, stream buffer pointer and name | 4F3AE–4F3CA | | 29 |
 | Interface chunk tag and default edit text | 4F3CC–4F3D7 | | 12 |
 | Drive, directory and wildcard strings | 4F3D8–4F3EF | | 24 |
+| VQT callbacks, bitmap and screen chunk names, and padding | 50A48–50A92 | | 75 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,322 relocation sites in the partial link match. The Borland startup
+All 2,387 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -411,7 +421,7 @@ and its eight pixel masks at 2F91:0D2A. The decoder writes four color
 planes and a transparency mask. A packed frame has 0xFFFE in the mask
 field of its ten-byte header. The far arrays at 4340:0000 and 4340:0070
 hold the EMS handles and 500 cache slots. Their addresses are reserved
-in the partial link. The lower-level drawing calls in 3AD7 remain external.
+in the partial link. Drawing calls now resolve to the routines in 3AD7.
 
 ### Segment 3087 is complete
 
@@ -700,6 +710,44 @@ until the first is released. [fstate.c](src/fstate.c) defines the four-byte
 far pointer at 44D6:0000 with `-zRFSTATE_TEXT -zTCODE -zS -a1`. The
 verifier also checks all 24 bytes of literals at DS:4288 through DS:429F,
 including the repeated path separator and wildcard.
+
+### Segment 3AD7 is complete
+
+FBOV index 25 spans 3AD7:000F through 3AD7:1896 inclusive. All 25
+routines, 6,280 bytes and 63 ordered MZ relocation records match.
+The SHA-256 of the linked segment is
+`8d289e9eb6b21eea831e7a21fd3b6b6d7c0b389d8eb1fbc93940117fa69177fe`.
+The verifier also checks 75 bytes at DS:58F8 through DS:5942, including
+two ordered far callback relocations and the near bit reader pointer.
+
+| Entry | Source | Behavior |
+| --- | --- | --- |
+| 3AD7:000F | [vqt.c](src/vqt.c) | Acquire the bit stream, split rectangles recursively and handle flips |
+| 3AD7:0350 | [vqtleaf.c](src/vqtleaf.c) | Draw transparent raw, solid or palette-indexed rectangles |
+| 3AD7:0595 | [vqtdraw.c](src/vqtdraw.c) | Select the clipped or direct pixel writer and restore drawing state |
+| 3AD7:066E | [frload.c](src/frload.c) | Read SCN and VQT frames, assign formats and handle the legacy fallback |
+| 3AD7:09CC | frload.c | Release or count a null-terminated frame list |
+| 3AD7:09FC | frload.c | Check visibility and dispatch bitmap and tile drawing by format |
+| 3AD7:0AFE | [vqtfile.c](src/vqtfile.c) | Read a 320×200 VQT screen and stage large reads through a near buffer |
+| 3AD7:0D46 | [vqtexp.c](src/vqtexp.c) | Expand consecutive frames, retaining unused input between refills |
+| 3AD7:105E | [vqtfast.asm](src/vqtfast.asm) | Extract bits and decode opaque rectangles directly to planar VGA |
+| 3AD7:1495 | vqtfast.asm | Copy pixel buffers and decode opaque rectangles to linear frame memory |
+
+The six C modules share the name `FRAMES.C` and use Borland register
+variables and inline assembly with `-c -mm -2- -Od -G -Z`. The first
+three also use `-B` to pass through TASM. This reproduces the ascending
+fixups in the direct decoder. The other three use BCC's object writer.
+The two opaque decoders share TASM macros for quadrant traversal, bit
+extraction and palette handling.
+
+In `draw_vqt`, the original code saves the low four address bits but
+passes DX from `CWD` to `open_vqt`. For segments below 8000h, decoding
+therefore starts at offset zero in the adjusted segment. The rebuild
+preserves this behavior. The installed `RESOURCE.001` contains 467 BMP
+chunks with 3,054 frames using SCN and OFF. Standalone DOS tests used
+the eight frames in `PART0.BMP` for the offset path and synthetic VQT
+input for the recursive decoder, transparency, flips and expansion.
+The underlying bank and video driver routines in 0ADD remain external.
 
 ### Extending the build
 

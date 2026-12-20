@@ -3,7 +3,6 @@
 extern int painting_cursor, saved_port, saved_left, saved_right, saved_top;
 extern int saved_bottom, saved_work, saved_draw;
 void cursor_port(int);
-void draw_bitmap(Bitmap *, int, int, int);
 
 #define CURSOR_PAGE(p) ((p) ? game_page : ms_page[0].lower ? 0xa000 : page_base)
 

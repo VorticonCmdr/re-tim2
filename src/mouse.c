@@ -1,5 +1,6 @@
 /* 30FC:0198. Driver setup and cursor frame selection. */
 #include "mstate.h"
+#include "bitmap.h"
 
 #define HIDDEN (-2)
 #define KEYBOARD_MOUSE 1
@@ -20,9 +21,6 @@ void far *allocate(unsigned long, int, int);
 void deallocate(void far *);
 void install_mouse(void (*)(void));
 int install_tick(void (*)(void), int);
-Bitmap **read_frames(char *);
-void free_frames(Bitmap **);
-int count_frames(Bitmap **);
 int reclaim_memory(void);
 void close_mouse(void);
 int load_cursors(char *, Point far *);

@@ -53,6 +53,7 @@ class LayoutTests(unittest.TestCase):
             (22, (0x36a0, 7, 0x268a), (9859, 108)),
             (23, (0x3908, 10, 0x177e), (6004, 133)),
             (24, (0x3a7f, 0xe, 0x58f), (1409, 42)),
+            (25, (0x3ad7, 0xf, 0x1897), (6280, 63)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
             (35, (0x444a, 0, 0x40c), (1036, 6)),
@@ -574,6 +575,38 @@ class LayoutTests(unittest.TestCase):
         state = base + self.image.segments[39].base
         self.assertEqual(linked[state:state+4], bytes(4))
 
+    def test_frame_functions(self):
+        entries = self.check_function_map(25, 25)
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x3ad7]
+        self.assertEqual(len(calls), 12)
+        self.assertEqual({off: entries[off] for off in calls}, {
+            0x066e: 'READ_FRAMES', 0x09cc: 'FREE_FRAMES', 0x09dc: 'COUNT_FRAMES',
+            0x09fc: 'DRAW_BITMAP', 0x0a92: 'DRAW_TILE', 0x0afe: 'READ_SCREEN',
+        })
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16 + self.image.segments[25].base
+        code = linked[base:base+0x1897]
+        # draw_vqt saves the low nibble but pushes DX from CWD as the offset.
+        self.assertEqual(code[0x5c9:0x5d6], bytes.fromhex('52 99 8946fe 58 8946fc ff76fe 52'))
+        self.assertEqual(code[0x5d6:0x5d9], b'\x90\x0e\xe8')
+        self.assertEqual(entries[(0x5db + word(code, 0x5d9)) & 0xffff], 'OPEN_VQT')
+        for site, name in [(0xbc4, 'SCREEN_TREE'), (0xf1c, 'FRAME_TREE'),
+                           (0xcd8, 'COPY_PIXELS'), (0xf88, 'COPY_PIXELS')]:
+            self.assertEqual(code[site], 0xe8)
+            self.assertEqual(entries[(site + 3 + word(code, site+1)) & 0xffff], name)
+
+    def test_frame_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        region = ('frame data', 0x50a48, 0x50a93)
+        self.assertEqual(check_ordered_range(self.image, linked, *region), (75, 2))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x58f8:ds+0x5902],
+                         pack('<5H', 0x384e, 0xadd, 0x5d8c, 0xadd, 0x105e))
+        self.assertEqual(self.map_entries(25)[word(linked, ds+0x5900)], 'READ_BITS')
+        self.assertEqual(linked[ds+0x5902:ds+0x5943],
+                         b'BMP:SCN:\0BMP:OFF:\0BMP:VQT:\0BMP:OFF:\0BMP:RLE:\0BMP:SCL:\0'
+                         b'\0\0SCR:VQT:\0')
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
@@ -581,7 +614,7 @@ class LayoutTests(unittest.TestCase):
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
-                                 (24, 0x3a7f), (35, 0x444a)]:
+                                 (24, 0x3a7f), (25, 0x3ad7), (35, 0x444a)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -610,6 +643,7 @@ class LayoutTests(unittest.TestCase):
             (22, '36A0', 0x3be07, 0x3e489),
             (23, '3908', 0x3e48a, 0x3fbfd),
             (24, '3A7F', 0x3fbfe, 0x4017e),
+            (25, '3AD7', 0x4017f, 0x41a06),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
             (35, '444A', 0x498a0, 0x49cab),

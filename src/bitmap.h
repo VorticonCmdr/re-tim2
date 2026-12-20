@@ -23,6 +23,11 @@ extern int bitmap_error;
 extern unsigned long bitmap_needed;
 extern long (*frame_bytes)(Bitmap **, int *);
 
+Bitmap **read_frames(char *);
+void free_frames(Bitmap **);
+int count_frames(Bitmap **);
+void draw_bitmap(Bitmap *, int, int, int);
+void draw_tile(Bitmap *, int, int, int, int, int);
 FrameList read_bitmap(char *, int);
 void dispose_frames(FrameList);
 int count_bitmaps(FrameList);
