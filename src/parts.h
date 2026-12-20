@@ -13,7 +13,9 @@ typedef struct Part {
     char unknown04[4];
     int type;
     unsigned flags, flags2, flags3;
-    char unknown10[18];
+    char unknown10[8];
+    unsigned char redraw;
+    char unknown19[9];
     Point position;
     char unknown26[8];
     Point draw_pos, prev_pos, old_pos;
@@ -29,14 +31,15 @@ typedef struct Part {
     } connection;
     char unknown66[16];
     struct Rope *extra, *second;
-    char unknown7a[28];
+    struct { signed char x, y; } anchor[2];
+    char unknown7e[24];
     int value96;
     void *storage;
     char unknown9a[10];
     int index_a, index_b;
     char unknowna8[4];
     unsigned saved_flags2;
-    char unknownae[12];
+    int span_a[3], span_b[3];
 } Part;
 
 typedef Part far *PartPtr;
@@ -44,7 +47,8 @@ typedef Part far *PartPtr;
 typedef struct Belt {
     int unknown00;
     PartPtr owner;
-    char unknown06[24];
+    PartPtr first, last;
+    Point ends[4];
     Point previous[4], old[4];
 } Belt;
 

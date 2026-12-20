@@ -8,8 +8,8 @@ void part_3aea(PartPtr);
 void part_453a(PartPtr);
 void part_3c89(PartPtr);
 void part_46f7(PartPtr);
-int part_3dde(PartPtr, int);
-int part_481b(PartPtr, int);
+int part_3dde(PartPtr, Region *);
+int part_481b(PartPtr, Region *);
 void part_3f3b(PartPtr, int);
 void part_494d(PartPtr, int);
 
@@ -46,7 +46,7 @@ void part_3740(PartPtr p)
         part_46f7(p);
 }
 
-int part_377d(PartPtr p, int arg)
+int part_377d(PartPtr p, Region *arg)
 {
     if (is_group_part(p))
         return part_3dde(p, arg);

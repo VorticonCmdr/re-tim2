@@ -10,7 +10,9 @@ typedef struct Rect {
 typedef struct Widget far *WidgetPtr;
 typedef struct Widget {
     WidgetPtr prev, next, sibling;
-    int id, unknown0e, group, unknown12;
+    int id, unknown0e;
+    unsigned group;
+    int unknown12;
     Rect bounds;
     void (*draw)(WidgetPtr);
     void (*callback)(WidgetPtr, int);
@@ -19,7 +21,9 @@ typedef struct Widget {
 
 typedef struct Region {
     struct Region *next;
-    int left, top, right, bottom, unknown0a, delay;
+    int left, top, right, bottom;
+    unsigned area;
+    int delay;
 } Region;
 
 extern int screen_width, screen_height, game_page, draw_page;
