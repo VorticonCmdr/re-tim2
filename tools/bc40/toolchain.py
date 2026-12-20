@@ -49,6 +49,6 @@ def run_batch(work, emulator):
     result = subprocess.run([emulator, '-silent', '-nogui', '-nomenu', '-fastlaunch',
                     '-defaultconf', '-set', 'cpu cycles=40000', '-set', 'mixer nosound=true',
                     '-c', 'mount c .', '-c', 'c:', '-c', 'build.bat', '-c', 'exit'],
-                   cwd=work, env=env, timeout=60, stderr=subprocess.PIPE)
+                   cwd=work, env=env, timeout=180, stderr=subprocess.PIPE)
     if result.returncode:
         raise RuntimeError(result.stderr.decode(errors='replace')[-1600:])

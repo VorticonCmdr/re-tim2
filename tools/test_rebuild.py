@@ -43,6 +43,7 @@ class LayoutTests(unittest.TestCase):
             (11, (0x1fad, 6, 0x16e9), (5859, 100)),
             (12, (0x211b, 10, 0x1534), (5418, 0)),
             (13, (0x226e, 4, 0xe63), (3679, 99)),
+            (14, (0x2354, 3, 0xc3d1), (50126, 708)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -192,11 +193,54 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'turn data at 0x4e2f6'):
             compare(self.image, linked, ranges)
 
+    def test_behavior_functions(self):
+        entries = self.check_function_map(14, 290)
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x2354]
+        self.assertEqual(len(calls), 7)
+        self.assertEqual({entries[off] for off in calls}, {
+            'BOUNDS_TYPE_6', 'BOUNDS_TYPE_12', 'BOUNDS_TYPE_42', 'RELEASE_70',
+            'HELPER_A8C9', 'TURN_TYPE_54', 'ACTIVATE_74',
+        })
+        self.assertEqual(entries[0xba3e], 'APPLY_EFFECT')
+
+        # Follow the original near pointers at DS:04BA to the eight far
+        # callback slots in each PartType. Some types share descriptors.
+        image = self.image
+        ds = 0x4b150
+        roles = ('COLLIDE', 'UPDATE', 'RESET', 'FLIP', 'RESIZE', 'PULL', 'DRAW', 'CREATE')
+        types, slots, targets = set(), set(), set()
+        references = 0
+        for part in range(281):
+            desc = ds + word(image.data, ds + 0x4ba + part * 2)
+            for i, role in enumerate(roles):
+                slot = desc + 4*i
+                if word(image.data, slot + 2) != 0x2354:
+                    continue
+                self.assertIn(slot + 2 - image.header, image.relocs)
+                off = word(image.data, slot)
+                self.assertEqual(entries[off].split('_')[0], role)
+                types.add(part)
+                slots.add(slot)
+                targets.add(off)
+                references += 1
+        self.assertEqual((len(types), references, len(slots), len(targets)), (91, 276, 268, 256))
+
+    def test_behavior_data(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        ranges = [('part data', 0x4edc2, 0x4f138)]
+        compare(self.image, linked, ranges)
+        # Type 117 has eight orientations spaced by 1/8 turn at DS:3F76.
+        start = word(linked, 8) * 16 + 0x4f0c6 - self.image.header
+        self.assertEqual(linked[start:start+16], pack('<8H', *range(0, 65536, 8192)))
+        linked[start] ^= 1
+        with self.assertRaisesRegex(ValueError, 'part data at 0x4f0c6'):
+            compare(self.image, linked, ranges)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
         for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
-                                 (11, 0x1fad), (13, 0x226e)]:
+                                 (11, 0x1fad), (13, 0x226e), (14, 0x2354)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -215,6 +259,7 @@ class LayoutTests(unittest.TestCase):
             (11, '1FAD', 0x24ed6, 0x265b8),
             (12, '211B', 0x265ba, 0x27ae3),
             (13, '226E', 0x27ae4, 0x28942),
+            (14, '2354', 0x28943, 0x34d10),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

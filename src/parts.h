@@ -55,7 +55,7 @@ typedef struct Part {
     int vertex_count;
     struct Vertex *storage;
     struct Part far *neighbor;
-    char unknown9e[6];
+    int unknown9e, impact_angle, edge;
     Point saved_position;
     int saved_frame, saved_state;
     unsigned saved_flags2;
@@ -92,10 +92,11 @@ typedef struct Rope {
 } Rope;
 
 typedef struct PartType {
-    char unknown00[8];
+    int (*collide)(PartPtr);
+    void (*update)(PartPtr);
     void (*reset)(PartPtr);
     void (*flip)(PartPtr, int);
-    char unknown10[4];
+    void (*resize)(PartPtr);
     void (*pull)(PartPtr, PartPtr, int, int, int, long);
     void (*draw)(PartPtr, int);
     int (*create)(PartPtr);

@@ -35,6 +35,8 @@ def prepare(work, image):
                 source = trigtab.source()
                 filename = obj
                 flags += ' -zRTRIG_TEXT -zTCODE -zS'
+            elif name == 'BEHAVE':
+                source = (ROOT / 'src' / 'behavior' / (obj + '.c')).read_text()
             else:
                 source = '\n'.join((ROOT / 'src' / (part + '.c')).read_text()
                                    for part in SOURCES.get(obj, (obj,)))
@@ -112,6 +114,7 @@ def check(work, image):
     ranges.append(('field data', 0x4b5cc, 0x4b5ea))
     ranges.append(('sound data', 0x4e226, 0x4e2dc))
     ranges.append(('turn data', 0x4e2dc, 0x4e336))
+    ranges.append(('part data', 0x4edc2, 0x4f138))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
@@ -120,7 +123,7 @@ def check(work, image):
         raise ValueError('Unexpected relocation outside the recovered regions')
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    for index in (8, 9, 10, 11, 12, 13):
+    for index in (8, 9, 10, 11, 12, 13, 14):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')

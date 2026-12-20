@@ -24,7 +24,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 compiler options described below. The verifier compares
 the resulting code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the six complete segments it checks
+locations of DOS relocation words. For the seven complete segments it checks
 the entire byte range and the encoding and order of each relocation record.
 A mismatch fails the build.
 
@@ -62,15 +62,17 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/trig.c | 279BC–27AE3 | 5 | 296 |
 | src/goalbar.c | 27AE4–2844F | 9 | 2,412 |
 | src/head2hed.c | 28450–28942 | 5 | 1,267 |
+| src/behavior/ | 28943–34D10 | 290 | 50,126 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code segments, including tables** | | **239** | **62,823** |
+| **Game code segments, including tables** | | **529** | **112,949** |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
 | Goal bar and two-player setup data | 4E2DC–4E335 | | 90 |
+| Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 648 relocation sites in the partial link match. The Borland startup
+All 1,356 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -280,6 +282,41 @@ to preserve the setup dialog's comparison order and jump tables. Both
 empty-name paths restore player A's name, including the path for player B.
 The verifier also checks DS:318C..31E5, including the interface filenames,
 initial settings, widget order and result format strings.
+
+### Segment 2354 is complete
+
+FBOV index 14 spans 2354:0003 through 2354:C3D0 inclusive. The 82 objects
+in [src/behavior](src/behavior) share BEHAVE_TEXT. The 50,126 bytes and
+708 ordered MZ relocation records match. The original and rebuilt code
+have SHA-256 `b576d1d05ccb3214a90fc37a7c096ea4cd90bc91f13cc1df44cfedc3d9bedd36`.
+The verifier separately checks 886 bytes at DS:3C72..3FE7.
+
+The original part table at DS:04BA contains near pointers to 72-byte
+descriptors. The first eight slots of each descriptor are far pointers
+for collision, update, reset, flip, resize, pull, draw and creation.
+The tests follow 276 references from 91 type IDs to 256 distinct functions
+in this segment. The other 34 functions are helpers. The descriptors
+themselves remain outside the partial build.
+
+| Entry | Source | Behavior |
+| --- | --- | --- |
+| 2354:0003 | [type3.c](src/behavior/type3.c) | Collision, anchors and movement shared with type 139 |
+| 2354:0BA7 | [type5.c](src/behavior/type5.c) | Allocate the type 8 belt, then handle type 5 |
+| 2354:113C, 19CD, 5EF0 | type6.c, type12.c, type42.c | Frame tests called by the part search in 1A31 |
+| 2354:25C3 | [type19.c](src/behavior/type19.c) | Spawn type 41 and set its fixed-point position |
+| 2354:31C1 | [type27.c](src/behavior/type27.c) | Launch type 20 in either direction |
+| 2354:46BF | [type37.c](src/behavior/type37.c) | Shared logic and separate draw callbacks for types 37 and 77 |
+| 2354:AC0F | [type117.c](src/behavior/type117.c) | Eight orientations and two rings of contact points |
+| 2354:B857 | [type121.c](src/behavior/type121.c) | Shared resizing and clipped tile drawing |
+| 2354:B9B9 | [effects.c](src/behavior/effects.c) | Walk the effect list and dispatch by part type |
+
+Of the 290 functions, 123 compile without inline assembly. The other 167
+use Borland inline assembly alongside C. In [behave.h](src/behave.h),
+`CURRENT` addresses the part in ES:BX and `CALL` invokes a routine after
+the caller has placed the arguments on the stack. Assembly operands
+index local storage in bytes. The labels retain their original offsets
+to help with further translation to C. Names, field meanings and object
+boundaries are inferred.
 
 ### Extending the build
 
