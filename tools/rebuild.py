@@ -74,7 +74,7 @@ def check(work, image):
                 raise ValueError(f'{obj} generated {len(code)} bytes, expected {last-first}')
             total += len(code)
             ranges.append((obj, first, last))
-    ranges.append(('literals', 0x4b52c, 0x4b5a5))
+    ranges.append(('literals', 0x4b4a4, 0x4b5a5))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
