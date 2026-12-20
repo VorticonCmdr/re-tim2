@@ -8,9 +8,11 @@ The copy on the local CD differs in 35 bytes at file offsets
 ## Build and check
 
 Use Python 3, bsdtar with LHa support, DOSBox-X and the February 15, 1994
-Borland C++ 4.0 images in `Borland C++ 4.0/DiskNN.img`. The disks and game
-stay local. Set `DOSBOX_X` to the emulator executable if `dosbox-x` is
-outside PATH.
+Borland C++ 4.0 images in `Borland C++ 4.0/DiskNN.img`. The planar bitmap
+decoder also needs DOS Turbo Assembler, tested with version 3.1. Set
+`TASM` to its executable, pass `--tasm /path/to/TASM.EXE`, or place a
+copy or symlink at `build/TASM.EXE`. The tools, disks and game stay local.
+Set `DOSBOX_X` to the emulator executable if `dosbox-x` is outside PATH.
 
 ```sh
 python3 -B tools/rebuild.py
@@ -24,7 +26,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 compiler options described below. The verifier compares
 the resulting code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the seven complete segments it checks
+locations of DOS relocation words. For the eight complete segments it checks
 the entire byte range and the encoding and order of each relocation record.
 A mismatch fails the build.
 
@@ -63,8 +65,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/goalbar.c | 27AE4–2844F | 9 | 2,412 |
 | src/head2hed.c | 28450–28942 | 5 | 1,267 |
 | src/behavior/ | 28943–34D10 | 290 | 50,126 |
+| src/bitmap.c | 34D12–35539 | 9 | 2,088 |
+| src/bmpcache.c | 3553A–358D7 | 6 | 926 |
+| src/bmpexp.c | 358D8–35A39 | 2 | 354 |
+| src/planar.asm and pixel mask | 35A3A–35BCC | 1 | 403 |
+| src/bmptile.c | 35BCD–35C64 | 1 | 152 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code segments, including tables** | | **529** | **112,949** |
+| **Game code segments, including tables** | | **548** | **116,872** |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
@@ -72,7 +79,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 1,356 relocation sites in the partial link match. The Borland startup
+All 1,462 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -317,6 +324,31 @@ the caller has placed the arguments on the stack. Assembly operands
 index local storage in bytes. The labels retain their original offsets
 to help with further translation to C. Names, field meanings and object
 boundaries are inferred.
+
+### Segment 2F91 is complete
+
+FBOV index 15 is empty. Index 16 spans 2F91:0002 through 2F91:0F54
+inclusive. All 3,923 bytes and 106 ordered MZ relocation records match.
+The original and rebuilt segment have SHA-256
+`72048a507515038b102b46fa62d1b37b3a9e752c5beb5dda061a6502cbe503f8`.
+
+| Entry | Source | Behavior |
+| --- | --- | --- |
+| 2F91:0002 | [bitmap.c](src/bitmap.c) | Read frames, release storage and count frames |
+| 2F91:0154 | bitmap.c | Map banked pixels for drawing and restore the EMS page |
+| 2F91:01E0 | bitmap.c | Release banks, select expansion by video mode, pack headers and move pixels to EMS |
+| 2F91:082A | [bmpcache.c](src/bmpcache.c) | Register and release handles, load frames on demand and evict them |
+| 2F91:0AC9 | bmpcache.c | Look up a frame and query the cached frame count |
+| 2F91:0BC8 | [bmpexp.c](src/bmpexp.c) | Allocate expanded storage and rebase frame pointers |
+| 2F91:0D32 | [planar.asm](src/planar.asm) | Decode literal pairs, solid runs, skips and scanline changes |
+| 2F91:0EBD | [bmptile.c](src/bmptile.c) | Draw tiles with optional EMS mapping |
+
+BCC compiles 18 routines entirely from C. TASM assembles the decoder
+and its eight pixel masks at 2F91:0D2A. The decoder writes four color
+planes and a transparency mask. A packed frame has 0xFFFE in the mask
+field of its ten-byte header. The far arrays at 4340:0000 and 4340:0070
+hold the EMS handles and 500 cache slots. Their addresses are reserved
+in the partial link. The lower-level drawing calls in 3AD7 remain external.
 
 ### Extending the build
 

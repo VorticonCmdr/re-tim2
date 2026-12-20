@@ -153,7 +153,7 @@ void ov53_57(void);
 void clear_parts(void);
 void clear_all(void);
 void free(void *);
-void free_bitmap(int);
+int free_bitmap(int);
 void free_animation(int);
 void free_font(int);
 void free_palette(void far *);

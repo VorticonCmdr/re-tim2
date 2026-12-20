@@ -22,7 +22,7 @@ typedef struct Widget {
 } Widget;
 
 typedef struct Bitmap {
-    char unknown00[6];
+    unsigned segment, pixels, mask;
     int width, height;
 } Bitmap;
 

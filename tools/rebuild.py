@@ -16,9 +16,10 @@ def dos_text(path, text):
     path.write_bytes(text.replace('\n', '\r\n').encode('ascii'))
 
 
-def prepare(work, image):
+def prepare(work, image, tasm):
     extract(work, 18, 'MLIB', 'C0M.OBJ')
     install_compiler(work)
+    shutil.copyfile(tasm, work / 'TASM.EXE')
     objects = generate(work, image)
     dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',partial,partial\n')
     for header in (ROOT / 'src').glob('*.h'):
@@ -27,6 +28,11 @@ def prepare(work, image):
     # BCC derives the shared CODE segment name from the input filename.
     for name, units in UNITS.values():
         for obj, _, _ in units:
+            if obj == 'planar':
+                dos_text(work / 'PLANAR.ASM', (ROOT / 'src' / 'planar.asm').read_text())
+                commands.extend(['tasm /m2 planar.asm > planar.log',
+                                 'if errorlevel 1 goto done'])
+                continue
             flags = '-c -mm -2 -O -G -Z'
             filename = name
             if obj == 'trigtab':
@@ -123,7 +129,7 @@ def check(work, image):
         raise ValueError('Unexpected relocation outside the recovered regions')
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    for index in (8, 9, 10, 11, 12, 13, 14):
+    for index in (8, 9, 10, 11, 12, 13, 14, 16):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
@@ -134,14 +140,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dosbox', default=os.getenv('DOSBOX_X', 'dosbox-x'),
                         help='DOSBox-X executable (default: DOSBOX_X or dosbox-x on PATH)')
+    parser.add_argument('--tasm', type=Path, default=os.getenv('TASM', ROOT / 'build' / 'TASM.EXE'),
+                        help='DOS Turbo Assembler (default: TASM or build/TASM.EXE)')
     args = parser.parse_args()
     image = Image()
     emulator = shutil.which(args.dosbox)
     if not emulator:
         parser.error('Set DOSBOX_X or supply --dosbox /path/to/dosbox-x')
+    if not args.tasm.is_file():
+        parser.error('Set TASM or supply --tasm /path/to/TASM.EXE for the planar decoder')
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        prepare(work, image)
+        prepare(work, image, args.tasm)
         run_batch(work, str(Path(emulator).resolve()))
         for log in sorted(work.glob('*.LOG')):
             text = log.read_text(encoding='cp437').strip()

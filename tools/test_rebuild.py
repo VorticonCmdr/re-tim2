@@ -44,6 +44,7 @@ class LayoutTests(unittest.TestCase):
             (12, (0x211b, 10, 0x1534), (5418, 0)),
             (13, (0x226e, 4, 0xe63), (3679, 99)),
             (14, (0x2354, 3, 0xc3d1), (50126, 708)),
+            (16, (0x2f91, 2, 0xf55), (3923, 106)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -63,9 +64,11 @@ class LayoutTests(unittest.TestCase):
         return {int(off, 16): name for off, name in
                 re.findall(f'{seg.paragraph:04X}:' + r'([0-9A-F]{4}) +_(\w+)', symbols)}
 
-    def check_function_map(self, index, count):
+    def check_function_map(self, index, count, data=()):
         seg = self.image.segments[index]
         entries = self.map_entries(index)
+        for offset, name in data:
+            self.assertEqual(entries.pop(offset), name)
         # Every function here has the Borland push bp / mov bp,sp prologue.
         start = self.image.header + seg.base
         code = self.image.data[start:start + seg.end]
@@ -236,11 +239,35 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'part data at 0x4f0c6'):
             compare(self.image, linked, ranges)
 
+    def test_bitmap_functions(self):
+        # Index 15 shares the paragraph but has no code.
+        empty = self.image.segments[15]
+        self.assertEqual((empty.paragraph, empty.start, empty.end), (0x2f91, 1, 1))
+        entries = self.check_function_map(16, 19, [(0xd2a, 'PIXEL_MASK')])
+        self.assertEqual(entries[0xd32], 'DECODE_PLANAR')
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x2f91]
+        self.assertEqual(len(calls), 60)
+        self.assertEqual({off: entries[off] for off in calls}, {
+            0x154: 'BLIT_BITMAP', 0x82a: 'LOAD_BITMAP', 0x8e3: 'FREE_BITMAP',
+            0xa5d: 'EVICT_BITMAP', 0xac9: 'GET_BITMAP', 0xb65: 'BITMAP_COUNT',
+            0xebd: 'TILE_BITMAP',
+        })
+
+    def test_bitmap_tables(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        start = word(linked, 8) * 16 + self.image.segments[16].base
+        self.assertEqual(linked[start+0xd2a:start+0xd32], bytes(128 >> i for i in range(8)))
+        # Both expansion paths support the same five video modes.
+        for table, expand, error in [(0x258, 0x243, 0x250), (0x535, 0x3dd, 0x3e9)]:
+            for mode in range(2, 16):
+                target = word(linked, start + table + 2 * (mode - 2))
+                self.assertEqual(target, expand if mode in (2, 11, 12, 13, 14) else error)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
         for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
-                                 (11, 0x1fad), (13, 0x226e), (14, 0x2354)]:
+                                 (11, 0x1fad), (13, 0x226e), (14, 0x2354), (16, 0x2f91)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -260,6 +287,7 @@ class LayoutTests(unittest.TestCase):
             (12, '211B', 0x265ba, 0x27ae3),
             (13, '226E', 0x27ae4, 0x28942),
             (14, '2354', 0x28943, 0x34d10),
+            (16, '2F91', 0x34d12, 0x35c64),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):
