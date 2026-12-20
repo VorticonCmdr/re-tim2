@@ -371,9 +371,42 @@ class LayoutTests(unittest.TestCase):
         base = word(linked, 8) * 16
         ds = base + self.image.segments[83].base
         self.assertEqual(linked[ds+0x40e2:ds+0x40f2], b'P\0\0\0wb\0\0.LBM\0rb\0')
-        state = base + self.image.segments[33].base
-        self.assertEqual(linked[state:state+4], pack('<HH', 4, 4))
-        self.assertEqual(linked[state+0x60:state+0x79], b'FORM\0ILBM\0BMHD\0CMAP\0BODY\0')
+
+    def test_mouse_state(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        state = self.image.segments[33]
+        start = base + state.base
+        data = linked[start:start+state.end]
+        # A byte comparison alone cannot distinguish the two initial
+        # values of 4 or detect a swap of zero-initialized fields.
+        self.assertEqual(self.map_entries(33), {
+            0x00: 'MS_DELAY', 0x02: 'MS_STEP', 0x04: 'MS_PAGE', 0x28: 'MS_BUTTON',
+            0x38: 'MS_FRAMES', 0x3a: 'MS_COUNT', 0x3c: 'MS_HOTSPOTS',
+            0x40: 'MS_CAPACITY', 0x42: 'MS_SELECTED', 0x44: 'MS_HIDDEN',
+            0x46: 'MS_PALETTE', 0x4a: 'MS_LOCK', 0x4c: 'MS_FROM_MOUSE',
+            0x4e: 'MS_LEFT', 0x50: 'MS_RIGHT', 0x52: 'MS_FLAGS',
+            0x54: 'MS_FLIPPING', 0x56: 'MS_REPLACE', 0x58: 'MS_RESERVED',
+            0x60: 'MS_FORM', 0x65: 'MS_ILBM', 0x6a: 'MS_BMHD',
+            0x6f: 'MS_CMAP', 0x74: 'MS_BODY', 0x79: 'MS_COLORS',
+            0x7b: 'MS_PLANES', 0x7d: 'MS_HEIGHT',
+        })
+        self.assertEqual(data[:0x60], pack('<HH', 4, 4) + bytes(0x5c))
+        self.assertEqual(data[0x60:0x79], b'FORM\0ILBM\0BMHD\0CMAP\0BODY\0')
+        self.assertEqual(unpack_from('<3H', data, 0x79), (0, 0, 0))
+
+        mouse = self.image.segments[18]
+        code = linked[base+mouse.base:base+mouse.base+mouse.end]
+        refs = sorted(off for off, para in relocation_records(linked)
+                      if para == mouse.paragraph and word(code, off) == state.paragraph)
+        self.assertEqual(len(refs), 191)
+        self.assertEqual(sum(0x198 <= off < 0x1765 for off in refs), 165)
+        capture = [off for off in refs if 0x19d7 <= off < 0x1e72]
+        self.assertEqual(len(capture), 26)
+        # iff_write(file, tag, 4) pushes length, segment and offset.
+        tags = [word(code, off+3) for off in capture
+                if code[off-3:off] == b'\x6a\x04\x68' and code[off+2] == 0x68]
+        self.assertEqual(tags, [0x60, 0x65, 0x6a, 0x6f, 0x74])
 
     def test_config_functions(self):
         entries = self.check_function_map(19, 17)

@@ -524,12 +524,8 @@ Both callbacks poll the buttons, but only timer polls advance the click
 timeout. Reading input clears the click bits and retains the held and
 drag bits.
 
-The 127 bytes at 4441:0000 through 4441:007E comprise the entire far
-data segment at FBOV index 33. [mstate.c](src/mstate.c) defines two
-cursor page records, two button states, cursor settings and five ILBM
-chunk identifiers. BCC uses `-zRMSTATE_TEXT -zTFAR_DATA -zS -a1` to keep
-this data outside DGROUP and place the last three words immediately
-after the identifiers. The 16 bytes at DS:40E2 through DS:40F1 hold
+The mouse and screenshot routines share [far data in 4441](#segment-4441-is-complete).
+The 16 bytes at DS:40E2 through DS:40F1 hold
 the default lower display height of 80, the callback guard and the
 file strings.
 
@@ -958,6 +954,31 @@ Both arrays start at zero. The [tests](tools/test_rebuild.py) also check
 the symbol offsets in the link map and the 36 segment references from
 2F91. Seventeen use a two-byte index stride for handles and nineteen
 use an eight-byte stride for cache slots.
+
+### Segment 4441 is complete
+
+FBOV entry 33 spans 4441:0000 through 4441:007E inclusive. All 127
+bytes match and the segment contains no MZ relocation records. Its SHA-256
+is `57b24de9a4c34d3b089ef0af4c9138f3729faefd611ed32b54cb3adeef421b6a`.
+
+BCC compiles [mstate.c](src/mstate.c) with
+`-zC_TEXT -zRMSTATE_TEXT -zTFAR_DATA -zS -a1`. The [tests](tools/test_rebuild.py)
+check the offsets of all 27 symbols in the link map. Segment 30FC has
+165 references to 4441 in the mouse routines and 26 in the ILBM writer.
+
+| Offset | Bytes | Contents |
+| --- | ---: | --- |
+| 0000 | 4 | Click timeout of four timer ticks and keypad step of four pixels |
+| 0004 | 36 | Two cursor page records with saved background pointers |
+| 0028 | 16 | Two button records with click counts and timers |
+| 0038 | 32 | Cursor frames, hotspots, palette, locks, button bits and display flags |
+| 0058 | 8 | Zero bytes of unknown purpose before the next paragraph |
+| 0060 | 25 | Five null-terminated tags, `FORM`, `ILBM`, `BMHD`, `CMAP` and `BODY` |
+| 0079 | 6 | Color count, plane count and capture height |
+
+The [ILBM writer](src/ilbm.c) passes four bytes of each tag to
+`iff_write`. Byte alignment keeps the final three words at 0079, 007B
+and 007D without padding after the last terminator.
 
 ### Extending the build
 
