@@ -1,6 +1,7 @@
 #ifndef TIM2_EVENTS_H
 #define TIM2_EVENTS_H
 #include "field.h"
+#include "estate.h"
 
 enum {
     ALWAYS_CALL = 1, WIDGET_NEW = 4, DISABLED = 8,
@@ -9,8 +10,6 @@ enum {
 enum { STOP_DISPATCH = 1, NOTIFY = 2 };
 typedef void (*Notify)(int);
 
-#define TAB_LIMIT 512
-extern int far tab_order[TAB_LIMIT];
 extern WidgetPtr capture, front_widget, back_widget, current_widget;
 extern int caret_limit, widget_removed, widgets_added, focus_id;
 

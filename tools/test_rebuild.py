@@ -656,11 +656,39 @@ class LayoutTests(unittest.TestCase):
         ds = base + self.image.segments[83].base
         self.assertEqual(linked[ds+0x425e:ds+0x427b],
                          b'rb\0\0wb\0ab\0' + bytes(4) + b'SX_0000.RAW\0rb\0')
+
+    def test_event_state(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        state = self.image.segments[37]
+        start = base + state.base
         self.assertEqual(self.map_entries(37), {
             0: 'TAB_ORDER', 0x400: 'RANDOM_A', 0x402: 'RANDOM_B', 0x404: 'RANDOM_TABLE',
         })
-        state = base + self.image.segments[37].base
-        self.assertEqual(linked[state:state+0x404], bytes(1024) + pack('<HH', 24, 55))
+        self.assertEqual(linked[start:start+0x400], bytes(512*2))
+        events = self.image.segments[22]
+        code = linked[base+events.base:base+events.base+events.end]
+        refs = sorted(off for off, para in relocation_records(linked)
+                      if para == events.paragraph and word(code, off) == state.paragraph)
+        self.assertEqual(len(refs), 19)
+        self.assertEqual(sum(0x15ec <= off < 0x1a43 for off in refs), 11)
+        # Each segment load in random_word precedes an ES-relative access.
+        accesses = [word(code, off+7) for off in refs if 0x1a43 <= off < 0x1aeb]
+        self.assertEqual(accesses, [0x400, 0x404, 0x402, 0x404, 0x402, 0x402, 0x400, 0x400])
+
+        # Checkpoints from the 16-bit Borland build cover both index wraps
+        # and a second pass that reads the modified table.
+        a, b, *table = unpack_from('<58H', linked, start+0x400)
+        self.assertEqual((a, b), (24, 55))
+        values = []
+        for _ in range(112):
+            table[b] = (table[b] + table[a]) & 0xffff
+            values.append(table[b])
+            a, b = (a+1) % 56, (b+1) % 56
+        self.assertEqual(values[:2], [0xea0b, 0x2ab1])
+        self.assertEqual(values[31:33], [0x942d, 0x59d7])
+        self.assertEqual(values[55:57], [0x7aa1, 0x07de])
+        self.assertEqual(values[-1], 0x7496)
 
     def test_interface_functions(self):
         entries = self.check_function_map(23, 18)

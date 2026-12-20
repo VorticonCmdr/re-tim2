@@ -667,9 +667,8 @@ request for an empty group leaves the previous count undefined. If a
 stream buffer allocation fails, the cleanup loop can inspect an
 uninitialized pointer.
 
-FBOV index 37 covers 1,140 bytes at 448C:0000 through 448C:0473.
-[estate.c](src/estate.c) holds the 512 tab order slots, two indices and
-56 initial random words. It uses `-zRESTATE_TEXT -zTFAR_DATA -zS -a1`.
+Keyboard navigation and the random number generator share
+[far data in 448C](#segment-448c-is-complete).
 
 ### Segment 3908 is complete
 
@@ -1048,6 +1047,30 @@ walk its 433 animation streams using the rebuilt table and check all
 5,583 frame offsets and the final animation markers. The archive uses
 opcodes 0 through 5. The handler at 35E3:0686 confirms that opcode 6
 passes one sound ID to `halt_sound`.
+
+### Segment 448C is complete
+
+FBOV entry 37 spans 448C:0000 through 448C:0473 inclusive. All 1,140
+bytes match and the segment contains no MZ relocation records. Its SHA-256
+is `9c98ffc00602e70d0b88a8166de3fccd9d294aea983817f5dcb0e4adb43885d0`.
+
+BCC compiles [estate.c](src/estate.c) with
+`-zC_TEXT -zRESTATE_TEXT -zTFAR_DATA -zS -a1`. The [shared header](src/estate.h)
+defines the array lengths used by the data and the routines in 36A0.
+
+| Offset | Bytes | Contents |
+| --- | ---: | --- |
+| 0000 | 1,024 | 512 initially empty widget ID slots in tab order |
+| 0400 | 2 | Source index A, initially 24 |
+| 0402 | 2 | Destination index B, initially 55 |
+| 0404 | 112 | 56 initial unsigned 16-bit words |
+
+[Keyboard navigation](src/actions.c) accounts for 11 references from
+36A0. The other eight belong to [random_word](src/random.c), which adds
+entry A to entry B modulo 65,536, returns the updated word and advances
+both indices modulo 56. The first call returns `0xEA0B` and wraps B to
+zero. The [tests](tools/test_rebuild.py) check the table against outputs
+from a standalone Borland DOS build over two passes through the array.
 
 ### Extending the build
 

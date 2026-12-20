@@ -1,7 +1,12 @@
-/* 448C:0000. Tab order followed by the initial random generator state. */
-int tab_order[512] = {0};
+/* 448C:0000. Widget IDs in keyboard focus order. Zero ends the list. */
+#define DEFINE_EVENT_STATE
+#include "estate.h"
+
+int tab_order[TAB_LIMIT] = {0};
+
+/* 0400. The first call adds word 24 to word 55, then wraps B to zero. */
 unsigned random_a = 24, random_b = 55;
-unsigned random_table[56] = {
+unsigned random_table[RANDOM_WORDS] = {
     0xdd23, 0x9533, 0xf3cd, 0x4bc2, 0xf7e2, 0xa2df, 0xaa70, 0x60aa,
     0x144b, 0x8948, 0x192a, 0x6b0d, 0x9e0b, 0xfbf1, 0x8607, 0x465d,
     0xeaf4, 0x69fd, 0x6c44, 0x1b27, 0xdb71, 0xe38f, 0xabb4, 0xdc47,
