@@ -1853,6 +1853,72 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 60)
                 linked[start+offset] ^= 1
 
+    def test_programmable_part_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(61, CODE)
+        self.assertEqual(check_segment(self.image, linked, 61), (67, 0))
+        self.assertEqual(check_overlay(self.image, linked, 61), (4104, 100, 32))
+        stub = word(linked, 8) * 16 + 0x45630
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (48656, 4104, 200, 7))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(entries, [0xcfa, 0xa10, 0x8ff, 0x804, 0x514, 0x227, 0])
+        names = self.map_entries(61)
+        self.assertEqual([names[pos] for pos in entries], [
+            'CHOICE_SLIDER', 'DRAW_CHOICE', 'UPDATE_CHOICE', 'APPLY_CHOICE',
+            'INIT_CHOICES', 'PROGRAM_EVENT', 'PROGRAM_PART'])
+        fixups = unpack_from('<100H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[61].fixups)
+        # Two callbacks for the preview, ten slider bindings and one dialog callback.
+        refs = {p: word(code, p) for p in fixups if code[p-3] != 0x9a}
+        callbacks = {p: word(code, p+3) for p, seg in refs.items() if seg == 61*8}
+        self.assertEqual(sorted(callbacks.values()), [0x20]*10 + [0x25, 0x2a, 0x39])
+        self.assertEqual([callbacks[p] for p in (0x94, 0x9a, 0x1bc)], [0x25, 0x2a, 0x39])
+        # All other non-call fixups refer to the choices and text box in 422B.
+        self.assertEqual({p: seg for p, seg in refs.items() if p not in callbacks},
+                         dict.fromkeys((0x329, 0x35a, 0x526, 0x54e, 0x8a2, 0x8bc, 0x919,
+                                        0xad0, 0xae9, 0xb2a, 0xb62), 31*8))
+        for pos in (0x79e, 0x7b5, 0x7cc, 0x7e3, 0x7fa):
+            self.assertEqual(code[pos-2:pos+1], b'\x90\x0e\xe8')
+            self.assertEqual(pos + 3 + unpack_from('<h', code, pos+1)[0], entries[0])
+        self.assertEqual(unpack_from('<12H', code, 0xff0),
+                         (0xda5,) + (0xdbe,)*6 + (0xda5, 0xdbe, 0xdbe, 0xd91, 0xd91))
+
+    def test_programmable_part_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('programmable part data', 0x4e722, 0x4e86a)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual([symbols[p] for p in (0x35d2, 0x35fe, 0x366c, 0x3682, 0x3698, 0x36ae)],
+                         ['CHOICE_COLORS', 'CHOICE_CHARS', 'FRICTION_STEPS', 'BOUNCE_STEPS',
+                          'DENSITY_STEPS', 'MASS_STEPS'])
+        self.assertEqual(symbols[0x7830], 'CHOICE_PART')
+        self.assertEqual(len(set(linked[ds+0x35d2:ds+0x35fe])), 44)
+        self.assertEqual(linked.index(0, ds+0x35fe), ds+0x366b)
+        for pos, bounds in [(0x366c, (0, 128)), (0x3682, (0, 396)),
+                            (0x3698, (1, 11000)), (0x36ae, (1, 28000))]:
+            steps = unpack_from('<11H', linked, ds+pos)
+            self.assertEqual((steps[0], steps[-1]), bounds)
+            self.assertTrue(all(a < b for a, b in zip(steps, steps[1:])))
+        self.assertEqual(unpack_from('<15H', linked, ds+0x36c4),
+                         (24004, 24002, 24003, 24056, 24057, 24047, 24048, 24038,
+                          24039, 24075, 24078, 24067, 24068, 24079, 0))
+        self.assertEqual(linked[ds+0x36e2:ds+0x371a],
+                         b'PROG%d.ITF\0PROGPART.ANM\0RMN8_40.FNT\0PROGPART.RES\0%d\0%c\0\0')
+
+    def test_programmable_part_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 48656
+        for region, offset in [('code', 0x1bc), ('code', 0xad0), ('code', 4103),
+                               ('fixups', 4104), ('padding', 4335)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 61 ' + region):
+                    check_overlay(self.image, linked, 61)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1951,6 +2017,7 @@ class LayoutTests(unittest.TestCase):
             (58, '4555', 0x4a950, 0x4a983),
             (59, '4559', 0x4a990, 0x4a9c3),
             (60, '455D', 0x4a9d0, 0x4aa2b),
+            (61, '4563', 0x4aa30, 0x4aa72),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

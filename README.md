@@ -26,7 +26,7 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E, 4552, 4555, 4559 and 455D add `-Y` for overlay callbacks.
+4546, 454E, 4552, 4555, 4559, 455D and 4563 add `-Y` for overlay callbacks.
 The parts bin, file dialog and music box also use `-a1` for byte alignment.
 The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
@@ -41,7 +41,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 60 it checks the
+and the frame data in DGROUP. For overlays 49 through 61 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -167,12 +167,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/gravity.c (overlay 58) | 5E350–5E7DA | 4 | 1,163 |
 | src/info.c (overlay 59) | 5E830–5EBF4 | 4 | 965 |
 | src/help.c (overlay 60) | 5EC50–5FED6 | 12 | 4,743 |
-| **Game code segments, including tables** | | **1,015** | **226,500** |
+| src/progpart.c (overlay 61) | 60060–61067 | 7 | 4,104 |
+| **Game code segments, including tables** | | **1,022** | **230,604** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **234,689** |
+| **Code segments including overlay and string runtimes** | | | **238,793** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -223,6 +224,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 60 resident stub and entry table | 4A9D0–4AA2B | | 92 |
 | Overlay 60 ordered fixups | 5FED7–6003E | | 360 |
 | Overlay 60 alignment padding | 6003F–6005F | | 33 |
+| Overlay 61 resident stub and entry table | 4AA30–4AA72 | | 67 |
+| Overlay 61 ordered fixups | 61068–6112F | | 200 |
+| Overlay 61 alignment padding | 61130–6114F | | 32 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -240,6 +244,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/gravity.c color, tab order and filename | 4E680–4E69B | | 28 |
 | src/info.c tab order, filenames and alignment | 4E69C–4E6C1 | | 38 |
 | src/help.c tutorial state, tab order and literals | 4E6C2–4E721 | | 96 |
+| src/progpart.c colors, characters, slider values, tab order, literals and alignment | 4E722–4E869 | | 328 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -258,7 +263,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 1,330 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 1,430 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1196,8 +1201,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 48,656 bytes of payload for overlays
-49 through 60. Overlays 61 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 52,992 bytes of payload for overlays
+49 through 61. Overlays 62 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1864,6 +1869,51 @@ An isolated DOSBox-X probe exercised all twelve routines with the rebuilt
 `far_number` and `far_copy`, synthetic widgets and simulated external
 calls. It checked nesting, paging, topic lookup, part selection, tutorial
 progress, retry and exit handling, filename selection and disk errors.
+
+### Segment 4563 is complete
+
+FBOV row 61 describes a 67-byte resident stub at 4563:0000–0042.
+All seven routines in [progpart.c](src/progpart.c) match with
+`bcc -c -mm -2 -O -G -Z -Y`. The slider uses Borland's `_AX` extension
+and two inline `JA` instructions to preserve comparison flags before the
+jump table at 0FF0. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 003E | `program_part` |
+| 0227 | 0039 | `program_event` |
+| 0514 | 0034 | `init_choices` |
+| 0804 | 002F | `apply_choice` |
+| 08FF | 002A | `update_choice` |
+| 0A10 | 0025 | `draw_choice` |
+| 0CFA | 0020 | `choice_slider` |
+
+The dialog loads `PROG%d.ITF` using the selected part type. It scans
+`PROGPART.RES` from string 11001 and stores up to 16 matching choices
+at 422B:0608. Each [six-byte record](src/progpart.h) holds the part
+frame, the preview animation tag and an optional label index.
+
+Type 87 uses four sliders for mass, bounce, density and friction.
+Type 108 maps its slider to the six frame choices in reverse order.
+Types 27, 127 and 136 use a shot count, a color and a character.
+For types 4 and 71 the preview applies the frame before testing for
+overlap. An invalid choice draws a cross and blocks acceptance.
+Event 65124 skips the final call to `apply_choice`.
+
+The 328 bytes at DS:35D2–3719 include 44 color indices, 109 characters
+and a terminator, four eleven-word slider tables, the tab order,
+filenames, format strings and one alignment byte. The 4,336-byte
+payload at 60060–6114F contains 4,104 bytes of code, 100 ordered fixups
+and 32 alignment bytes. The fixups cover 76 far calls, 13 callback
+pointers and 11 references to the text box and choices in segment 422B.
+The payload SHA-256 is
+`0d811708271a653f8dc9f3db026c7f1f7cdd74cff78dc6201fb87f9878ca69f7`.
+
+An isolated DOSBox-X probe exercised all seven routines with synthetic
+parts and widgets, the rebuilt `far_number` and `far_length` helpers
+and simulated external calls. It checked resource filtering, acceptance,
+cancellation, slider positions and capture, keyboard input, preview
+drawing, overlap warnings and cleanup.
 
 ### Extending the build
 

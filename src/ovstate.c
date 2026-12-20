@@ -2,6 +2,7 @@
    block starts on a paragraph. The records within a block are packed. */
 #include "iface.h"
 #include "partbin.h"
+#include "progpart.h"
 
 /* Overlays 50, 51 and 52. */
 TextBox control_box = {0};
@@ -53,11 +54,8 @@ unsigned char file_indices[256] = {0};
 char file_path[80] = {0};
 
 /* 05F0. Overlay 61 builds up to 16 choices from string group 11000. */
-typedef struct PartChoice {
-    int frame, value, label;
-} PartChoice;
 TextBox choice_box = {0};
-PartChoice part_choices[16] = {{0}};
+PartChoice part_choices[MAX_CHOICES] = {{0}};
 char choice_padding[8] = {0};
 
 /* 0670. Overlay 65 reads and writes eight hints. The text begins
@@ -87,6 +85,5 @@ char progress_padding[1] = {0};
 /* 1120. Overlay 75 registers this widget with add_widget. */
 Widget widget_75 = {0};
 
-typedef char check_part_choice[sizeof(PartChoice) == 6 ? 1 : -1];
 typedef char check_hint[sizeof(Hint) == 261 ? 1 : -1];
 typedef char check_progress[sizeof(Progress) == 319 ? 1 : -1];

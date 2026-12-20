@@ -262,6 +262,8 @@ def check(work, image):
         ('part info data', 0x4e69c, 0x4e6c2),
         ('help stub', 0x4a9d0, 0x4aa2c),
         ('help data', 0x4e6c2, 0x4e722),
+        ('programmable part stub', 0x4aa30, 0x4aa73),
+        ('programmable part data', 0x4e722, 0x4e86a),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),
