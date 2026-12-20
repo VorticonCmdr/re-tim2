@@ -8,7 +8,7 @@ import tempfile
 from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
 from layout import CM_MEMBERS, generate, OVERLAY_MEMBERS, segment_name, SOURCES, STRING_SUPPORT, UNITS
-from tim2 import Image, ROOT, fbov_directory, word, relocation_records, relocations
+from tim2 import Image, OVRINFO_PARTS, ROOT, fbov_directory, word, relocation_records, relocations
 import trigtab
 
 
@@ -121,17 +121,26 @@ def check_ordered_range(image, linked, name, first, last):
 
 def check_segment(image, linked, index):
     """Check a complete segment independently of the object boundaries."""
-    if index == 42:
+    seg = image.segments[index]
+    end = seg.end
+    if seg.flags == 4:
+        if index not in OVRINFO_PARTS:
+            raise ValueError(f'Unknown group member size for FBOV entry {index}')
+        end = seg.start + OVRINFO_PARTS[index][1]
+    if index == 42 or index in OVRINFO_PARTS:
         # TLINK points into 44D7 from outside the MZ image. The absolute
         # file offsets differ because the partial link has a smaller header.
         _, table, count = fbov_directory(linked)
         relative = table - word(linked, 8) * 16
         if relative != image.table - image.header or count != len(image.segments):
             raise ValueError('44D7: FBOV directory offset or count differs')
-    seg = image.segments[index]
+        # A group member's directory row and relocation lie outside its data.
+        if seg.flags == 4:
+            row = image.table + 8 * index
+            check_ordered_range(image, linked, f'{seg.paragraph:04X} FBOV row', row, row + 8)
     base = image.header + seg.base
     return check_ordered_range(image, linked, f'{seg.paragraph:04X}',
-                               base + seg.start, base + seg.end)
+                               base + seg.start, base + end)
 
 
 def check(work, image):
@@ -143,6 +152,12 @@ def check(work, image):
             units = units + STRING_SUPPORT
         for obj, first, last in units:
             blocks = list(segments(work / (obj.upper() + '.OBJ')))
+            if obj == 'ovrdata':
+                # TLINK supplies the INT 3Fh instruction at __OVRTRAP__.
+                name, size = OVRINFO_PARTS[43]
+                stub, = [d for n, cls, d, _, _ in blocks if (n, cls) == (name, 'OVRINFO')]
+                if stub != bytes(size):
+                    raise ValueError('Unexpected OVRDATA _STUB_ size or initializer')
             code, = [d for name, _, d, _, _ in blocks if name == segment_name(index)]
             if len(code) != last-first:
                 raise ValueError(f'{obj} generated {len(code)} bytes, expected {last-first}')
@@ -189,7 +204,7 @@ def check(work, image):
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
     for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-                  29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42):
+                  29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, *OVRINFO_PARTS):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')

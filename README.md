@@ -1113,7 +1113,7 @@ The ranges below include trailing alignment bytes.
 | 0000–002F | OVRMAN, OVRSWAP, OVRDETEC | INT 3Fh handler pointer, swap state and `VDISK` signature |
 | 0030–007F | OVRDAT | EMS and XMS state, six descriptor table entries |
 | 0080–010F | OVRDATA | Swap and exit callbacks, hook, backlink and 128-byte filename buffer |
-| 0110–012F | OVRDATA | INT 3Fh trap, overlay file, heap and load list state |
+| 0110–012F | OVRDATA | [44E8 overlay state](#segment-44e8-is-complete) and two alignment bytes |
 | 0130–014F | OVRDAT | Extended and expanded memory records, 16 bytes each |
 | 0150–019F | OVRDAT | `VDISK FAKE` record and boot handler |
 | 01A0–048F | TLINK | 94 eight-byte segment records at 44F1:0000 |
@@ -1131,6 +1131,38 @@ by aligning existing segments and merging empty C code sections into
 `_TEXT`. Each of the 34 overlay stubs has a separate STUBSEG reservation.
 Their code, entry tables and overlay payloads remain unrecovered. The
 partial executable has an FBOV trailer with a zero-length payload.
+
+### Segment 44E8 is complete
+
+FBOV entry 43 names `_STUB_` within the 44D7 overlay group. Its flag
+is 4 and its end word is FFFF. The OVRDATA object and TLINK map give
+the actual length of 30 bytes, spanning 44E8:0000 through 44E8:001D
+(file offsets 4A280–4A29D). All 30 bytes match with no internal MZ
+relocations. The SHA-256 is
+`d1b16bd678b107252dbe9eba9ce81066202ffdc27ee13e2c1c717204acab520d`.
+
+Borland's `OVERLAY.LIB` supplies zeroed storage. TLINK writes the
+`CD 3F` instruction at `__OVRTRAP__`. The remaining 28 bytes start at
+zero. The same record is accessible at 44D7:0110, so its bytes count
+only once in the verified total.
+
+| Offset | Bytes | Contents |
+| --- | ---: | --- |
+| 0000 | 2 | INT 3Fh overlay trap |
+| 0002 | 2 | Memory swap flag |
+| 0004 | 4 | Overlay file base |
+| 0008 | 4 | Retry size and minimum heap size |
+| 000C | 4 | Trap count and probation value |
+| 0010 | 4 | Heap pointer and code list head |
+| 0014 | 4 | Heap origin and end |
+| 0018 | 6 | DOS handle, load count and loaded list head |
+
+The [tests](tools/test_rebuild.py) check all 14 public offsets.
+At 405A:02A9, `__InitModules` loads the segment to link the code list
+through offset 0012. At 405A:073B the loader uses it to append a stub
+to the loaded list through offset 001C. The third reference is the
+directory row at 44F1:0158. The [verifier](tools/rebuild.py) checks that
+row separately and leaves the two alignment bytes to the 44D7 check.
 
 ### Extending the build
 

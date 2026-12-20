@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'game' / 'TIM2.EXE'
 SHA256 = '028237bc6cd24026b9ea61c08b451992fce30ee82e157ecf90be4ed02bf5a071'
 
+# Flag-4 rows name members of a group. Their end word is start - 1
+# modulo 65536. Use the OMF and linker map sizes for known members.
+OVRINFO_PARTS = {43: ('_STUB_', 0x1e)}
+
 
 def word(data, pos):
     return unpack_from('<H', data, pos)[0]
@@ -136,6 +140,9 @@ def main():
             row = f'{i:2}  {s.flags:2}   {s.paragraph:04x}:{s.start:04x}-{s.end:04x}  '
             if s.flags != 4:
                 row += f'{image.header+s.base+s.start:05x}'
+            elif i in OVRINFO_PARTS:
+                name, size = OVRINFO_PARTS[i]
+                row += f'{image.header+s.base+s.start:05x}  {name} / {size} bytes in 44d7'
             if i in overlays:
                 o = overlays[i]
                 row += f'  {o.offset:05x}  {o.size:5}  {len(o.entries):3}'

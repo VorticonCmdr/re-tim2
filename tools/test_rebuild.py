@@ -988,6 +988,53 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(data[0x162:0x16d], b'VDISK FAKE\0')
         self.assertEqual(data[0x18f:0x194], bytes.fromhex('2e ff2e 2f00'))
 
+    def test_overlay_stub_state(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        stub = self.image.segments[43]
+        self.assertEqual(stub, (0x44e8, 0xffff, 4, 0))
+        self.assertEqual(check_segment(self.image, linked, 43), (30, 0))
+        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        self.assertRegex(symbols, r'44E80H\s+44E9DH\s+0001EH\s+_STUB_\s+OVRINFO')
+        start = base + stub.base
+        self.assertEqual(linked[start:start+30], b'\xcd\x3f' + bytes(28))
+
+        # TLINK reports OVRDATA publics relative to the enclosing group.
+        group = self.image.segments[42]
+        fields = self.map_entries(42)
+        for offset, name in [(0, '_OVRTRAP__'), (2, '_OVRMEMORYSWAP'),
+                             (4, '_OVRFILEBASE'), (8, '_OVRRETRYSIZE'),
+                             (10, '_OVRMINHEAPSIZE'), (12, '_OVRTRAPCOUNT'),
+                             (14, '_OVRPROBATION'), (16, '_OVRHEAPPTR'),
+                             (18, '_OVRCODELIST'), (20, '_OVRHEAPORG'),
+                             (22, '_OVRHEAPEND'), (24, '_OVRDOSHANDLE'),
+                             (26, '_OVRLOADCOUNT'), (28, '_OVRLOADLIST')]:
+            self.assertEqual(fields[stub.base-group.base+offset], name)
+
+        # InitModules links the code list through ES:12. The loader
+        # follows DS:1C to append a stub to the loaded list.
+        refs = [(off, para) for off, para in relocation_records(linked)
+                if word(linked, base + 16*para + off) == stub.paragraph]
+        self.assertEqual(refs, [(0x2a9, 0x405a), (0x73b, 0x405a), (0x158, 0x44f1)])
+        manager = base + self.image.segments[29].base
+        self.assertEqual(linked[manager+0x2c8:manager+0x2cc], bytes.fromhex('26a31200'))
+        self.assertEqual(linked[manager+0x73d:manager+0x742], bytes.fromhex('8ed8 a11c00'))
+
+    def test_overlay_stub_extent(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        base = word(linked, 8) * 16
+        # Two alignment bytes belong only to the 44D7 group.
+        for offset in (0x1e, 0x1f):
+            linked[base+0x44e80+offset] ^= 1
+            self.assertEqual(check_segment(self.image, linked, 43), (30, 0))
+            with self.assertRaisesRegex(ValueError, '44D7 at'):
+                check_segment(self.image, linked, 42)
+            linked[base+0x44e80+offset] ^= 1
+        _, table, _ = fbov_directory(linked)
+        linked[table+8*43] ^= 1
+        with self.assertRaisesRegex(ValueError, '44E8 FBOV row'):
+            check_segment(self.image, linked, 43)
+
     def test_linked_overlay_directory(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1096,6 +1143,7 @@ class LayoutTests(unittest.TestCase):
             (38, '44D4', 0x4a140, 0x4a159),
             (39, '44D6', 0x4a160, 0x4a163),
             (42, '44D7', 0x4a170, 0x4a60f),
+            (43, '44E8', 0x4a280, 0x4a29d),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):
