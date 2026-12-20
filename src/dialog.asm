@@ -173,6 +173,7 @@ dialog_result            equ 7378h
 dialog_first             equ 737ah
 dialog_second            equ 737ch
 dialog_refs              equ 737eh
+info_title               equ 7522h
 description_index        equ 7540h
 empty_text               equ 7cfah
 _capture                 equ 801ah
@@ -704,7 +705,7 @@ L0460:
     jmp short L04cb
 L0471:
     mov [bp-2],ds
-    mov word ptr [bp-4],7522h
+    mov word ptr [bp-4],info_title
     jmp short L04cb
 L047b:
     call _suggest_filename

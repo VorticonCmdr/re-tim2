@@ -280,7 +280,7 @@ UNITS = {
 
 OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ', 56: 'MUSICBOX', 57: 'SOLVED',
-            58: 'GRAVITY'}
+            58: 'GRAVITY', 59: 'INFO'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -437,6 +437,8 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_widget_group': 0x7008, '_level_dirty': 0x700a, '_edit_damage': 0x700c,
        '_bar_hidden': 0x701c, '_draft_a': 0x701e, '_draft_b': 0x7029, '_dialog_result': 0x7034,
        '_result_message': 0x7036, '_dialog_fonts': 0x7360, '_dialog_border': 0x736a,
+       '_scroll_widget': 0x7370, '_scroll_lines': 0x7372,
+       '_visible_lines': 0x7374, '_total_lines': 0x7376,
        '_tip_box': 0x7380, '_tip_sample': 0x7398, '_tip_ticks': 0x73b0,
        '_tip_refs': 0x73b2, '_tip_count': 0x73b4, '_tip_skip': 0x73b6,
        '_tip_font': 0x73b8, '_tip_bitmap': 0x73ba, '_tip_target': 0x73bc,
@@ -460,6 +462,9 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_track_count': 0x7512, '_effect_count': 0x7514, '_solved_result': 0x7516,
        '_slider_offset': 0x7518, '_gravity_done': 0x751a,
        '_new_gravity': 0x751c, '_new_density': 0x751e,
+       '_info_step': 0x7520, '_info_title': 0x7522, '_description_index': 0x7540,
+       '_info_done': 0x7542, '_info_anim': 0x7544, '_info_x': 0x7546,
+       '_info_y': 0x7548, '_info_frame': 0x754a, '_info_wait': 0x754c,
        '_widget': 0x7a7f,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
@@ -601,11 +606,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:354B.
+                # The overlay data runs from DS:31E6 through DS:3571.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x354c, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x3572, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

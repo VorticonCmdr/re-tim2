@@ -1736,6 +1736,56 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 58)
                 linked[start+offset] ^= 1
 
+    def test_part_info_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(59, CODE)
+        self.assertEqual(check_segment(self.image, linked, 59), (52, 0))
+        self.assertEqual(check_overlay(self.image, linked, 59), (965, 41, 9))
+        stub = word(linked, 8) * 16 + 0x45590
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (42464, 965, 82, 4))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(entries, [0x36a, 0x309, 0x292, 0])
+        names = self.map_entries(59)
+        self.assertEqual([names[pos] for pos in entries], [
+            'UPDATE_INFO_PREVIEW', 'DRAW_INFO_PREVIEW', 'INFO_EVENT', 'SHOW_PART_INFO'])
+        fixups = unpack_from('<41H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[59].fixups)
+        # bind_widget takes two callbacks. dispatch_events takes the third.
+        self.assertEqual({p: unpack_from('<HBH', code, p) for p in fixups if code[p-3] != 0x9a},
+                         {0x14f: (59*8, 0x68, 0x25), 0x155: (59*8, 0x68, 0x20),
+                          0x225: (59*8, 0x68, 0x2a)})
+        # Frame zero supplies the preview bounds. The update callback checks frame_end.
+        self.assertEqual([unpack_from('<HH', code, p-2) for p in (0x9f, 0x35e, 0x396)],
+                         [(0x3ec, 21*8), (0x1dd, 21*8), (0x309, 21*8)])
+
+    def test_part_info_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('part info data', 0x4e69c, 0x4e6c2)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual([symbols[p] for p in range(0x7370, 0x7378, 2)],
+                         ['SCROLL_WIDGET', 'SCROLL_LINES', 'VISIBLE_LINES', 'TOTAL_LINES'])
+        self.assertEqual([symbols[p] for p in (0x7520, 0x7522, 0x7540)],
+                         ['INFO_STEP', 'INFO_TITLE', 'DESCRIPTION_INDEX'])
+        self.assertEqual([symbols[p] for p in range(0x7542, 0x754e, 2)],
+                         ['INFO_DONE', 'INFO_ANIM', 'INFO_X', 'INFO_Y', 'INFO_FRAME', 'INFO_WAIT'])
+        self.assertEqual(unpack_from('<4H', linked, ds+0x354c), (22013, 22012, 22005, 0))
+        self.assertEqual(linked[ds+0x3554:ds+0x3572], b'INFO.ITF\0INFO.RES\0INFO%d.ANM\0\0')
+
+    def test_part_info_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 42464
+        for region, offset in [('code', 0x14f), ('code', 0x225), ('code', 964),
+                               ('fixups', 965), ('padding', 1055)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 59 ' + region):
+                    check_overlay(self.image, linked, 59)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1832,6 +1882,7 @@ class LayoutTests(unittest.TestCase):
             (56, '454E', 0x4a8e0, 0x4a918),
             (57, '4552', 0x4a920, 0x4a949),
             (58, '4555', 0x4a950, 0x4a983),
+            (59, '4559', 0x4a990, 0x4a9c3),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

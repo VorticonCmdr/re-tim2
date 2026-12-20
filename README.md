@@ -26,8 +26,9 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E, 4552 and 4555 add `-Y` for overlay callbacks. The parts bin,
-file dialog and music box also use `-a1` for byte alignment. The tables in 211B and far data in
+4546, 454E, 4552, 4555 and 4559 add `-Y` for overlay callbacks. The parts
+bin, file dialog and music box also use `-a1` for byte alignment. The
+tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
 on disk 18 and the resident overlay manager from `OVERLAY.LIB` on disk 20.
@@ -40,7 +41,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 58 it checks the
+and the frame data in DGROUP. For overlays 49 through 59 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -164,12 +165,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/musicbox.c (overlay 56) | 5DA70–5E13C | 5 | 1,741 |
 | src/solved.c (overlay 57) | 5E1D0–5E324 | 2 | 341 |
 | src/gravity.c (overlay 58) | 5E350–5E7DA | 4 | 1,163 |
-| **Game code segments, including tables** | | **999** | **220,792** |
+| src/info.c (overlay 59) | 5E830–5EBF4 | 4 | 965 |
+| **Game code segments, including tables** | | **1,003** | **221,757** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **228,981** |
+| **Code segments including overlay and string runtimes** | | | **229,946** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -214,6 +216,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 58 resident stub and entry table | 4A950–4A983 | | 52 |
 | Overlay 58 ordered fixups | 5E7DB–5E82A | | 80 |
 | Overlay 58 alignment padding | 5E82B–5E82F | | 5 |
+| Overlay 59 resident stub and entry table | 4A990–4A9C3 | | 52 |
+| Overlay 59 ordered fixups | 5EBF5–5EC46 | | 82 |
+| Overlay 59 alignment padding | 5EC47–5EC4F | | 9 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -229,6 +234,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/musicbox.c volume steps, tab order, filenames and alignment | 4E61C–4E669 | | 78 |
 | src/solved.c tab order, filename and alignment | 4E66A–4E67F | | 22 |
 | src/gravity.c color, tab order and filename | 4E680–4E69B | | 28 |
+| src/info.c tab order, filenames and alignment | 4E69C–4E6C1 | | 38 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -247,7 +253,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 1,109 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 1,150 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1185,8 +1191,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 42,464 bytes of payload for overlays
-49 through 58. Overlays 59 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 43,520 bytes of payload for overlays
+49 through 59. Overlays 60 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1766,6 +1772,43 @@ An isolated DOSBox-X probe exercised all four routines with synthetic
 widgets and simulated external calls. It checked load failure, unchanged
 and changed settings, slider capture and release, range limits, color
 wraparound, swatch bounds, help and cleanup.
+
+### Segment 4559 is complete
+
+FBOV row 59 describes a 52-byte resident stub at 4559:0000–0033.
+All four routines in [info.c](src/info.c) match entirely from C with
+`bcc -c -mm -2 -O -G -Z -Y`. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 002F | `show_part_info` |
+| 0292 | 002A | `info_event` |
+| 0309 | 0025 | `draw_info_preview` |
+| 036A | 0020 | `update_info_preview` |
+
+The 38 bytes at DS:354C–3571 hold the tab order, `INFO.ITF`, `INFO.RES`,
+`INFO%d.ANM` and one alignment byte. The selected part type supplies
+the animation number and the string index relative to 7001. The dialog
+copies the title starting at the first tab into DS:7522, temporarily
+replacing the second tab with a zero. The text renderer in overlay 50
+reads the description after the restored separator.
+
+The first draw measures the visible and total line counts. If the
+description spans multiple pages, the dialog narrows both text widgets
+by 27 pixels. Page Up uses the previous Page Down step and stops at
+line zero. The preview centers frame zero and aligns the horizontal
+clip bounds to eight pixels. It waits for the initial redraw to finish
+before advancing and skips redundant redraws for a single frame.
+
+The 1,056-byte payload at 5E830–5EC4F contains 965 bytes of code,
+41 ordered fixups for 38 far calls and three callback pointers, and
+nine alignment bytes. Its SHA-256 is
+`fca3d295144aada4154934643d8f0b796bd511547f7d57c7d5ad95a76117c16b`.
+
+An isolated DOSBox-X probe exercised all four routines with the rebuilt
+`far_find` and `far_copy_n`, synthetic widgets and simulated resource
+and drawing calls. It checked the missing part and load failure paths,
+title extraction, paging, preview bounds, frame wraparound and cleanup.
 
 ### Extending the build
 
