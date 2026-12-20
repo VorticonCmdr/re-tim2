@@ -87,7 +87,7 @@ void check_rope(PartPtr p)
     PartPtr a, b, first, last;
     Rope *rope;
 
-    rope = p->extra;
+    rope = p->ropes[0];
     a = first = rope->first;
     last = rope->last;
     i = rope->first_slot;

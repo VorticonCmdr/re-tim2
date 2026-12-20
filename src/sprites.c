@@ -141,7 +141,7 @@ void draw_belt(PartPtr p)
 
 void draw_rope(PartPtr p)
 {
-    Rope *rope = p->extra;
+    Rope *rope = p->ropes[0];
     int x1, y1, x2, y2, curved, slack;
     PartPtr a, b;
 
@@ -153,16 +153,16 @@ void draw_rope(PartPtr p)
     while (a && b) {
         curved = 0;
         if (a->type == 7) {
-            x1 = a->extra->ends[1].x - origin_x;
-            y1 = a->extra->ends[1].y - origin_y;
+            x1 = a->ropes[0]->ends[1].x - origin_x;
+            y1 = a->ropes[0]->ends[1].y - origin_y;
         } else {
             x1 = rope->ends[0].x - origin_x;
             y1 = rope->ends[0].y - origin_y;
             curved = 1;
         }
         if (b->type == 7) {
-            x2 = b->extra->ends[0].x - origin_x;
-            y2 = b->extra->ends[0].y - origin_y;
+            x2 = b->ropes[0]->ends[0].x - origin_x;
+            y2 = b->ropes[0]->ends[0].y - origin_y;
         } else {
             x2 = rope->ends[1].x - origin_x;
             y2 = rope->ends[1].y - origin_y;

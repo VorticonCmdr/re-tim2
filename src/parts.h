@@ -8,9 +8,17 @@ typedef struct Point {
     int x, y;
 } Point;
 
+typedef struct Vertex {
+    int x, y, angle;
+} Vertex;
+
+typedef struct Anchor {
+    signed char x, y;
+} Anchor;
+
 typedef struct Part {
     struct Part far *next;
-    char unknown04[4];
+    struct Part far *prev;
     int type;
     unsigned flags, flags2, flags3;
     int frame;
@@ -26,20 +34,22 @@ typedef struct Part {
     Point extent;
     Point size, prev_size, old_size, default_size;
     struct Belt *buffer;
-    char unknown5a[4];
+    unsigned char belt_x, belt_y;
+    int radius;
     union {
         void *aux;
         struct Part far *links[2];
     } connection;
-    char unknown66[16];
-    struct Rope *extra, *second;
-    struct { signed char x, y; } anchor[2];
+    struct Part far *saved_links[2];
+    char unknown6e[8];
+    struct Rope *ropes[2];
+    Anchor anchor[2];
     char unknown7e[6];
     struct Part far *in_layer[2], far *effect_next;
     char unknown90[5];
     unsigned char layer;
-    int value96;
-    void *storage;
+    int vertex_count;
+    struct Vertex *storage;
     char unknown9a[10];
     int index_a, index_b;
     char unknowna8[4];
@@ -60,9 +70,10 @@ typedef struct Belt {
 
 typedef struct Rope {
     PartPtr owner, first, last;
-    char unknown0c[8];
+    PartPtr saved_first, saved_last;
     unsigned char first_slot, last_slot;
-    char unknown16[8];
+    unsigned char saved_first_slot, saved_last_slot;
+    char unknown18[6];
     Point ends[2];
     Point previous[2], old[2];
 } Rope;
@@ -70,7 +81,8 @@ typedef struct Rope {
 typedef struct PartType {
     char unknown00[8];
     void (*reset)(PartPtr);
-    char unknown0c[12];
+    void (*flip)(PartPtr, int);
+    char unknown10[8];
     void (*draw)(PartPtr, int);
     int (*create)(PartPtr);
     unsigned char layers[2];
@@ -80,7 +92,7 @@ typedef struct PartType {
     char unknown2e[10];
     int value38;
     char unknown3a[12];
-    void *shared_storage;
+    struct Vertex *shared_storage;
 } PartType;
 
 typedef char check_part_size[sizeof(Part) == 186 ? 1 : -1];

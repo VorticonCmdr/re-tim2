@@ -57,8 +57,8 @@ void release_part(PartPtr p)
             free(p->buffer);
         switch (p->type) {
         case 7: case 10: case 76:
-            if (p->extra)
-                free(p->extra);
+            if (p->ropes[0])
+                free(p->ropes[0]);
             break;
         case 87: case 91: case 92: case 93: case 95:
             free(p->connection.aux);
@@ -117,7 +117,7 @@ int setup_part(PartPtr p, int type)
     p->flags2 = part_types[type]->flags2;
     p->flags3 = part_types[type]->flags3;
     p->default_size = part_types[type]->size;
-    p->value96 = part_types[type]->value22;
+    p->vertex_count = part_types[type]->value22;
     p->value3e = part_types[type]->value38;
     p->index_a = -1;
     p->index_b = -1;

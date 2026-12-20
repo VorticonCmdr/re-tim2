@@ -19,14 +19,14 @@ void mark_connections(PartPtr p, int flags)
     if (!p || skip_marks)
         return;
     if (p->type == PULLEY) {
-        if ((rope = p->second) != 0)
+        if ((rope = p->ropes[1]) != 0)
             mark_rope(rope->owner, flags);
     } else if (p->type != BELT && p->type != ROPE && p->type != ROPE_ALT) {
         if (action != 0x2000 && (belt = p->buffer) != 0)
             mark_belt(belt->owner, flags);
-        if ((rope = p->extra) != 0)
+        if ((rope = p->ropes[0]) != 0)
             mark_rope(rope->owner, flags);
-        if ((rope = p->second) != 0)
+        if ((rope = p->ropes[1]) != 0)
             mark_rope(rope->owner, flags);
     }
 }
@@ -58,11 +58,11 @@ void mark_belt(PartPtr p, int flags)
     b = a->connection.links[rope->first_slot]; \
     while (a && b) { \
         if (a->type == PULLEY) \
-            start = &a->extra->points[1]; \
+            start = &a->ropes[0]->points[1]; \
         else \
             start = &rope->points[0]; \
         if (b->type == PULLEY) \
-            end = &b->extra->points[0]; \
+            end = &b->ropes[0]->points[0]; \
         else \
             end = &rope->points[1]; \
         slack = rope_slack(a, rope, pass); \
@@ -81,7 +81,7 @@ void mark_rope(PartPtr p, int flags)
     Point pos, size;
     Point *start, *end;
     PartPtr a, b;
-    Rope *rope = p->extra;
+    Rope *rope = p->ropes[0];
 
     size.x = 16;
     size.y = 16;
@@ -90,7 +90,7 @@ void mark_rope(PartPtr p, int flags)
         b = a->connection.links[rope->first_slot];
         if (flags & 1) {
             if (b->type == PULLEY)
-                end = &b->extra->old[0];
+                end = &b->ropes[0]->old[0];
             else
                 end = &rope->old[1];
             slack = rope_slack(a, rope, 1);
@@ -99,7 +99,7 @@ void mark_rope(PartPtr p, int flags)
         }
         if (flags & 2) {
             if (b->type == PULLEY)
-                end = &b->extra->previous[0];
+                end = &b->ropes[0]->previous[0];
             else
                 end = &rope->previous[1];
             slack = rope_slack(a, rope, 2);
@@ -111,7 +111,7 @@ void mark_rope(PartPtr p, int flags)
             a = b->connection.links[rope->last_slot];
             if (flags & 1) {
                 if (a->type == PULLEY)
-                    start = &a->extra->old[1];
+                    start = &a->ropes[0]->old[1];
                 else
                     start = &rope->old[0];
                 slack = rope_slack(a, rope, 1);
@@ -120,7 +120,7 @@ void mark_rope(PartPtr p, int flags)
             }
             if (flags & 2) {
                 if (b->type == PULLEY)
-                    start = &a->extra->previous[1];
+                    start = &a->ropes[0]->previous[1];
                 else
                     start = &rope->previous[0];
                 slack = rope_slack(a, rope, 2);
