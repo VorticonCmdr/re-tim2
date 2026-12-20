@@ -4,7 +4,6 @@
 #include "gameheap.h"
 
 void release_list(PartPtr);
-void update_view(void);
 void finish_part(PartPtr);
 void detach_part(PartPtr);
 PartPtr create_part(int);
@@ -101,11 +100,11 @@ void reset_parts(void)
     clear_list_c();
     reset_view(1);
     view_x = view_y = 0;
-    view_w = 67;
-    view_h = 272;
+    air_density = 67;
+    gravity = 272;
     saved_x = origin_x;
     saved_y = origin_y;
-    update_view();
+    update_part_forces();
 }
 
 int setup_part(PartPtr p, int type)

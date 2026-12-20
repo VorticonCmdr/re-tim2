@@ -256,6 +256,8 @@ def check(work, image):
         ('music box data', 0x4e61c, 0x4e66a),
         ('puzzle solved stub', 0x4a920, 0x4a94a),
         ('puzzle solved data', 0x4e66a, 0x4e680),
+        ('gravity stub', 0x4a950, 0x4a984),
+        ('gravity data', 0x4e680, 0x4e69c),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

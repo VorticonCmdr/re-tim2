@@ -22,7 +22,7 @@ void reset_level(void);
 void set_delay(int);
 int file_dialog(int);
 void show_music_box(void);
-void ov58_2f(void);
+void show_gravity_box(void);
 void ov60_52(int);
 void ov60_57(int);
 void ov62_25(void);
@@ -184,7 +184,7 @@ void panel_event(int id)
         break;
     case 10004 - FIRST_BUTTON:
         PREPARE_DIALOG();
-        ov58_2f();
+        show_gravity_box();
         break;
     case 10005 - FIRST_BUTTON:
         if (mode == 8) {

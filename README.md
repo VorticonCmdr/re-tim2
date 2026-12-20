@@ -26,8 +26,8 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E and 4552 add `-Y` for overlay callbacks. The parts bin, file dialog
-and music box also use `-a1` for byte alignment. The tables in 211B and far data in
+4546, 454E, 4552 and 4555 add `-Y` for overlay callbacks. The parts bin,
+file dialog and music box also use `-a1` for byte alignment. The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
 on disk 18 and the resident overlay manager from `OVERLAY.LIB` on disk 20.
@@ -40,7 +40,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 57 it checks the
+and the frame data in DGROUP. For overlays 49 through 58 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -163,12 +163,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/dosreq.c (overlay 55) | 5B790–5D7D6 | 17 | 8,263 |
 | src/musicbox.c (overlay 56) | 5DA70–5E13C | 5 | 1,741 |
 | src/solved.c (overlay 57) | 5E1D0–5E324 | 2 | 341 |
-| **Game code segments, including tables** | | **995** | **219,629** |
+| src/gravity.c (overlay 58) | 5E350–5E7DA | 4 | 1,163 |
+| **Game code segments, including tables** | | **999** | **220,792** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **227,818** |
+| **Code segments including overlay and string runtimes** | | | **228,981** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -210,6 +211,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 57 resident stub and entry table | 4A920–4A949 | | 42 |
 | Overlay 57 ordered fixups | 5E325–5E33E | | 26 |
 | Overlay 57 alignment padding | 5E33F–5E34F | | 17 |
+| Overlay 58 resident stub and entry table | 4A950–4A983 | | 52 |
+| Overlay 58 ordered fixups | 5E7DB–5E82A | | 80 |
+| Overlay 58 alignment padding | 5E82B–5E82F | | 5 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -224,6 +228,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/dosreq.c control tables, widget adjustments, strings and alignment | 4E4A6–4E61B | | 374 |
 | src/musicbox.c volume steps, tab order, filenames and alignment | 4E61C–4E669 | | 78 |
 | src/solved.c tab order, filename and alignment | 4E66A–4E67F | | 22 |
+| src/gravity.c color, tab order and filename | 4E680–4E69B | | 28 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -242,7 +247,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 1,069 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 1,109 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1180,8 +1185,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 41,216 bytes of payload for overlays
-49 through 57. Overlays 58 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 42,464 bytes of payload for overlays
+49 through 58. Overlays 59 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1354,7 +1359,7 @@ in the resident stub. Seven private helpers have no stub entry.
 | 017E | 0020 | `end_run` |
 | 01B4 | 0089 | `environment_forces` |
 | 01EE | 0084 | `relative_acceleration` |
-| 0272 | 007F | `update_view` |
+| 0272 | 007F | `update_part_forces` |
 | 02F5 | 007A | `limit_velocity` |
 | 035F | 0075 | `apply_acceleration` |
 | 03DE | 0070 | `integrate_position` |
@@ -1724,6 +1729,43 @@ An isolated DOSBox-X probe exercised both routines with simulated
 interface and progress calls. It checked load failure, first and repeat
 solutions, the conditions for showing bin completion, all three choices,
 event 65124, an unknown event and dialog cleanup.
+
+### Segment 4555 is complete
+
+FBOV row 58 describes a 52-byte resident stub at 4555:0000–0033.
+All four routines in [gravity.c](src/gravity.c) match with
+`bcc -c -mm -2 -O -G -Z -Y`. The slider uses Borland's `_AX` extension
+to subtract the first widget ID before indexing the jump table at 040E
+with BX. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 002F | `show_gravity_box` |
+| 0172 | 002A | `gravity_event` |
+| 0225 | 0025 | `gravity_slider` |
+| 0416 | 0020 | `draw_swatch` |
+
+Panel button 10004 opens `GRAVITY.ITF`. The 28 bytes at DS:3530–354B
+hold the initial color 11, the tab order and the filename. The color
+buttons cycle through 1–15. In modes 1 and 6, the two sliders set
+gravity (0–512) and air density (0–128). Initial knob placement uses
+unsigned long division. Dragging uses signed long division after
+clamping the knob to its track.
+
+On close, the dialog writes the settings to DS:6A45 and DS:6A43 and
+calls `update_part_forces` through 4521:007F to recompute acceleration
+and speed limits. These uses identify the two words previously labeled
+`view_h` and `view_w` as `gravity` and `air_density`, respectively.
+
+The 1,248-byte payload at 5E350–5E82F contains 1,163 bytes of code,
+40 ordered fixups for 34 far calls and six callback pointers, and five
+alignment bytes. Its SHA-256 is
+`7e01ba978cdf950cd6af43633a5f0628e27cc0ca117cb0094f35020bf13fbf84`.
+
+An isolated DOSBox-X probe exercised all four routines with synthetic
+widgets and simulated external calls. It checked load failure, unchanged
+and changed settings, slider capture and release, range limits, color
+wraparound, swatch bounds, help and cleanup.
 
 ### Extending the build
 

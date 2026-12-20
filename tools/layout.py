@@ -279,7 +279,8 @@ UNITS = {
 }
 
 OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
-            53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ', 56: 'MUSICBOX', 57: 'SOLVED'}
+            53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ', 56: 'MUSICBOX', 57: 'SOLVED',
+            58: 'GRAVITY'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -298,7 +299,7 @@ CODE = {
         '_findfirst': 0x3f20, '_findnext': 0x3f57, '__getdcwd': 0x4906, '_rename': 0x516a,
         '_exit': 0x17bf, '__exit': 0x17d2, 'F_LXMUL@': 0x180a, '_multiply_long': 0x180a, 'F_SCOPY@': 0x1842,
         '_getdate': 0x185e, 'F_LDIV@': 0x18f0, '_divide_long': 0x18f0, 'F_LXLSH@': 0x199e,
-        '_unsigned_divide_long': 0x18f7,
+        'F_LUDIV@': 0x18f7, '_unsigned_divide_long': 0x18f7,
         '_shift_left_long': 0x199e, 'F_LXRSH@': 0x19bf, '_shift_right_long': 0x19bf,
         'F_LXURSH@': 0x19df, 'F_PADA@': 0x1a00, '__setupio': 0x20a2, '_tolower': 0x21ca, '_toupper': 0x21fa,
         '_compare_huge': 0x1821, 'F_PADD@': 0x1a88,
@@ -345,7 +346,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    58: {'_ov58_2f': 0x2f},
     60: {'_ov60_4d': 0x4d, '_ov60_52': 0x52, '_ov60_57': 0x57},
     62: {'_ov62_25': 0x25},
     63: {'_show_level_text': 0x39, '_ov63_3e': 0x3e},
@@ -413,7 +413,7 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_head_a': 0x6845, '_tail_a': 0x6849, '_head_b': 0x684d, '_tail_b': 0x6851,
        '_head_c': 0x6855, '_tail_c': 0x6859, '_current_part': 0x685d, '_render_lists': 0x6861,
        '_handle_mask': 0x6885, '_level_name': 0x6887, '_level_goal': 0x68af, '_view_x': 0x6a3f,
-       '_view_y': 0x6a41, '_view_w': 0x6a43, '_view_h': 0x6a45, '_saved_x': 0x6a47,
+       '_view_y': 0x6a41, '_air_density': 0x6a43, '_gravity': 0x6a45, '_saved_x': 0x6a47,
        '_saved_y': 0x6a49, '_sound_id': 0x6a4b, '_player_color': 0x6a4d,
        '_status_color': 0x6a4e, '_saved_cursor': 0x6c17, '_part_mode': 0x6c19,
        '_origin_x': 0x6c1b, '_origin_y': 0x6c1d, '_grab_x': 0x6c1f, '_grab_y': 0x6c21,
@@ -458,6 +458,8 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_last_track': 0x7506, '_track_id': 0x7508, '_effect_index': 0x750a,
        '_last_effect': 0x750c, '_effect_id': 0x750e, '_last_effect_id': 0x7510,
        '_track_count': 0x7512, '_effect_count': 0x7514, '_solved_result': 0x7516,
+       '_slider_offset': 0x7518, '_gravity_done': 0x751a,
+       '_new_gravity': 0x751c, '_new_density': 0x751e,
        '_widget': 0x7a7f,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
@@ -599,11 +601,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:352F.
+                # The overlay data runs from DS:31E6 through DS:354B.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3530, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x354c, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

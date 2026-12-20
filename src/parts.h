@@ -120,10 +120,11 @@ typedef char check_type_size[sizeof(PartType) == 72 ? 1 : -1];
 
 extern PartType *part_types[];
 extern PartPtr head_a, tail_a, head_b, tail_b, head_c, tail_c, current_part;
-extern int view_x, view_y, view_w, view_h, saved_x, saved_y, origin_x, origin_y;
+extern int view_x, view_y, air_density, gravity, saved_x, saved_y, origin_x, origin_y;
 
 void clear_parts(void);
 void reset_parts(void);
+void update_part_forces(void);
 int grow_pool(int count);
 
 #endif

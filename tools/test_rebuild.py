@@ -1201,7 +1201,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(len(calls), 43)
         self.assertEqual({off: names[entries[(off-32)//5]] for off in calls}, {
             0x20: 'END_RUN', 0x2a: 'RUN_MACHINE', 0x2f: 'GOAL_INDEX',
-            0x5c: 'RESOLVE_MOTION', 0x7a: 'LIMIT_VELOCITY', 0x7f: 'UPDATE_VIEW',
+            0x5c: 'RESOLVE_MOTION', 0x7a: 'LIMIT_VELOCITY', 0x7f: 'UPDATE_PART_FORCES',
             0x84: 'RELATIVE_ACCELERATION', 0x89: 'ENVIRONMENT_FORCES',
         })
 
@@ -1681,6 +1681,61 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 57)
                 linked[start+offset] ^= 1
 
+    def test_gravity_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(58, CODE)
+        self.assertEqual(check_segment(self.image, linked, 58), (52, 0))
+        self.assertEqual(check_overlay(self.image, linked, 58), (1163, 40, 5))
+        stub = word(linked, 8) * 16 + 0x45550
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (41216, 1163, 80, 4))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(entries, [0x416, 0x225, 0x172, 0])
+        names = self.map_entries(58)
+        self.assertEqual([names[pos] for pos in entries], [
+            'DRAW_SWATCH', 'GRAVITY_SLIDER', 'GRAVITY_EVENT', 'SHOW_GRAVITY_BOX'])
+        fixups = unpack_from('<40H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[58].fixups)
+        # Each track and knob uses the same resident slider callback.
+        callbacks = {p: unpack_from('<HBH', code, p) for p in fixups if code[p-3] != 0x9a}
+        slider = (58*8, 0x68, 0x25)
+        self.assertEqual(callbacks, {
+            0x43: slider, 0x55: slider, 0x67: slider, 0x79: slider,
+            0xab: (58*8, 0x68, 0x20), 0x10b: (58*8, 0x68, 0x2a)})
+        for pos in (0xe2, 0xf9):
+            self.assertEqual(code[pos:pos+3], b'\x90\x0e\xe8')
+            self.assertEqual(pos + 5 + unpack_from('<h', code, pos+3)[0], entries[1])
+        self.assertEqual(unpack_from('<4H', code, 0x40e), (0x2a5, 0x291, 0x2a5, 0x291))
+        # Unsigned division places the knob. Signed division reads it back.
+        self.assertEqual([unpack_from('<HH', code, p-2) for p in (0x315, 0x3eb)],
+                         [(0x18f7, 0), (0x18f0, 0)])
+
+    def test_gravity_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('gravity data', 0x4e680, 0x4e69c)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual(symbols[0x3530], 'NEW_COLOR')
+        self.assertEqual([symbols[p] for p in (0x6a43, 0x6a45)], ['AIR_DENSITY', 'GRAVITY'])
+        self.assertEqual([symbols[p] for p in range(0x7518, 0x7520, 2)],
+                         ['SLIDER_OFFSET', 'GRAVITY_DONE', 'NEW_GRAVITY', 'NEW_DENSITY'])
+        self.assertEqual(unpack_from('<8H', linked, ds+0x3530),
+                         (11, 18013, 18012, 18010, 18007, 18006, 18005, 0))
+        self.assertEqual(linked[ds+0x3540:ds+0x354c], b'GRAVITY.ITF\0')
+
+    def test_gravity_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 41216
+        for region, offset in [('code', 0x43), ('code', 0x40e), ('code', 1162),
+                               ('fixups', 1163), ('padding', 1247)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 58 ' + region):
+                    check_overlay(self.image, linked, 58)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1776,6 +1831,7 @@ class LayoutTests(unittest.TestCase):
             (55, '4546', 0x4a860, 0x4a8d4),
             (56, '454E', 0x4a8e0, 0x4a918),
             (57, '4552', 0x4a920, 0x4a949),
+            (58, '4555', 0x4a950, 0x4a983),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

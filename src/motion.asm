@@ -159,8 +159,8 @@ _head_c                  equ 6855h
 _head_c_hi               equ 6857h
 _current_part            equ 685dh
 _current_part_hi         equ 685fh
-_view_w                  equ 6a43h
-_view_h                  equ 6a45h
+_air_density             equ 6a43h
+_gravity                 equ 6a45h
 _part_mode               equ 6c19h
 _action                  equ 6c2dh
 _pool_active             equ 6c61h
@@ -204,7 +204,7 @@ public _slide_contact
 public _integrate_position
 public _apply_acceleration
 public _limit_velocity
-public _update_view
+public _update_part_forces
 public _relative_acceleration
 public _environment_forces
 
@@ -372,7 +372,7 @@ _environment_forces proc far
     push di
     mov si,[bp+6]
     mov di,[bp+8]
-    mov ax,ds:[_view_h]
+    mov ax,ds:[_gravity]
     mov [si],ax
     cmp word ptr [si],8ch
     jnl L01d1
@@ -384,7 +384,7 @@ L01d1:
     jng L01d9
     shl word ptr [si],1
 L01d9:
-    mov ax,ds:[_view_w]
+    mov ax,ds:[_air_density]
     mov [di],ax
     cmp word ptr [di],46h
     jnl L01e7
@@ -461,7 +461,7 @@ L026c:
 _relative_acceleration endp
 
 ; 0272. Set acceleration and speed limits for all 281 type descriptors.
-_update_view proc far
+_update_part_forces proc far
     push bp
     mov bp,sp
     sub sp,4
@@ -521,7 +521,7 @@ check_type_count:
     pop si
     leave
     ret
-_update_view endp
+_update_part_forces endp
 
 ; 02F5. Clamp each velocity component to the signed limits of its type.
 _limit_velocity proc far
