@@ -27,7 +27,7 @@ void ov73_39(void);
 void show_menu(void);
 void ov53_34(void);
 int in_playfield(void);
-void ov50_61(int);
+void notify_control(int);
 void ov70_25(void);
 void ov70_20(void);
 void ov70_84(void);
@@ -98,7 +98,7 @@ void game_loop(void)
             ov53_34();
             if (widget && widget->callback && !in_playfield())
                 widget->callback(widget, 0);
-            dispatch_events(0, ov50_61);
+            dispatch_events(0, notify_control);
             if (mode == MODE_MENU)
                 continue;
         }

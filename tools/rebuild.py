@@ -7,8 +7,9 @@ import tempfile
 
 from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
-from layout import CM_MEMBERS, generate, OVERLAY_MEMBERS, segment_name, SOURCES, STRING_SUPPORT, UNITS
-from motion import order_motion_object
+from layout import (CM_MEMBERS, generate, OVERLAY_MEMBERS, OVERLAYS, segment_name,
+                    SOURCES, STRING_SUPPORT, UNITS)
+from overlays import order_overlay_object
 from tim2 import Image, OVRINFO_PARTS, ROOT, fbov_directory, word, relocation_records, relocations
 import trigtab
 
@@ -28,11 +29,14 @@ def prepare(work, image, tasm):
     dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',tim,partial\n')
     for header in (ROOT / 'src').glob('*.h'):
         dos_text(work / header.name.upper(), header.read_text())
-    dos_text(work / 'MOTION.ASM', (ROOT / 'src' / 'motion.asm').read_text())
-    dos_text(work / 'RUNSTATE.C', (ROOT / 'src' / 'runstate.c').read_text())
-    commands = ['@echo off', 'tasm /m3 motion.asm > motion.log', 'if errorlevel 1 goto done',
-                'bcc -c -mm -2 -O -G -Z -zC_TEXT runstate.c > runstate.log',
-                'if errorlevel 1 goto done']
+    commands = ['@echo off']
+    for obj in OVERLAYS.values():
+        dos_text(work / f'{obj}.ASM', (ROOT / 'src' / f'{obj.lower()}.asm').read_text())
+        commands.extend([f'tasm /m3 {obj}.asm > {obj}.log', 'if errorlevel 1 goto done'])
+    for obj in ('RUNSTATE', 'DLGDATA'):
+        dos_text(work / f'{obj}.C', (ROOT / 'src' / f'{obj.lower()}.c').read_text())
+        commands.extend([f'bcc -c -mm -2 -O -G -Z -zC_TEXT {obj}.c > {obj}.log',
+                         'if errorlevel 1 goto done'])
     # BCC derives the shared CODE segment name from the input filename.
     for index, (name, units) in UNITS.items():
         for obj, _, _ in units:
@@ -79,7 +83,8 @@ def prepare(work, image, tasm):
 
 
 def link(work, emulator):
-    order_motion_object(work / 'MOTION.OBJ', (work / 'MOTION.ASM').read_text())
+    for obj in OVERLAYS.values():
+        order_overlay_object(work / f'{obj}.OBJ', (work / f'{obj}.ASM').read_text())
     # TLINK embeds the output name and the DOS date in _EXEINFO_.
     # Set only the temporary guest clock, then rename the comparison file.
     commands = ['@echo off', 'date 11/08/1994 > date.log', 'tlink /m @link.rsp > link.log',
@@ -222,6 +227,8 @@ def check(work, image):
         ('string data', 0x51288, 0x512ee),
         ('ovr state', 0x4a170, 0x4a610),
         ('motion stub', 0x4a610, 0x4a69e),
+        ('dialog stub', 0x4a6a0, 0x4a71a),
+        ('dialog data', 0x4e336, 0x4e3a4),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),
@@ -264,9 +271,12 @@ def check(work, image):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
-    size, fixups, padding = check_overlay(image, linked, 49)
-    print(f'Overlay 4521: {size} bytes, {fixups} ordered fixups and {padding} padding bytes exact')
-    print(f'{total + size} code segment bytes, {count} MZ relocation sites verified')
+    for index in OVERLAYS:
+        size, fixups, padding = check_overlay(image, linked, index)
+        paragraph = image.segments[index].paragraph
+        print(f'Overlay {paragraph:04X}: {size} bytes, {fixups} ordered fixups and {padding} padding bytes exact')
+        total += size
+    print(f'{total} code segment bytes, {count} MZ relocation sites verified')
 
 
 def main():

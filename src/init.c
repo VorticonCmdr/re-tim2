@@ -45,7 +45,7 @@ int load_bitmap(char *, int);
 int load_animation(char *);
 void ov51_39(void);
 void config_step(int);
-void ov50_6b(void);
+int load_dialog_resources(void);
 void ov51_34(void);
 void init_holidays(void);
 void ov67_98(int);
@@ -117,7 +117,7 @@ void init_game(void)
     handles_anm = load_animation("handles.anm");
     ov51_39();
     config_step(0);
-    ov50_6b();
+    load_dialog_resources();
     ov51_34();
     init_holidays();
     init_regions(180);
@@ -138,7 +138,7 @@ void init_game(void)
     probing_cd = 0;
 }
 
-void ov50_66(void);
+void release_dialog_resources(void);
 void ov54_39(void);
 void ov53_57(void);
 void clear_parts(void);
@@ -152,8 +152,8 @@ void close_events(void);
 
 void cleanup_game(void)
 {
-    ov50_66();
-    ov50_66();
+    release_dialog_resources();
+    release_dialog_resources();
     ov54_39();
     ov53_57();
     close_goal_bar();

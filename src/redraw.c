@@ -9,7 +9,7 @@ void ov65_48(void);
 void select_default_cursor(void);
 void ov51_2a(void);
 void ov54_2f(int);
-void ov50_70(void);
+void clear_widget_damage(void);
 
 /* This caller supplies the far edges in the last two fields. */
 void paint_clipped(Rect far *r)
@@ -162,7 +162,7 @@ void draw_field(int partial)
     ov51_2a();
     if (level_state)
         ov54_2f(0);
-    ov50_70();
+    clear_widget_damage();
     if (partial && level_number > 5000)
         set_widget_dirty(0, level_number, 1);
     present_frame();

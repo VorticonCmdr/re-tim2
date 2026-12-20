@@ -83,7 +83,7 @@ class LayoutTests(unittest.TestCase):
         seg = self.image.segments[index]
         symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
         return {int(off, 16): name for off, name in
-                re.findall(f'{seg.paragraph:04X}:' + r'([0-9A-F]{4}) +_(\w+)', symbols)}
+                re.findall(f'{seg.paragraph:04X}:' + r'([0-9A-F]{4}) +(?:idle +)?_(\w+)', symbols)}
 
     def check_function_map(self, index, count, data=()):
         seg = self.image.segments[index]
@@ -743,10 +743,12 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(word(linked, goal+0x605), state.paragraph)
         self.assertEqual([word(linked, goal+i) for i in (0x60c, 0x616)], [14, 16])
 
-        # The original paint_editor overlay uses FBOV byte indices in
+        # The linked paint_editor overlay uses FBOV byte indices in
         # place of resident paragraphs. Check the first field per fixup.
         overlay = self.image.overlays[50]
-        source = self.image.data[overlay.offset:overlay.offset+overlay.size]
+        end, _, _ = fbov_directory(linked)
+        start = end + overlay.offset - self.image.fbov
+        source = linked[start:start+overlay.size]
         sites = sorted(i for i in overlay.fixups if word(source, i) == 38*8)
         self.assertEqual([word(source, i+7) for i in sites], [14, 14, 16, 16, 8, 18, 18])
 
@@ -760,6 +762,9 @@ class LayoutTests(unittest.TestCase):
         for i, size in enumerate([20, 12, 12, 14, 42, 12]):
             record = start + 0xd2 + i * 18
             self.assertEqual(word(linked, record+16), size)
+            self.assertEqual(unpack_from('<HH', linked, record), (0x20, 0x452a))
+            draw = 0x4d if i == 4 else 0x52
+            self.assertEqual(unpack_from('<HH', linked, record+8), (draw, 0x452a))
             if i == 3:
                 self.assertEqual(linked[record+12:record+16], pack('<HH', 10, 0x1426))
             else:
@@ -1190,9 +1195,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(unpack_from('<IHHH', linked, stub+4), (0, 10402, 250, 22))
         entries = [word(linked, stub+34+5*i) for i in range(22)]
         # TLINK reports overlay offsets in the map, including idle exports.
-        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
-        names = {int(off, 16): name for off, name in
-                 re.findall(r'4521:([0-9A-F]{4}) +(?:idle +)?_(\w+)', symbols)}
+        names = self.map_entries(49)
         self.assertEqual(set(entries), names.keys())
         calls = [off for _, seg, off in self.image.calls() if seg == 0x4521]
         self.assertEqual(len(calls), 43)
@@ -1241,6 +1244,65 @@ class LayoutTests(unittest.TestCase):
         linked[a:a+4] = linked[a+2:a+4] + linked[a:a+2]
         with self.assertRaisesRegex(ValueError, 'Overlay 49 fixups'):
             check_overlay(self.image, linked, 49)
+
+    def test_dialog_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(50, CODE)
+        self.assertEqual(check_segment(self.image, linked, 50), (122, 0))
+        self.assertEqual(check_overlay(self.image, linked, 50), (7085, 156, 11))
+        stub = word(linked, 8) * 16 + 0x452a0
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (10704, 7085, 312, 18))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        starts = [m.start() for m in re.finditer(b'\x55\x8b\xec', code)]
+        self.assertEqual(sorted(entries), starts)
+        names = self.map_entries(50)
+        self.assertEqual([names[pos] for pos in entries], [
+            'LOAD_CONTROL', 'NEAREST_ROOT', 'DIALOG_EVENT', 'SET_DEFAULT_WIDGET',
+            'DISABLE_GROUP', 'ENABLE_GROUP', 'RUN_DIALOG', 'SHOW_DIALOG',
+            'PAINT_UNDERLAY', 'PAINT_EDITOR', 'PAINT_CONTROL', 'WAIT_DIALOG',
+            'CONTROL_TEXT', 'NOTIFY_CONTROL', 'RELEASE_DIALOG_RESOURCES',
+            'LOAD_DIALOG_RESOURCES', 'CLEAR_WIDGET_DAMAGE', 'CLOSE_DIALOG'])
+        # dispatch_events receives the resident stub address, even when
+        # the caller and the callback belong to the same overlay.
+        self.assertEqual(unpack_from('<BHBH', code, 0x1b0), (0x68, 50*8, 0x68, 0x2a))
+        self.assertEqual(word(linked, stub+0x2a+2), 0x29a)
+        fixups = unpack_from('<156H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[50].fixups)
+        self.assertEqual(sum(code[site-3] == 0x9a for site in fixups), 139)
+        self.assertEqual(sorted(word(code, site)//8 for site in fixups
+                                if code[site-3] != 0x9a), [31]*9 + [38]*7 + [50])
+        local = [m.end() + unpack_from('<h', code, m.start()+2)[0]
+                 for m in re.finditer(b'\x0e\xe8..', code, re.DOTALL)]
+        self.assertEqual(local, [0xffc, 0x2ca, 0x2ca, 0x2ca, 0x17a9,
+                                 0x2ca, 0x2ca, 0x2ca, 0x117, 0x1821])
+        for jump, table, count, first in [(0x67c, 0x75a, 5, 0x650), (0x79e, 0xb8d, 14, 0x764),
+                                           (0xc63, 0xff0, 6, 0xba9), (0xc74, 0xfc8, 20, 0xba9)]:
+            self.assertEqual(code[jump:jump+5], b'\x2e\xff\xa7' + pack('<H', table))
+            targets = unpack_from(f'<{count}H', code, table)
+            self.assertTrue(all(first <= dest < table for dest in targets))
+
+    def test_dialog_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('dialog data', 0x4e336, 0x4e3a4)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(unpack_from('<5H', linked, ds+0x31e6), (3, 0x3212, 0x321c, 0, 1))
+        self.assertEqual(linked[ds+0x3212:ds+0x3229], b'SYS12.FNT\0' b'10x10NOP.FNT\0')
+        self.assertEqual(unpack_from('<3H', linked, ds+0x320c), (65001, 65002, 0))
+        self.assertEqual(linked[ds+0x3248:ds+0x3254], b'GENERIC.ITF\0')
+
+    def test_dialog_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 10704
+        for region, offset in [('code', 0x1b4), ('code', 0xff0), ('code', 7084),
+                               ('fixups', 7085), ('padding', 7407)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 50 ' + region):
+                    check_overlay(self.image, linked, 50)
+                linked[start+offset] ^= 1
 
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
@@ -1329,6 +1391,7 @@ class LayoutTests(unittest.TestCase):
             (46, '44EC', 0x4a2c0, 0x4a30f),
             (47, '44F1', 0x4a310, 0x4a60f),
             (49, '4521', 0x4a610, 0x4a69d),
+            (50, '452A', 0x4a6a0, 0x4a719),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

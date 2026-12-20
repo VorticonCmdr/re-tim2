@@ -278,6 +278,8 @@ UNITS = {
     39: ('FSTATE', [('fstate', 0x4a160, 0x4a164)]),
 }
 
+OVERLAYS = {49: 'MOTION', 50: 'DIALOG'}
+
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
     0: {'_open_resources': 0x2a3, '_load_cd_data': 0x3ef, '_close_resources': 0x566,
@@ -295,6 +297,7 @@ CODE = {
         '_findfirst': 0x3f20, '_findnext': 0x3f57, '__getdcwd': 0x4906, '_rename': 0x516a,
         '_exit': 0x17bf, '__exit': 0x17d2, 'F_LXMUL@': 0x180a, '_multiply_long': 0x180a, 'F_SCOPY@': 0x1842,
         '_getdate': 0x185e, 'F_LDIV@': 0x18f0, '_divide_long': 0x18f0, 'F_LXLSH@': 0x199e,
+        '_unsigned_divide_long': 0x18f7,
         '_shift_left_long': 0x199e, 'F_LXRSH@': 0x19bf, '_shift_right_long': 0x19bf,
         'F_LXURSH@': 0x19df, 'F_PADA@': 0x1a00, '__setupio': 0x20a2, '_tolower': 0x21ca, '_toupper': 0x21fa,
         '_compare_huge': 0x1821, 'F_PADD@': 0x1a88,
@@ -341,14 +344,12 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa},
-    50: {'_load_control': 0x20, '_paint_editor': 0x4d, '_paint_control': 0x52,
-        '_run_dialog': 0x3e, '_show_dialog': 0x43, '_ov50_61': 0x61, '_ov50_66': 0x66,
-        '_ov50_6b': 0x6b, '_ov50_70': 0x70, '_close_dialog': 0x75},
     51: {'_ov51_2a': 0x2a, '_ov51_2f': 0x2f, '_ov51_34': 0x34, '_ov51_39': 0x39},
     52: {'_show_menu': 0x34},
     53: {'_ov53_2a': 0x2a, '_ov53_2f': 0x2f, '_ov53_34': 0x34, '_reset_view': 0x4d,
-        '_ov53_57': 0x57, '_ov53_5c': 0x5c},
-    54: {'_ov54_2f': 0x2f, '_ov54_39': 0x39, '_ov54_3e': 0x3e},
+        '_ov53_48': 0x48, '_ov53_57': 0x57, '_ov53_5c': 0x5c},
+    54: {'_ov54_2f': 0x2f, '_ov54_34': 0x34, '_ov54_39': 0x39, '_ov54_3e': 0x3e},
+    55: {'_ov55_6b': 0x6b},
     60: {'_ov60_4d': 0x4d},
     63: {'_show_level_text': 0x39, '_ov63_3e': 0x3e},
     64: {'_ov64_89': 0x89},
@@ -361,6 +362,7 @@ CODE = {
     71: {'_title_intro': 0x20, '_sierra_intro': 0x25},
     72: {'_draw_alt_goal': 0x20},
     73: {'_ov73_39': 0x39},
+    75: {'_ov75_2f': 0x2f},
     78: {'_credits': 0x34},
     81: {'_ov81_20': 0x20},
     82: {'_ov82_20': 0x20, '_ov82_75': 0x75, '_ov82_b6': 0xb6, '_ov82_ca': 0xca,
@@ -536,11 +538,11 @@ def generate(work, image):
         specs.clear()
 
     for i in [*range(40), *image.overlays]:
-        if i == 49:
-            # TLINK creates the first resident stub and its FBOV payload.
+        if i in OVERLAYS:
+            # TLINK creates the resident stub and its FBOV payload.
             if specs:
                 flush()
-            objects.append('/o MOTION /o-')
+            objects.append(f'/o {OVERLAYS[i]} /o-')
             continue
         seg = image.segments[i]
         pos = seg.base + seg.start if i else 0x2a3
@@ -571,7 +573,8 @@ def generate(work, image):
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
                 # Per-type animation, anchor and geometry tables start at DS:3C72.
-                specs.append(('_DATA', 'DATA', 0x3c72-0x31e6, {}))
+                objects.append('DLGDATA')
+                specs.append(('_DATA', 'DATA', 0x3c72-0x3254, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))
