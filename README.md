@@ -26,7 +26,7 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546 and 454E add `-Y` for overlay callbacks. The parts bin, file dialog
+4546, 454E and 4552 add `-Y` for overlay callbacks. The parts bin, file dialog
 and music box also use `-a1` for byte alignment. The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
@@ -40,7 +40,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 56 it checks the
+and the frame data in DGROUP. For overlays 49 through 57 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -162,12 +162,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/panel.c (overlay 54) | 5AD20–5B6A0 | 7 | 2,433 |
 | src/dosreq.c (overlay 55) | 5B790–5D7D6 | 17 | 8,263 |
 | src/musicbox.c (overlay 56) | 5DA70–5E13C | 5 | 1,741 |
-| **Game code segments, including tables** | | **993** | **219,288** |
+| src/solved.c (overlay 57) | 5E1D0–5E324 | 2 | 341 |
+| **Game code segments, including tables** | | **995** | **219,629** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **227,477** |
+| **Code segments including overlay and string runtimes** | | | **227,818** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -206,6 +207,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 56 resident stub and entry table | 4A8E0–4A918 | | 57 |
 | Overlay 56 ordered fixups | 5E13D–5E1C6 | | 138 |
 | Overlay 56 alignment padding | 5E1C7–5E1CF | | 9 |
+| Overlay 57 resident stub and entry table | 4A920–4A949 | | 42 |
+| Overlay 57 ordered fixups | 5E325–5E33E | | 26 |
+| Overlay 57 alignment padding | 5E33F–5E34F | | 17 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -219,6 +223,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/panel.c defaults, controls, tab order, filename and alignment | 4E46A–4E4A5 | | 60 |
 | src/dosreq.c control tables, widget adjustments, strings and alignment | 4E4A6–4E61B | | 374 |
 | src/musicbox.c volume steps, tab order, filenames and alignment | 4E61C–4E669 | | 78 |
+| src/solved.c tab order, filename and alignment | 4E66A–4E67F | | 22 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -237,7 +242,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 1,056 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 1,069 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1175,8 +1180,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 40,832 bytes of payload for overlays
-49 through 56. Overlays 57 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 41,216 bytes of payload for overlays
+49 through 57. Overlays 58 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1687,6 +1692,38 @@ An isolated DOSBox-X probe exercised all five routines with synthetic
 widgets, the rebuilt number parser and simulated audio calls. It checked
 preview timing, effect release, selection wraparound, toggle states,
 label text and placement, volume limits and volume bar redraws.
+
+### Segment 4552 is complete
+
+FBOV row 57 describes a 42-byte resident stub at 4552:0000–0029.
+Both routines in [solved.c](src/solved.c) match entirely from C with
+`bcc -c -mm -2 -O -G -Z -Y`. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0025 | `show_puzzle_solved` |
+| 00EB | 0020 | `solved_event` |
+
+After loading `PUZZSOLV.ITF`, the dialog checks the previous solution
+status before recording progress. Bin mode 6 skips both calls. A first
+solution can also trigger the bin completion dialog. DS:351A–352F holds
+the tab order (17004, 17003, 17002, 0), filename and one alignment byte.
+
+`run_dialog` receives the resident callback at 4552:0020. The callback
+saves the button ID at DS:7516, mapping event 65124 to dismiss. After
+the dialog returns, the caller adds 10000 to the saved ID and calls
+the handler directly at 00EB. Dismiss and advance return to idle.
+Replay sets the run action for the parts bin.
+
+The 384-byte payload at 5E1D0–5E34F contains 341 bytes of code, 13 ordered
+fixups for twelve far calls and one callback pointer, and 17 alignment
+bytes. Its SHA-256 is
+`566336d6780583e20ff692cd4fa095fe4f4a53d40982d8b69133039ee7e4c3a5`.
+
+An isolated DOSBox-X probe exercised both routines with simulated
+interface and progress calls. It checked load failure, first and repeat
+solutions, the conditions for showing bin completion, all three choices,
+event 65124, an unknown event and dialog cleanup.
 
 ### Extending the build
 

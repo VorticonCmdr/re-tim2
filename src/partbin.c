@@ -40,10 +40,10 @@ int sprintf(char *, const char *, ...);
 int video_4e8d(char *);
 void video_5196(char *, int, int);
 int toupper(int);
-void ov57_25(void);
+void show_puzzle_solved(void);
 void ov60_4d(void);
 unsigned ov67_52(int);
-void ov67_89(void);
+int ov67_89(void);
 int ov67_8e(int);
 void ov69_43(int, int);
 void ov80_2a(void);
@@ -248,7 +248,7 @@ update_buttons:
                     redraw_rect(&r, 1);
                     present_frame();
                     update_mouse_bounds(0);
-                    ov57_25();
+                    show_puzzle_solved();
                     if (action == RUN) {
                         end_run();
                         draw_field(0);

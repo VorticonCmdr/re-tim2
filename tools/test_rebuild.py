@@ -1638,6 +1638,49 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 56)
                 linked[start+offset] ^= 1
 
+    def test_puzzle_solved_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(57, CODE)
+        self.assertEqual(check_segment(self.image, linked, 57), (42, 0))
+        self.assertEqual(check_overlay(self.image, linked, 57), (341, 13, 17))
+        stub = word(linked, 8) * 16 + 0x45520
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (40832, 341, 26, 2))
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(entries, [0xeb, 0])
+        names = self.map_entries(57)
+        self.assertEqual([names[pos] for pos in entries], ['SOLVED_EVENT', 'SHOW_PUZZLE_SOLVED'])
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        fixups = unpack_from('<13H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[57].fixups)
+        # run_dialog receives the resident event stub and the result word.
+        self.assertEqual([p for p in fixups if code[p-3] != 0x9a], [0xb3])
+        self.assertEqual(unpack_from('<BHBHBH', code, 0xb2),
+                         (0x68, 57*8, 0x68, 0x20, 0x68, 0x7516))
+        # The second dispatch adds 10000 and calls the same handler locally.
+        self.assertEqual(code[0xc0:0xca], b'\xa1\x16\x75\x05\x10\x27\x50\x90\x0e\xe8')
+        self.assertEqual(0xcc + unpack_from('<h', code, 0xca)[0], entries[0])
+
+    def test_puzzle_solved_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('puzzle solved data', 0x4e66a, 0x4e680)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(self.map_entries(83)[0x7516], 'SOLVED_RESULT')
+        self.assertEqual(unpack_from('<4H', linked, ds+0x351a), (17004, 17003, 17002, 0))
+        self.assertEqual(linked[ds+0x3522:ds+0x3530], b'PUZZSOLV.ITF\0\0')
+
+    def test_puzzle_solved_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 40832
+        for region, offset in [('code', 0xb3), ('code', 0xca), ('code', 340),
+                               ('fixups', 341), ('padding', 383)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 57 ' + region):
+                    check_overlay(self.image, linked, 57)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1732,6 +1775,7 @@ class LayoutTests(unittest.TestCase):
             (54, '4541', 0x4a810, 0x4a852),
             (55, '4546', 0x4a860, 0x4a8d4),
             (56, '454E', 0x4a8e0, 0x4a918),
+            (57, '4552', 0x4a920, 0x4a949),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):
