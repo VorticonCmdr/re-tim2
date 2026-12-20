@@ -1,0 +1,116 @@
+"""Compile recovered TIM2 modules and check their linked bytes."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import tempfile
+
+from bc40.runtime import segments
+from bc40.toolchain import extract, install_compiler, run_batch
+from layout import generate, UNITS
+from tim2 import Image, ROOT, word, relocations
+
+
+def dos_text(path, text):
+    path.write_bytes(text.replace('\n', '\r\n').encode('ascii'))
+
+
+def prepare(work, image):
+    extract(work, 18, 'MLIB', 'C0M.OBJ')
+    install_compiler(work)
+    objects = generate(work, image)
+    dos_text(work / 'LINK.RSP', '+'.join(objects) + ',partial,partial\n')
+    commands = ['@echo off']
+    # BCC derives the shared CODE segment name from the input filename.
+    for name, units in UNITS.values():
+        for obj, _, _ in units:
+            source = (ROOT / 'src' / (obj+'.c')).read_text()
+            dos_text(work / (obj.upper()+'.SRC'), source)
+            commands.extend([f'copy {obj}.src {name}.c > nul',
+                             f'bcc -c -mm -2 -O -G -Z -o{obj}.obj {name}.c > {obj}.log',
+                             'if errorlevel 1 goto done'])
+    commands.extend(['tlink /m @link.rsp > link.log', ':done', 'exit'])
+    dos_text(work / 'BUILD.BAT', '\n'.join(commands)+'\n')
+
+
+def compare(image, linked, ranges):
+    """Compare load-relative addresses, accounting for different MZ header sizes."""
+    base = word(linked, 8) * 16
+    relocs = list(relocations(linked))
+    if len(set(relocs)) != len(relocs):
+        raise ValueError('Duplicate MZ relocation')
+    changed = image.relocs.symmetric_difference(relocs)
+    errors = []
+    previous_end = image.header
+    for name, first, last in sorted(ranges, key=lambda row: row[1]):
+        if not previous_end <= first < last <= image.fbov:
+            raise ValueError(f'Invalid or overlapping region for {name}')
+        previous_end = last
+        start, end = first - image.header, last - image.header
+        actual = linked[base+start:base+end]
+        expected = image.data[first:last]
+        bad = sorted(r for r in changed if start <= r < end)
+        if actual != expected:
+            i = next((i for i, (a, b) in enumerate(zip(actual, expected)) if a != b),
+                     len(actual))
+            errors.append(f'{name} at {first+i:#x}: got {actual[i:i+8].hex()}, '
+                          f'expected {expected[i:i+8].hex()}')
+        if bad:
+            errors.append(f'{name}: relocation differs at {bad[0]+image.header:#x}')
+    if errors:
+        raise ValueError('\n'.join(errors))
+    return len(relocs)
+
+
+def check(work, image):
+    linked = (work / 'PARTIAL.EXE').read_bytes()
+    ranges = [('C0M', 0x5400, 0x56a3)]
+    total = 0
+    for segment, units in UNITS.values():
+        for obj, first, last in units:
+            blocks = list(segments(work / (obj.upper() + '.OBJ')))
+            code, = [d for name, _, d, _, _ in blocks if name == segment + '_TEXT']
+            if len(code) != last-first:
+                raise ValueError(f'{obj} generated {len(code)} bytes, expected {last-first}')
+            total += len(code)
+            ranges.append((obj, first, last))
+    ranges.append(('literals', 0x4b52c, 0x4b5a5))
+    count = compare(image, linked, ranges)
+    # Require every partial-link relocation to fall in a checked region.
+    checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
+                  for r in image.relocs)
+    if count != checked:
+        raise ValueError('Unexpected relocation outside the recovered regions')
+    for name, first, last in ranges:
+        print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
+    print(f'{total} game code bytes, {count} MZ relocation sites verified')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--dosbox', default=os.getenv('DOSBOX_X', 'dosbox-x'),
+                        help='DOSBox-X executable (default: DOSBOX_X or dosbox-x on PATH)')
+    args = parser.parse_args()
+    image = Image()
+    emulator = shutil.which(args.dosbox)
+    if not emulator:
+        parser.error('Set DOSBOX_X or supply --dosbox /path/to/dosbox-x')
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        prepare(work, image)
+        run_batch(work, str(Path(emulator).resolve()))
+        for log in sorted(work.glob('*.LOG')):
+            text = log.read_text(encoding='cp437').strip()
+            if log.stem in ('MAIN', 'LINK') or 'Warning' in text or 'Error' in text:
+                print(text)
+        if not (work / 'PARTIAL.EXE').exists():
+            raise SystemExit('Compile or link failed')
+        check(work, image)
+        output = ROOT / 'build'
+        output.mkdir(exist_ok=True)
+        for name in ['PARTIAL.EXE', 'PARTIAL.MAP']:
+            shutil.copyfile(work / name, output / name)
+
+
+if __name__ == '__main__':
+    main()

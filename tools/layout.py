@@ -1,0 +1,146 @@
+"""Generate uninitialized 16-bit OMF reservations for unrecovered TIM2 addresses."""
+from struct import pack
+
+# Segment IDs are indices into the FBOV table. Offsets are relative to the
+# segment paragraph. Compile fragments under a common name to share one CS.
+UNITS = {
+    8: ('MAIN', [
+        ('main', 0x19766, 0x1980f),
+        ('startup', 0x19be5, 0x1a00b),
+        ('table', 0x1a4da, 0x1a539),
+        ('parts', 0x1a539, 0x1aa22),
+    ]),
+    20: ('STRINGS', [('strings', 0x39b2a, 0x39eb5)]),
+}
+
+# Publics for missing modules only. New definitions must replace their labels.
+CODE = {
+    0: {'_close_resources': 0x566, '_printf': 0x4d37, '_toupper': 0x21fa,
+        '_fopen': 0x418e, '_fclose': 0x3d77, '_free': 0x130c,
+        '__abort': 0x13f1, '___ErrorMessage': 0x173e, '_exit': 0x17bf,
+        '__exit': 0x17d2, '__setupio': 0x20a2, '_tolower': 0x21ca,
+        '__ExceptInit': 0x2a3e},
+    1: {'_config_step': 0x6},
+    2: {'_cd_drive': 0x18, '_stop_cd': 0xe},
+    4: {'_stop_video': 0x5ef7, '_restore_video': 0x5f0c},
+    5: {'_init_memory': 4, '_allocate': 0x137},
+    8: {'_init_game': 0xaf, '_game_loop': 0x979},
+    10: {'_finish_part': 0x3327, '_detach_part': 0x2a22},
+    11: {'_stop_sound': 0x1de},
+    17: {'_release_memory': 0x292},
+    18: {'_cursor_mode': 0x3cb, '_select_cursor': 0xd37},
+    19: {'_read_config': 0x206},
+    24: {'_get_directory': 0x454, '_change_directory': 0xe, '_remove_file': 0x493},
+    29: {'__OvrInitEms': 0x8e8},
+    49: {'_update_view': 0x7f},
+    53: {'_reset_view': 0x4d},
+    67: {'_overlay_shutdown': 0x93},
+    68: {'_overlay_prepare': 0x2a, '_overlay_clear': 0x25},
+    71: {'_sierra_intro': 0x25, '_title_intro': 0x20},
+    78: {'_credits': 0x34},
+}
+DATA = {'_temp_path': 0x2fc, '_part_types': 0x4ba, '_cursor_frames': 0x34e, '_extra_tick': 0x352,
+        '_idle_ticks': 0x49a,
+        '_level_number': 0x30d4, '_elapsed_ticks': 0x3732,
+        '_config_path': 0x2ac, '__stklen': 0x4a2, '_no_ems': 0x3fea,
+        '_ems_available': 0x3fef, '_use_ems': 0x40fe, '_memory_override': 0x4108,
+        '__nfile': 0x5ba4, '__heaplen': 0x5bd2}
+BSS = {'_quit_requested': 0x6817, '_exit_text': 0x7d00,
+       '_head_a': 0x6845, '_tail_a': 0x6849, '_head_b': 0x684d, '_tail_b': 0x6851,
+       '_head_c': 0x6855, '_tail_c': 0x6859, '_current_part': 0x685d,
+       '_view_x': 0x6a3f, '_view_y': 0x6a41, '_view_w': 0x6a43, '_view_h': 0x6a45,
+       '_saved_x': 0x6a47, '_saved_y': 0x6a49, '_origin_x': 0x6c1b, '_origin_y': 0x6c1d,
+       '_timer_paused': 0x67ed, '_timer_active': 0x6c49, '_timed_ticks': 0x6c47,
+       '_timer_67eb': 0x67eb, '_timer_67fd': 0x67fd, '_timer_73b0': 0x73b0,
+       '_input_active': 0x806c, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
+       '_path_buffer': 0x66c6, '_base_path': 0x671a, '_free_parts': 0x67f3,
+       '_delay_ticks': 0x67ff, '_holiday': 0x6807}
+
+
+def record(tag, body):
+    block = pack('<BH', tag, len(body)+1) + body
+    return block + bytes([-sum(block) & 255])
+
+
+def counted(text):
+    return bytes([len(text)]) + text.encode('ascii')
+
+
+def reserve(path, specs):
+    """Emit SEGDEFs and PUBDEFs, with no executable or data payload."""
+    out = bytearray(record(0x80, counted(path.stem)))
+    names = ['', 'DGROUP']
+    for name, cls, size, symbols in specs:
+        for label in (name, cls):
+            if label not in names:
+                names.append(label)
+    out += record(0x96, b''.join(map(counted, names)))
+    group = bytearray([2])
+    for i, (name, cls, size, symbols) in enumerate(specs, 1):
+        if not 0 <= size <= 65535:
+            raise ValueError(f'Bad reservation {name}: {size}')
+        attr = 0x28 if cls == 'CODE' else 0x48  # public, byte or word aligned
+        if cls != 'CODE':
+            group.extend([255, i])
+        out += record(0x98, pack('<BHBBB', attr, size, names.index(name)+1,
+                                 names.index(cls)+1, 1))
+    if len(group) > 1:
+        out += record(0x9a, group)
+    for i, (_, cls, _, symbols) in enumerate(specs, 1):
+        for name, offset in symbols.items():
+            out += record(0x90, bytes([int(cls != 'CODE'), i]) +
+                          counted(name) + pack('<HB', offset, 0))
+    path.write_bytes(out + record(0x8a, b'\0'))
+
+
+def relative(labels, origin):
+    return {key: value-origin for key, value in labels.items()}
+
+
+def generate(work, image):
+    # C0M goes first, providing the first 0x2a3 bytes of _TEXT and
+    # 0xa2 bytes of _DATA. All other code is grouped before DGROUP.
+    objects = ['C0M']
+    specs = []
+    pos = 0x2a3
+
+    def flush():
+        name = f'PAD{len(objects)}'
+        reserve(work / (name + '.OBJ'), specs)
+        objects.append(name)
+        specs.clear()
+
+    def skip(end):
+        nonlocal pos
+        while end > pos:
+            n = min(end - pos, 0xfff0)
+            specs.append((f'GAP{pos:X}', 'CODE', n, {}))
+            pos += n
+
+    for i in sorted(CODE.keys() | UNITS.keys()):
+        seg = image.segments[i]
+        start = seg.base + seg.start
+        skip(start)
+        name, units = UNITS.get(i, (f'SEG{i}', []))
+        segment = '_TEXT' if i == 0 else name + '_TEXT'
+        labels = relative(CODE.get(i, {}), pos-seg.base)
+        for obj, first, last in units:
+            specs.append((segment, 'CODE', first-image.header-pos, labels))
+            flush()
+            objects.append(obj.upper())
+            pos = last-image.header
+            labels = {}
+        specs.append((segment, 'CODE', seg.base+seg.end-pos, labels))
+        pos = seg.base + seg.end
+    skip(image.segments[83].base)
+    # STARTUP.OBJ contributes 121 bytes at DS:03DC, followed by word alignment.
+    reserve(work / 'PREFIX.OBJ', [
+        ('_DATA', 'DATA', 0x3dc-0xa2, relative(DATA, 0xa2)),
+        ('_INIT_', 'INITDATA', 0x30, {}),
+        ('_EXIT_', 'EXITDATA', 0xc, {}),
+        ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
+    ])
+    objects.insert(1, 'PREFIX')
+    specs.append(('_DATA', 'DATA', 0x61a6-0x456, {}))
+    flush()
+    return objects
