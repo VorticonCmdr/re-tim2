@@ -16,7 +16,7 @@ void shift_left_long(void);
 void shift_right_long(void);
 void divide_long(void);
 void video_25b7(int, int *, int *);
-void video_4e33(void);
+int video_4e33(int);
 void video_4e8d(void);
 void video_5196(void);
 unsigned event_1a43(void);
@@ -47,7 +47,7 @@ int between(int, int, int);
 void limit_velocity(PartPtr);
 void resolve_motion(PartPtr);
 int load_font(char *);
-void select_font(int);
+int select_font(int);
 
 /* Several callbacks read only some of the common arguments. Assembly
    also accesses arguments by their BP offsets and locals by byte offset. */

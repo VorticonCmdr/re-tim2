@@ -24,11 +24,11 @@ python3 -B tools/tim2.py --calls
 
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The tables in 211B and far data in
-4441 and 4449 use additional compiler options described below. The verifier compares
-the resulting code and data against the target at load-relative offsets,
+4441, 4449 and 444A use additional compiler options described below.
+The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the eleven complete code segments
-and both far data segments, it checks the entire byte range and
+locations of DOS relocation words. For the twelve complete code segments
+and three far data segments, it checks the entire byte range and
 the encoding and order of each relocation record. A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
@@ -85,10 +85,18 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/chunk.c | 38AB7–38CB5 | 2 | 511 |
 | src/config.c and switch tables | 38CB6–38F47 | 1 | 658 |
 | src/binio.c | 38F48–39115 | 14 | 462 |
+| src/strtab.c | 39116–39969 | 12 | 2,132 |
+| src/font.c | 3996A–39B29 | 5 | 448 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code segments, including tables** | | **632** | **130,350** |
+| src/stredit.c | 39EB5–3A05C | 6 | 424 |
+| src/textlay.c | 3A05D–3ADEB | 9 | 3,471 |
+| src/style.c | 3ADEC–3B046 | 3 | 603 |
+| src/textdraw.c | 3B047–3B232 | 6 | 492 |
+| **Game code segments, including tables** | | **673** | **137,920** |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
+| src/tstate.c | 498A0–49C8F | | 1,008 |
+| src/defstyle.c | 49C90–49CAB | | 28 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
@@ -98,9 +106,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
 | Lower display height, callback guard and screenshot strings | 4F232–4F241 | | 16 |
 | Chunk placeholder, configuration defaults, driver tables and strings | 4F242–4F394 | | 339 |
+| String table and font file modes | 4F396–4F39C | | 7 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 1,823 relocation sites in the partial link match. The Borland startup
+All 1,953 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -473,6 +482,46 @@ two 32-bit payload positions. BCC places it outside DGROUP with
 `-zRCHSTATE_TEXT -zTCODE -zS -a1`. The scalar I/O entry pairs generate
 identical instructions, so their signed and unsigned names are inferred
 from callers and entry order.
+
+### Segment 33D1 is complete
+
+FBOV index 20 spans 33D1:0006 through 33D1:2122 inclusive. All 52
+routines, 8,477 bytes and 130 ordered MZ relocation records match.
+The original and rebuilt segment have SHA-256
+`3795bd43e5f1263c224c7ff38ddf06cf0a231ec20db643d32b067b9ebe44cd8a`.
+
+| Entry | Source | Behavior |
+| --- | --- | --- |
+| 33D1:0006 | [strtab.c](src/strtab.c) | Allocate table slots and rotating 256-byte near buffers |
+| 33D1:0133 | strtab.c | Register a file, load its text on demand and index the lines |
+| 33D1:04BB | strtab.c | Release table storage and handle resource eviction |
+| 33D1:057F | strtab.c | Count lines, locate marked sections and look up string IDs |
+| 33D1:085A | [font.c](src/font.c) | Register, select, measure and evict fonts |
+| 33D1:0A1A | [strings.c](src/strings.c) | Copy, append, compare and search far strings |
+| 33D1:0DA5 | [stredit.c](src/stredit.c) | Parse integers, edit characters and navigate words |
+| 33D1:0F4D | [textlay.c](src/textlay.c) | Draw aligned lines, wrap words and cache layout results |
+| 33D1:168F | textlay.c | Locate the caret, map a point to a character and count lines |
+| 33D1:1CDC | [style.c](src/style.c) | Register, remove and look up text styles |
+| 33D1:1F37 | [textdraw.c](src/textdraw.c) | Draw text and carets and measure glyphs and strings |
+
+A string ID selects a table by division by 1,000 and a one-based line
+by the remainder. The loader compacts DOS line endings in place and
+interprets backslash escapes unless flag 1 is set. Font selection
+protects the active font from eviction and restores the previous font
+if loading fails. The file modes at DS:4246 and DS:424A both read `rb`.
+
+BCC compiles 51 routines entirely from C. The word wrapping loop in
+`layout_text` uses one inline `dec count` to keep two height checks
+from sharing a single exit. The original hit test advances its scan
+pointer before measuring the first prefix. At the left edge of a
+multi-character line it can therefore return the second character.
+
+FBOV index 35 covers 1,036 bytes at 444A:0000 through 444A:040B.
+[tstate.c](src/tstate.c) holds the table state, 50 line pointers,
+cached layout and 25 style slots. [defstyle.c](src/defstyle.c) supplies
+the default callbacks at 444A:03F0. Compiling it separately keeps all
+six far pointer relocations in one OMF record and reproduces their
+original order. Both objects use `-zRTSTATE_TEXT -zTCODE -zS -a1`.
 
 ### Extending the build
 

@@ -48,8 +48,10 @@ class LayoutTests(unittest.TestCase):
             (17, (0x3087, 0, 0x75c), (1884, 3)),
             (18, (0x30fc, 0xc, 0x26f7), (9963, 308)),
             (19, (0x336b, 7, 0x666), (1631, 50)),
+            (20, (0x33d1, 6, 0x2123), (8477, 130)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
+            (35, (0x444a, 0, 0x40c), (1036, 6)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -374,12 +376,54 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(linked[start:start+len(name)+1], name + b'\0')
         self.assertEqual(self.map_entries(34), {0: 'CHUNK_DEPTH', 2: 'HAS_CHILDREN', 6: 'PAYLOAD_START'})
 
+    def test_string_functions(self):
+        entries = self.check_function_map(20, 52)
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x33d1]
+        self.assertEqual(len(calls), 468)
+        self.assertEqual(len(set(calls)), 36)
+        self.assertTrue(set(calls) <= entries.keys())
+        for offset, name in [
+            (0x0006, 'INIT_STRINGS'), (0x00a6, 'CLOSE_STRINGS'), (0x0133, 'STRING_TABLE'),
+            (0x0222, 'LOAD_STRINGS'), (0x04bb, 'RELEASE_STRINGS'), (0x0700, 'GET_STRING'),
+            (0x0769, 'NEAR_STRING'), (0x085a, 'LOAD_FONT'), (0x08be, 'FREE_FONT'),
+            (0x08ee, 'SELECT_FONT'), (0x09dd, 'FONT_HEIGHT'), (0x0a1a, 'FAR_LENGTH'),
+            (0x0da5, 'FAR_NUMBER'), (0x0f4d, 'DRAW_TEXT_BOX'), (0x110f, 'LAYOUT_TEXT'),
+            (0x168f, 'CARET_BOUNDS'), (0x1a43, 'TEXT_AT_POINT'), (0x1cdc, 'REGISTER_STYLE'),
+        ]:
+            self.assertEqual(entries[offset], name)
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        start = word(linked, 8) * 16 + self.image.segments[20].base
+        # add_resource receives the far callbacks as two immediate pushes.
+        for site, name in [(0x1ea, 'EVICT_STRINGS'), (0x8a0, 'EVICT_FONT')]:
+            self.assertEqual(linked[start+site:start+site+4], b'\x68\xd1\x33\x68')
+            self.assertEqual(entries[word(linked, start+site+4)], name)
+
+    def test_text_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('text data', 0x4f396, 0x4f39d)])
+        base = word(linked, 8) * 16
+        ds = base + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x4246:ds+0x424d], b'rb\0\0rb\0')
+        state = base + self.image.segments[35].base
+        self.assertEqual(linked[state+0xfe:state+0x100], b' \0')
+        symbols = self.map_entries(35)
+        self.assertEqual(symbols[0x10], 'LINE_STARTS')
+        self.assertEqual(symbols[0x100], 'STYLES')
+        self.assertEqual(symbols[0x3f0], 'DEFAULT_STYLE')
+        entries = self.map_entries(20)
+        for i, name in enumerate(['DEFAULT_TEXT_DRAW', 'DEFAULT_CARET', 'DEFAULT_CHAR_WIDTH',
+                                  'DEFAULT_CHAR_HEIGHT', 'DEFAULT_WIDTH', 'DEFAULT_HEIGHT']):
+            ptr = state + 0x3f0 + 4*i
+            self.assertEqual(word(linked, ptr+2), 0x33d1)
+            self.assertEqual(entries[word(linked, ptr)], name)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
         for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
-                                 (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b)]:
+                                 (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
+                                 (20, 0x33d1), (35, 0x444a)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -403,8 +447,10 @@ class LayoutTests(unittest.TestCase):
             (17, '3087', 0x35c70, 0x363cb),
             (18, '30FC', 0x363cc, 0x38ab6),
             (19, '336B', 0x38ab7, 0x39115),
+            (20, '33D1', 0x39116, 0x3b232),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
+            (35, '444A', 0x498a0, 0x49cab),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

@@ -3,7 +3,7 @@
 #include "mstate.h"
 extern unsigned char color_mask;
 int open_output(char *, char *);
-void close_output(int);
+int close_output(int);
 int write_byte(int, int);
 void read_dac(void far *, int, int);
 unsigned char get_pixel(int, int);

@@ -3,6 +3,7 @@
 #include "config.h"
 #include "sound.h"
 #include "field.h"
+#include "text.h"
 
 typedef struct CursorPoint {
     int x, y;
@@ -19,7 +20,6 @@ extern void far *audio_driver;
 void open_resources(void);
 void load_cd_data(char *);
 void init_1358(int, int, int, int, int);
-void init_strings(int, int);
 void init_events(int, int, int);
 void init_text_styles(void);
 int grow_pool(int);
@@ -32,8 +32,6 @@ void video_5cd2(void);
 void video_3f2d(int);
 void timer_tick(void);
 void install_tick(void (*callback)(void), int rate);
-void string_table(unsigned, char *, int);
-char far *get_string(unsigned);
 int far_number(char far *);
 char far *far_find(char far *, char);
 int init_mouse(int, unsigned);
@@ -46,7 +44,6 @@ int toupper(int);
 void cd_015c(int);
 void cd_0001(int, int);
 int calibrate(void);
-int load_font(char *);
 int load_bitmap(char *, int);
 int load_animation(char *);
 void ov51_39(void);
@@ -154,10 +151,8 @@ void clear_all(void);
 void free(void *);
 int free_bitmap(int);
 void free_animation(int);
-void free_font(int);
 void free_palette(void far *);
 void close_mouse(void);
-void close_strings(void);
 void close_1358(int);
 void close_events(void);
 
