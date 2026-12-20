@@ -149,12 +149,22 @@ def check(work, image):
     total = 0
     # TLINK supplies the INT 3Fh instruction in _STUB_ and leaves the
     # extended and expanded memory records zeroed as in OVERLAY.LIB.
+    ovrdat = list(segments(work / 'OVRDAT.OBJ'))
     for index, member in [(43, 'OVRDATA'), (44, 'OVRDAT'), (45, 'OVRDAT')]:
         name, size = OVRINFO_PARTS[index]
-        blocks = segments(work / (member + '.OBJ'))
+        blocks = ovrdat if member == 'OVRDAT' else segments(work / 'OVRDATA.OBJ')
         data, = [d for n, cls, d, _, _ in blocks if (n, cls) == (name, 'OVRINFO')]
         if data != bytes(size):
             raise ValueError(f'Unexpected {member} {name} size or initializer')
+    # _VDISKSEG_ ends with a CS-relative jump. Its offset fixup stays
+    # local to the member. TLINK pads the member up to _EXEINFO_.
+    name, size = OVRINFO_PARTS[46]
+    (data, refs), = [(d, r) for n, cls, d, _, r in ovrdat if (n, cls) == (name, 'OVRINFO')]
+    if len(data) != 0x44 or refs != [(0x42, 1, 0x54, 9)]:
+        raise ValueError('Unexpected OVRDAT _VDISKSEG_ length or offset fixup')
+    start = word(linked, 8) * 16 + image.segments[46].base
+    if linked[start:start+size] != data.ljust(size, b'\0'):
+        raise ValueError('44EC: OVRDAT initializer or alignment differs')
     for index, (_, units) in UNITS.items():
         if index == 0:
             units = units + STRING_SUPPORT

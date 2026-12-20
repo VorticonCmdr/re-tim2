@@ -965,7 +965,6 @@ class LayoutTests(unittest.TestCase):
         for offset, name in [(0x32, '_EMSHANDLE'), (0x86, '_OVRHOOK__'),
                              (0x8c, '_OVRFILENAME'), (0x110, '_OVRTRAP__'),
                              (0x130, '_EXTREC'), (0x140, '_EMSREC'),
-                             (0x150, '_FAKEVDISK'), (0x18f, '_BOOTHANDLER'),
                              (0x1a0, '_SEGTABLE__'), (0x49c, '_EXEDATE__')]:
             self.assertEqual(entries[offset], name)
 
@@ -985,8 +984,6 @@ class LayoutTests(unittest.TestCase):
         descriptors = [(word(data, i), data[i+5]) for i in range(0x4d, 0x7d, 8)]
         self.assertEqual(descriptors, [(0, 0x93)]*2 + [(0xffff, 0x92)]*2 + [(0, 0x93)]*2)
         self.assertEqual(data[0x130:0x150], bytes(32))
-        self.assertEqual(data[0x162:0x16d], b'VDISK FAKE\0')
-        self.assertEqual(data[0x18f:0x194], bytes.fromhex('2e ff2e 2f00'))
 
     def test_overlay_stub_state(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
@@ -1080,6 +1077,42 @@ class LayoutTests(unittest.TestCase):
         # The write and read routines divide by the same 16 KiB page size.
         for site in (0x9e5, 0xa5d):
             self.assertEqual(code[site:site+5], bytes.fromhex('bb0040 f7f3'))
+
+    def test_overlay_vdisk(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        record = self.image.segments[46]
+        self.assertEqual(record, (0x44ec, 0xffff, 4, 0))
+        self.assertEqual(check_segment(self.image, linked, 46), (80, 0))
+        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        self.assertRegex(symbols, r'44EC0H\s+44F0FH\s+00050H\s+_VDISKSEG_\s+OVRINFO')
+        offset = record.base - self.image.segments[42].base
+        fields = self.map_entries(42)
+        self.assertEqual(fields[offset], '_FAKEVDISK')
+        self.assertEqual(fields[offset+0x3f], '_BOOTHANDLER')
+        _, table, _ = fbov_directory(linked)
+        data = linked[base+record.base:table]
+        self.assertEqual(data[0x12:0x1d], b'VDISK FAKE\0')
+        self.assertEqual(data[0x2c:0x33], bytes(7))
+        self.assertEqual(data[0x37], 1)
+        self.assertEqual(data[0x3a:0x3d], bytes(3))
+        self.assertEqual(data[0x3f:0x44], bytes.fromhex('2e ff2e 2f00'))
+        self.assertEqual(data[0x44:], bytes(12))
+
+        # The non-XMS path saves INT 19h at 002F, points it at 003F
+        # and records the 24-bit start and limit. Exit checks ownership.
+        refs = [(off, para) for off, para in relocation_records(linked)
+                if word(linked, base + 16*para + off) == record.paragraph]
+        self.assertEqual(refs, [(0x1106, 0x405a), (0x1128, 0x405a),
+                                (0x1188, 0x405a), (0x170, 0x44f1)])
+        manager = base + self.image.segments[29].base
+        code = linked[manager:manager+0x1255]
+        self.assertEqual([word(code, i) for i in (0x1111, 0x111a, 0x1190, 0x1197)],
+                         [0x2f, 0x31, 0x2f, 0x31])
+        self.assertEqual(unpack_from('<HH', code, 0x111f), (0x64, 0x3f))
+        self.assertEqual(unpack_from('<HH', code, 0x1126), (0x66, record.paragraph))
+        self.assertEqual([word(code, i) for i in (0x112b, 0x112f, 0x1136, 0x113a)],
+                         [0x3a, 0x3c, 0x2c, 0x2e])
 
     def test_linked_overlay_directory(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
@@ -1192,6 +1225,7 @@ class LayoutTests(unittest.TestCase):
             (43, '44E8', 0x4a280, 0x4a29d),
             (44, '44EA', 0x4a2a0, 0x4a2af),
             (45, '44EB', 0x4a2b0, 0x4a2bf),
+            (46, '44EC', 0x4a2c0, 0x4a30f),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

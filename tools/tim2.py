@@ -15,6 +15,7 @@ OVRINFO_PARTS = {
     43: ('_STUB_', 0x1e),
     44: ('_EXTSEG_', 0x10),
     45: ('_EMSSEG_', 0x10),
+    46: ('_VDISKSEG_', 0x50),  # TLINK rounds OVRDAT's 0x44 bytes to paragraphs.
 }
 
 

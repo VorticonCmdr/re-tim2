@@ -1115,7 +1115,7 @@ The ranges below include trailing alignment bytes.
 | 0080–010F | OVRDATA | Swap and exit callbacks, hook, backlink and 128-byte filename buffer |
 | 0110–012F | OVRDATA | [44E8 overlay state](#segment-44e8-is-complete) and two alignment bytes |
 | 0130–014F | OVRDAT | [Extended memory](#segment-44ea-is-complete) and [expanded memory](#segment-44eb-is-complete) records, 16 bytes each |
-| 0150–019F | OVRDAT | `VDISK FAKE` record and boot handler |
+| 0150–019F | OVRDAT | [VDISK record and boot handler](#segment-44ec-is-complete) |
 | 01A0–048F | TLINK | 94 eight-byte segment records at 44F1:0000 |
 | 0490–049F | TLINK | `tim.exe` in a 12-byte field followed by November 8, 1994 |
 
@@ -1219,6 +1219,42 @@ at 405A:0C2B. The directory row starts at 44F1:0168.
 An isolated DOSBox-X test wrote and read back 16,391 bytes of synthetic
 overlay data across EMS pages 3 and 4. The allocator rounded the length
 up to an even number and advanced the cursor from `0xC000` to `0x10008`.
+
+### Segment 44EC is complete
+
+FBOV entry 46 identifies `_VDISKSEG_` at 44D7:0150. All 80 bytes from
+44EC:0000 through 44EC:004F (file offsets 4A2C0–4A30F) match, with no
+internal MZ relocations. The segment SHA-256 is
+`9f220bf61cf8212c797b3e6c58560952a52430a2f9da5121dd229e08bb1292d8`.
+
+The [verifier](tools/rebuild.py) checks the 68-byte contribution from
+OVRDAT in Borland's `OVERLAY.LIB` and the 12 zero bytes TLINK adds
+before `_EXEINFO_`. The object's single offset fixup at 0042 resolves
+to 002F within this segment.
+
+| Offset | Bytes | Contents |
+| --- | ---: | --- |
+| 0000 | 18 | Zeroes at the start of `__FakeVdisk` |
+| 0012 | 11 | `VDISK FAKE` and a terminating zero |
+| 001D | 15 | Zeroes |
+| 002C | 3 | Exclusive end of reserved extended memory, initially zero |
+| 002F | 4 | Saved INT 19h vector, initially zero |
+| 0033 | 7 | Zeroes except for 01 at 0037 |
+| 003A | 3 | Start of reserved extended memory, initially zero |
+| 003D | 2 | Zeroes |
+| 003F | 5 | `__BootHandler` jumps through the saved far pointer at CS:002F |
+| 0044 | 12 | Paragraph alignment |
+
+When XMS is unavailable, the overlay manager uses this record to mark
+reserved memory. The [tests](tools/test_rebuild.py) check the segment
+references in 405A at 1106 and 1128 during setup and at 1188 during
+cleanup, plus the directory row at 44F1:0170. Cleanup restores the saved
+vector only if the current vector still points into segment 44EC.
+
+An isolated DOSBox-X test with synthetic addresses verified the 24-bit
+bounds. The detection routine recognizes the first five signature bytes
+and raises the available memory start to the recorded limit when needed.
+It preserves a higher start and ignores a missing signature.
 
 ### Extending the build
 
