@@ -16,3 +16,4 @@ WidgetClass widget_types[] = {
     {load_control, 0, paint_editor, edit_event, sizeof(EditWidget)},
     {load_control, 0, paint_control, button_event_handler, sizeof(WidgetAnim)}
 };
+char class_reserved[2] = {0};

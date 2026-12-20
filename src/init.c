@@ -7,11 +7,7 @@
 #include "text.h"
 #include "gameheap.h"
 
-typedef struct CursorPoint {
-    int x, y;
-} CursorPoint;
-
-extern CursorPoint far cursor_points[];
+extern Point far cursor_points[CURSOR_COUNT];
 extern void far *game_palette, far *logo_palette, far *black_palette;
 extern char cd_letter;
 extern int speed_rating, small_font, system_font;
@@ -86,7 +82,7 @@ void init_game(void)
     install_tick(timer_tick, 4);
 
     string_table(50000U, "CURSOR.RES", 0);
-    for (i = 0; i < 50; i++) {
+    for (i = 0; i < CURSOR_COUNT; i++) {
         text = get_string(50001U + i);
         if (text && *text) {
             cursor_points[i].x = far_number(text);

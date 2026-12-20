@@ -57,6 +57,7 @@ class LayoutTests(unittest.TestCase):
             (26, (0x3c60, 8, 0x3fa1), (16281, 85)),
             (29, (0x405a, 2, 0x1255), (4691, 29)),
             (30, (0x417f, 5, 0xab2), (2733, 75)),
+            (31, (0x422b, 0, 0x1148), (4424, 20)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
             (35, (0x444a, 0, 0x40c), (1036, 6)),
@@ -143,14 +144,15 @@ class LayoutTests(unittest.TestCase):
         ]:
             self.assertEqual(entries[offset], name)
 
-        # The installed style records contain far pointers to the two
-        # drawing callbacks. They are outside the rebuilt code segment.
-        styles = self.image.segments[31].base
+        # The draw callbacks are the only nonzero fields. register_style
+        # fills the missing methods when the game starts.
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        styles = word(linked, 8) * 16 + self.image.segments[31].base
         for offset, name in [(0x140, 'DRAW_SHADOW'), (0x15c, 'DRAW_HIGHLIGHT')]:
-            ptr = self.image.header + styles + offset
-            self.assertIn(styles + offset + 2, self.image.relocs)
-            self.assertEqual(word(self.image.data, ptr + 2), 0x1fad)
-            self.assertEqual(entries[word(self.image.data, ptr)], name)
+            ptr = styles + offset
+            self.assertEqual(word(linked, ptr+2), 0x1fad)
+            self.assertEqual(entries[word(linked, ptr)], name)
+            self.assertEqual(linked[ptr+4:ptr+28], bytes(24))
 
     def test_sound_data(self):
         linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
@@ -531,11 +533,6 @@ class LayoutTests(unittest.TestCase):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = ('classes', 0x47780, 0x477ee)
         self.assertEqual(check_ordered_range(self.image, linked, *table), (110, 18))
-        # The table shares 422B with unrecovered cursor and style data.
-        self.assertEqual(self.map_entries(31), {
-            0: 'CURSOR_POINTS', 0xd0: 'WIDGET_TYPE_COUNT', 0xd2: 'WIDGET_TYPES',
-            0x140: 'SHADOW_STYLE', 0x15c: 'HIGHLIGHT_STYLE',
-        })
         start = word(linked, 8) * 16 + self.image.segments[31].base
         self.assertEqual(word(linked, start+0xd0), 6)
         entries = self.map_entries(23)
@@ -556,6 +553,31 @@ class LayoutTests(unittest.TestCase):
         bad[a:a+4], bad[b:b+4] = bad[b:b+4], bad[a:a+4]
         with self.assertRaisesRegex(ValueError, 'relocation encoding or order'):
             check_ordered_range(self.image, bad, *table)
+
+    def test_resident_ui_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        start = word(linked, 8) * 16 + self.image.segments[31].base
+        data = linked[start:start+0x1148]
+        entries = self.map_entries(31)
+        # Displacements used by the resident code and overlay callers.
+        for offset, label in [
+            (0, 'CURSOR_POINTS'), (0xd0, 'WIDGET_TYPE_COUNT'), (0xd2, 'WIDGET_TYPES'),
+            (0x140, 'SHADOW_STYLE'), (0x15c, 'HIGHLIGHT_STYLE'),
+            (0x180, 'CONTROL_BOX'), (0x1a0, 'WIDGET_51'), (0x1d0, 'MENU_BOX'),
+            (0x1f0, 'INVENTORY_ORDER'), (0x422, 'INVENTORY_SLOTS'),
+            (0x4a0, 'FILE_INDICES'), (0x5a0, 'FILE_PATH'),
+            (0x5f0, 'CHOICE_BOX'), (0x608, 'PART_CHOICES'),
+            (0x670, 'HINT_COUNT'), (0x672, 'HINTS'), (0xe9a, 'HINT_WIDGETS'),
+            (0xfe0, 'PROGRESS'), (0x1120, 'WIDGET_75'),
+        ]:
+            self.assertEqual(entries[offset], label)
+        self.assertEqual(data[:0xd0], bytes(0xd0))
+        self.assertEqual(data[0x178:0x1f0], bytes(0x78))
+        self.assertEqual(data[0x422:], bytes(0x1148-0x422))
+        order = unpack_from('<281h', data, 0x1f0)
+        self.assertEqual(order[-1], -1)
+        self.assertEqual(set(range(281)) - set(order), {20, 41, 49, 55, 72, 149})
+        self.assertEqual({i for i in order if order.count(i) > 1}, {63, 203, 205, 271, 280})
 
     def test_file_functions(self):
         entries = self.check_function_map(24, 7)
@@ -746,7 +768,7 @@ class LayoutTests(unittest.TestCase):
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
                                  (24, 0x3a7f), (25, 0x3ad7), (26, 0x3c60), (29, 0x405a),
-                                 (30, 0x417f), (35, 0x444a), (42, 0x44d7)]:
+                                 (30, 0x417f), (31, 0x422b), (35, 0x444a), (42, 0x44d7)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -779,6 +801,7 @@ class LayoutTests(unittest.TestCase):
             (26, '3C60', 0x41a08, 0x459a0),
             (29, '405A', 0x459a2, 0x46bf4),
             (30, '417F', 0x46bf5, 0x476a1),
+            (31, '422B', 0x476b0, 0x487f7),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
             (35, '444A', 0x498a0, 0x49cab),

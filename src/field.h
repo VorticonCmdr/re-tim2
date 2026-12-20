@@ -3,6 +3,8 @@
 
 #include "parts.h"
 
+#define CURSOR_COUNT 50
+
 typedef struct Rect {
     int x, y, w, h;
 } Rect;

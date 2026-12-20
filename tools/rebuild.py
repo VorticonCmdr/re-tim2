@@ -177,12 +177,12 @@ def check(work, image):
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
     # The two initialized VQT callbacks live in DGROUP.
     check_ordered_range(image, linked, *frame_data)
-    # Partial code and far data segments also retain fixup order.
-    for unit in UNITS[0][1] + STRING_SUPPORT + UNITS[31][1]:
+    # Partial runtime contributions also retain fixup order.
+    for unit in UNITS[0][1] + STRING_SUPPORT:
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
     for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-                  29, 30, 33, 34, 35, 36, 37, 38, 39, 42):
+                  29, 30, 31, 33, 34, 35, 36, 37, 38, 39, 42):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')

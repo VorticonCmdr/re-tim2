@@ -259,7 +259,12 @@ UNITS = {
         ('ctor3', 0x46cc3, 0x46eb2),
         ('cstrings', 0x46eb2, 0x476a2),
     ]),
-    31: ('CLASSES', [('classes', 0x47780, 0x477ee)]),
+    31: ('CLASSES', [
+        ('cursors', 0x476b0, 0x47780),
+        ('classes', 0x47780, 0x477f0),
+        ('fxstyle', 0x477f0, 0x47830),
+        ('ovstate', 0x47830, 0x487f8),
+    ]),
     33: ('MSTATE', [('mstate', 0x49810, 0x4988f)]),
     34: ('CHSTATE', [('chstate', 0x49890, 0x4989e)]),
     35: ('TSTATE', [
@@ -335,8 +340,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa},
-    31: {'_cursor_points': 0x0, '_shadow_style': 0x140,
-        '_highlight_style': 0x15c},
     32: {'_bitmap_banks': 0, '_bitmap_cache': 0x70},
     49: {'_resolve_motion': 0x5c, '_limit_velocity': 0x7a, '_update_view': 0x7f},
     50: {'_load_control': 0x20, '_paint_editor': 0x4d, '_paint_control': 0x52,

@@ -37,8 +37,8 @@ The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
-segments, seven far data segments, the overlay information in 44D7,
-the frame data in DGROUP and the widget class table in 422B. A mismatch fails the build.
+segments, eight far data segments, the overlay information in 44D7
+and the frame data in DGROUP. A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
 reservations for missing code and data. Its companion PARTIAL.MAP lists
@@ -156,7 +156,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
 | **Code segments including overlay and string runtimes** | | | **188,970** |
-| src/classes.c | 47780–477ED | | 110 |
+| src/cursors.c | 476B0–4777F | | 208 |
+| src/classes.c | 47780–477EF | | 112 |
+| src/fxstyle.c | 477F0–4782F | | 64 |
+| src/ovstate.c | 47830–487F7 | | 4,040 |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
 | src/tstate.c | 498A0–49C8F | | 1,008 |
@@ -189,7 +192,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,706 relocation sites in the partial link match. The Borland startup
+All 2,708 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. The totals count only fully linked matches. The preliminary
@@ -333,9 +336,8 @@ rebuilt ranges both contain 5,859 bytes with SHA-256
 | 1FAD:12A6 | geometry.c | Rotate vectors, compute angles, test edge intersections and extend endpoints |
 
 The initial call from init_game registers text styles 2 and 3. Their
-records in the installed executable at 422B:0140 and 422B:015C point to
-the drawing functions at 1FAD:0028 and 1FAD:0092. Those records remain
-outside the partial build. The sound calls link to the rebuilt 3C60 drivers,
+[records](src/fxstyle.c) at 422B:0140 and 422B:015C point to the drawing
+functions at 1FAD:0028 and 1FAD:0092. The sound calls link to the rebuilt 3C60 drivers,
 and the geometry routines link to the rebuilt 211B segment.
 
 The SOUND object combines sound.c, playback.c and queue.c. Its 182 bytes
@@ -717,7 +719,7 @@ register loads. The compiler options are `-zREDSTATE_TEXT -zTFAR_DATA -zS -a1`.
 
 [classes.c](src/classes.c) rebuilds the count and six 18-byte class
 records at 422B:00D0 through 422B:013D with `-zRCLASSES_TEXT -zTFAR_DATA -zS -a1`.
-All 18 pointer relocations match in order. Segment 422B remains partial.
+All 18 pointer relocations match in order.
 The table still points to unrecovered loading and drawing callbacks in
 overlay 50 and a toggle handler in 1426.
 
@@ -904,6 +906,39 @@ at DS:6138 through DS:619D hold six settings and three copies of
 `malloc` and `free` at 0000:3226 and 0000:3157. The game calls separate
 [near heap wrappers](src/gameheap.h) at 0000:127A, 12BF and 130C.
 These external routines still have address reservations in segment 0000.
+
+### Segment 422B is complete
+
+FBOV entry 31 spans 422B:0000 through 422B:1147 inclusive. All 4,424
+bytes and all 20 ordered MZ relocation records match. The segment SHA-256
+is `e816a30babca76a18db6aee40efbd248d4935edf1aa96d61b8bd2d0916b8531f`.
+
+BCC compiles four C modules into the shared far data segment
+`CLASSES_TEXT` with `-zC_TEXT -zRCLASSES_TEXT -zTFAR_DATA -zS -a1`.
+The [widget classes](src/classes.c) and [text styles](src/fxstyle.c)
+use separate objects so TLINK emits the 18 class relocations before the
+two style relocations. Only the draw methods are set in these styles.
+[Registration](src/style.c) fills the other callbacks at runtime.
+
+| Offset | Contents | Used by |
+| --- | --- | --- |
+| 0000 | 50 [cursor hotspots](src/cursors.c) populated from CURSOR.RES | 1436 and 0A1F |
+| 00D0 | Class count and six 18-byte records | 226E and 3908 |
+| 0140 | Shadow and highlight styles | 1FAD |
+| 0180 | Two text boxes and a widget | Overlays 50–52 |
+| 01F0 | Inventory order and ten visible slots | Overlay 53 |
+| 04A0 | File indices and DOS path | Overlay 55 |
+| 05F0 | Text box and 16 part choices | Overlay 61 |
+| 0670 | Hint count, eight 261-byte hints and eight widgets | Overlays 65 and 69 |
+| 0FE0 | Player settings and puzzle progress, including 250 status bytes | Overlay 67 |
+| 1120 | One 40-byte widget | Overlay 75 |
+
+The [overlay data](src/ovstate.c) uses field names and types inferred
+from reads, writes and record strides in the overlay code. Overlay 53
+scans a list of 280 part IDs terminated by `-1`. IDs 63, 203, 205, 271
+and 280 each appear twice. The code keeps the original order. Overlay
+67 reads the last two words of the packed progress record at offsets
+111B and 111D. The overlay routines themselves remain unrecovered.
 
 ### Extending the build
 
