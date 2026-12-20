@@ -13,7 +13,8 @@ typedef struct Part {
     char unknown04[4];
     int type;
     unsigned flags, flags2, flags3;
-    char unknown10[8];
+    int frame;
+    char unknown12[6];
     unsigned char redraw;
     char unknown19[9];
     Point position;
@@ -21,7 +22,8 @@ typedef struct Part {
     Point draw_pos, prev_pos, old_pos;
     char unknown3a[4];
     int value3e;
-    char unknown40[8];
+    char unknown40[4];
+    Point extent;
     Point size, prev_size, old_size, default_size;
     struct Belt *buffer;
     char unknown5a[4];
@@ -32,7 +34,10 @@ typedef struct Part {
     char unknown66[16];
     struct Rope *extra, *second;
     struct { signed char x, y; } anchor[2];
-    char unknown7e[24];
+    char unknown7e[6];
+    struct Part far *in_layer[2], far *effect_next;
+    char unknown90[5];
+    unsigned char layer;
     int value96;
     void *storage;
     char unknown9a[10];
@@ -56,16 +61,19 @@ typedef struct Rope {
     PartPtr owner, first, last;
     char unknown0c[8];
     unsigned char first_slot, last_slot;
-    char unknown16[16];
+    char unknown16[8];
+    Point ends[2];
     Point previous[2], old[2];
 } Rope;
 
 typedef struct PartType {
     char unknown00[8];
     void (*reset)(PartPtr);
-    char unknown0c[16];
+    char unknown0c[12];
+    void (*draw)(PartPtr, int);
     int (*create)(PartPtr);
-    int value20, value22;
+    unsigned char layers[2];
+    int value22;
     unsigned flags, flags2, flags3;
     Point size;
     char unknown2e[10];

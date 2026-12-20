@@ -2,7 +2,8 @@
 #include "parts.h"
 
 extern int action, level_state, level_dirty;
-extern char level_name[], level_author[], status_color, player_color;
+extern char level_name[], level_author[], status_color;
+extern unsigned char player_color;
 void mouse_04d8(int);
 void ov64_89(void);
 void ov65_61(void);

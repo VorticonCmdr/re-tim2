@@ -30,7 +30,7 @@ extern int screen_width, screen_height, game_page, draw_page;
 extern int clip_left, clip_right, clip_top, clip_bottom;
 extern int full_left, full_right, full_top, full_bottom;
 extern int port_left, port_right, port_top, port_bottom;
-extern char port_enabled, fill_style, fill_color, pen_color, player_color;
+extern unsigned char port_enabled, fill_style, fill_color, pen_color, player_color;
 extern int pointer_x, pointer_y, mode, action, sound_id;
 extern unsigned level_number, tool;
 extern int outline_style, line_color;
