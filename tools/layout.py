@@ -156,22 +156,30 @@ UNITS = {
         ('snapshot', 0x384d1, 0x38736),
         ('border', 0x38736, 0x38ab7),
     ]),
+    19: ('CONFIG', [
+        ('chunk', 0x38ab7, 0x38cb6),
+        ('config', 0x38cb6, 0x38f48),
+        ('binio', 0x38f48, 0x39116),
+    ]),
     20: ('STRINGS', [('strings', 0x39b2a, 0x39eb5)]),
     33: ('MSTATE', [('mstate', 0x49810, 0x4988f)]),
+    34: ('CHSTATE', [('chstate', 0x49890, 0x4989e)]),
 }
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
     0: {'_open_resources': 0x2a3, '_load_cd_data': 0x3ef, '_close_resources': 0x566,
-        '_open_output': 0xb20, '_close_output': 0xc9d, '_write_byte': 0x1135, '_malloc': 0x127a,
-        'F_LXURSH@': 0x19df,
+        '_open_output': 0xb20, '_close_output': 0xc9d, '_resource_read': 0xd10,
+        '_resource_seek': 0xe6d, '_resource_tell': 0xf2a, '_read_byte': 0xfdc,
+        '_resource_write': 0x10d5, '_write_byte': 0x1135, '_malloc': 0x127a,
         '_calloc': 0x12bf, '_free': 0x130c, '__abort': 0x13f1, '___ErrorMessage': 0x173e,
         '_exit': 0x17bf, '__exit': 0x17d2, 'F_LXMUL@': 0x180a, 'F_SCOPY@': 0x1842,
         '_getdate': 0x185e, 'F_LDIV@': 0x18f0, '_divide_long': 0x18f0, 'F_LXLSH@': 0x199e,
         '_shift_left_long': 0x199e, 'F_LXRSH@': 0x19bf, '_shift_right_long': 0x19bf,
-        'F_PADA@': 0x1a00, '__setupio': 0x20a2, '_tolower': 0x21ca, '_toupper': 0x21fa,
+        'F_LXURSH@': 0x19df, 'F_PADA@': 0x1a00, '__setupio': 0x20a2, '_tolower': 0x21ca, '_toupper': 0x21fa,
         '__ExceptInit': 0x2a3e,
-        '_fclose': 0x3d77, '_fopen': 0x418e, '_printf': 0x4d37, '_sprintf': 0x53c0},
+        '_fclose': 0x3d77, '_fgets': 0x3eac, '_fopen': 0x418e, '_printf': 0x4d37,
+        '_sprintf': 0x53c0, '_stricmp': 0x5494},
     1: {'_config_step': 0x6},
     2: {'_cd_0001': 0x1, '_stop_cd': 0xe, '_cd_drive': 0x18, '_cd_play': 0x22,
         '_cd_pause': 0x106, '_cd_state': 0x11d, '_cd_015c': 0x15c, '_cd_busy': 0x2cb},
@@ -193,7 +201,6 @@ CODE = {
         '_add_resource': 0x224, '_remove_resource': 0x450, '_find_resource': 0x598,
         '_resource_name': 0x739, '_resource_index': 0x847, '_resource_refs': 0xa00,
         '_reclaim_memory': 0xadd},
-    19: {'_read_config': 0x206},
     20: {'_init_strings': 0x6, '_close_strings': 0xa6, '_string_table': 0x133,
         '_get_string': 0x700, '_load_font': 0x85a, '_free_font': 0x8be, '_select_font': 0x8ee,
         '_far_number': 0xda5, '_register_style': 0x1cdc},
@@ -249,8 +256,6 @@ DATA = {'_config_path': 0x2ac, '_temp_path': 0x2fc, '_cursor_frames': 0x34e,
         '_edit_cursor': 0x4aa, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
         '_mode': 0x4b4, '_mode_flag': 0x4b8, '_part_types': 0x4ba, '_level_number': 0x30d4,
         '_elapsed_ticks': 0x3732, '_has_voice': 0x3734,
-        '_audio_a': 0x40fa,
-        '_audio_b': 0x40fc, '_use_ems': 0x40fe, '_memory_override': 0x4108,
         '_text_color': 0x4550, '_text_mode': 0x4552, '_port_enabled': 0x4553,
         '_port_left': 0x4554, '_port_right': 0x4556, '_port_top': 0x4558,
         '_port_bottom': 0x455a, '_fill_style': 0x455c, '_fill_color': 0x455d,
@@ -416,6 +421,6 @@ def generate(work, image):
         ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
     ])
     objects.insert(1, 'PREFIX')
-    specs.append(('_DATA', 'DATA', 0x61a6-0x40f2, {}))
+    specs.append(('_DATA', 'DATA', 0x61a6-0x4246, {}))
     flush()
     return objects

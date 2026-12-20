@@ -47,10 +47,10 @@ def prepare(work, image, tasm):
             else:
                 source = '\n'.join((ROOT / 'src' / (part + '.c')).read_text()
                                    for part in SOURCES.get(obj, (obj,)))
-            if obj == 'mstate':
-                # Keep the far cursor and ILBM state in its own load segment.
-                filename = 'mdata'
-                flags += ' -zRMSTATE_TEXT -zTCODE -zS -a1'
+            if obj in ('mstate', 'chstate'):
+                # Keep each far state block in its own load segment outside DGROUP.
+                filename = 'fardata'
+                flags += f' -zR{name}_TEXT -zTCODE -zS -a1'
             if obj == 'trig':
                 # Only functions referencing named arguments need a BP frame.
                 flags += ' -k-'
@@ -130,6 +130,7 @@ def check(work, image):
     ranges.append(('bitmap flags', 0x4f138, 0x4f13a))
     ranges.append(('EMS data', 0x4f13a, 0x4f232))
     ranges.append(('mouse data', 0x4f232, 0x4f242))
+    ranges.append(('config data', 0x4f242, 0x4f395))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
@@ -138,7 +139,7 @@ def check(work, image):
         raise ValueError('Unexpected relocation outside the recovered regions')
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 33):
+    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 33, 34):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')

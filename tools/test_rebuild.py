@@ -47,7 +47,9 @@ class LayoutTests(unittest.TestCase):
             (16, (0x2f91, 2, 0xf55), (3923, 106)),
             (17, (0x3087, 0, 0x75c), (1884, 3)),
             (18, (0x30fc, 0xc, 0x26f7), (9963, 308)),
+            (19, (0x336b, 7, 0x666), (1631, 50)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
+            (34, (0x4449, 0, 0xe), (14, 0)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -335,12 +337,49 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[state:state+4], pack('<HH', 4, 4))
         self.assertEqual(linked[state+0x60:state+0x79], b'FORM\0ILBM\0BMHD\0CMAP\0BODY\0')
 
+    def test_config_functions(self):
+        entries = self.check_function_map(19, 17)
+        self.assertEqual(entries, {
+            0x007: 'BEGIN_CHUNK', 0x108: 'END_CHUNK', 0x206: 'READ_CONFIG',
+            0x498: 'READ_I8', 0x4a8: 'READ_U8', 0x4b8: 'READ_I16', 0x4d6: 'READ_U16',
+            0x4f4: 'READ_I32', 0x515: 'READ_U32', 0x536: 'READ_STRING',
+            0x580: 'WRITE_I8', 0x598: 'WRITE_U8', 0x5b0: 'WRITE_I16', 0x5c8: 'WRITE_U16',
+            0x5e0: 'WRITE_I32', 0x5f8: 'WRITE_U32', 0x610: 'WRITE_STRING',
+        })
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x336b]
+        self.assertEqual(len(calls), 294)
+        self.assertEqual(set(calls), entries.keys() - {0x4f4, 0x5e0})
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        start = word(linked, 8) * 16 + self.image.segments[19].base
+        # Sound driver cases precede the key table. VideoDrv and KeyDrv
+        # both jump directly to the next fgets, retaining the line count.
+        self.assertEqual(linked[start+0x476:start+0x486], pack('<8H', *range(0x301, 0x379, 15)))
+        self.assertEqual(linked[start+0x486:start+0x498],
+                         pack('<9H', 0x44c, 0x2d1, 0x379, 0x3a7, 0x44c,
+                              0x3be, 0x3ea, 0x41d, 0x433))
+
+    def test_config_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('config data', 0x4f242, 0x4f395)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x40f2:ds+0x40f7], b'####\0')
+        self.assertEqual(linked[ds+0x40f8:ds+0x410c], pack('<3h', 8, -2, -2) + bytes(14))
+        for offset, names in [
+            (0x410c, b'VideoDrv SoundDrv AudioDrv JoyDrv KeyDrv MouseDrv MemoryDrv Override Demo'),
+            (0x411e, b'STD.DRV TANDY.DRV ADL.DRV MT32.DRV SBPRO.DRV IBMPS1.DRV PROAUDIO.DRV GENMIDI.DRV'),
+            (0x412e, b'AUDBLAST.DRV AUDPS1.DRV AUDTANDY.DRV AUDPRO.DRV'),
+        ]:
+            for i, name in enumerate(names.split()):
+                start = ds + word(linked, ds + offset + 2*i)
+                self.assertEqual(linked[start:start+len(name)+1], name + b'\0')
+        self.assertEqual(self.map_entries(34), {0: 'CHUNK_DEPTH', 2: 'HAS_CHILDREN', 6: 'PAYLOAD_START'})
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
         for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
-                                 (16, 0x2f91), (17, 0x3087), (18, 0x30fc)]:
+                                 (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -363,7 +402,9 @@ class LayoutTests(unittest.TestCase):
             (16, '2F91', 0x34d12, 0x35c64),
             (17, '3087', 0x35c70, 0x363cb),
             (18, '30FC', 0x363cc, 0x38ab6),
+            (19, '336B', 0x38ab7, 0x39115),
             (33, '4441', 0x49810, 0x4988e),
+            (34, '4449', 0x49890, 0x4989d),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

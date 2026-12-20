@@ -1,5 +1,6 @@
 /* 1436:0485. A zero argument only requests exit from the main loop. */
 #include "ems.h"
+#include "config.h"
 #include "sound.h"
 extern int quit_requested;
 extern char *exit_text;
@@ -35,7 +36,7 @@ void shutdown(int now)
 }
 
 /* 1436:052A. Scan argv including argv[0]. */
-extern int use_ems, memory_override, holiday;
+extern int holiday;
 int far_icmp(const char far *, const char far *);
 
 void parse_args(int argc, char **argv)

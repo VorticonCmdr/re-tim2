@@ -23,12 +23,12 @@ python3 -B tools/tim2.py --calls
 ```
 
 The build mounts a temporary directory and uses BCC 4.00 with
-`-c -mm -2 -O -G -Z` and TLINK 6.00. The tables in 211B and far data in 4441
-use additional compiler options described below. The verifier compares
+`-c -mm -2 -O -G -Z` and TLINK 6.00. The tables in 211B and far data in
+4441 and 4449 use additional compiler options described below. The verifier compares
 the resulting code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the ten complete code segments
-and the far data segment at 4441, it checks the entire byte range and
+locations of DOS relocation words. For the eleven complete code segments
+and both far data segments, it checks the entire byte range and
 the encoding and order of each relocation record. A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
@@ -82,9 +82,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/crtc.asm | 3845B–384D0 | 2 | 118 |
 | src/snapshot.c | 384D1–38735 | 1 | 613 |
 | src/border.c | 38736–38AB6 | 1 | 897 |
+| src/chunk.c | 38AB7–38CB5 | 2 | 511 |
+| src/config.c and switch tables | 38CB6–38F47 | 1 | 658 |
+| src/binio.c | 38F48–39115 | 14 | 462 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code segments, including tables** | | **615** | **128,719** |
+| **Game code segments, including tables** | | **632** | **130,350** |
 | src/mstate.c | 49810–4988E | | 127 |
+| src/chstate.c | 49890–4989D | | 14 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
@@ -93,9 +97,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
 | Lower display height, callback guard and screenshot strings | 4F232–4F241 | | 16 |
+| Chunk placeholder, configuration defaults, driver tables and strings | 4F242–4F394 | | 339 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 1,773 relocation sites in the partial link match. The Borland startup
+All 1,823 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -434,6 +439,40 @@ this data outside DGROUP and place the last three words immediately
 after the identifiers. The 16 bytes at DS:40E2 through DS:40F1 hold
 the default lower display height of 80, the callback guard and the
 file strings.
+
+### Segment 336B is complete
+
+FBOV index 19 spans 336B:0007 through 336B:0665 inclusive. BCC 4.00
+compiles all 17 routines from C. All 1,631 bytes and 50 ordered MZ
+relocation records match. The original and rebuilt segment have SHA-256
+`0b71c95aa704e402668feeca9cbd86960cf1d2041dee89675f35a017d13cfb88`.
+
+| Entry | Source | Behavior |
+| --- | --- | --- |
+| 336B:0007 | [chunk.c](src/chunk.c) | Write a four-character tag and reserve the length field with `####` |
+| 336B:0108 | chunk.c | Fill in the payload length, set bit 31 for a parent and restore the file position |
+| 336B:0206 | [config.c](src/config.c) | Parse RESOURCE.CFG and return the number of recognized keys |
+| 336B:0498 | [binio.c](src/binio.c) | Read 8-, 16- and 32-bit values |
+| 336B:0536 | binio.c | Read a string up to the terminator or byte limit |
+| 336B:0580 | binio.c | Write 8-, 16- and 32-bit values |
+| 336B:0610 | binio.c | Write a string including the terminator if it fits |
+
+The parser uses an 80-byte line buffer and case-insensitive comparisons.
+It expects whitespace between the key and the equals sign. It counts
+`VideoDrv` and `KeyDrv` without changing settings. `SoundDrv` selects
+a pair of driver IDs and a later `AudioDrv` can replace the first ID.
+Both `ARM.DRV` and `NONE` enable EMS, which stays enabled across further
+`MemoryDrv` lines. The command-line parser runs afterward and can still
+disable EMS. The 339 bytes at DS:40F2 through DS:4244 include the chunk
+placeholder, defaults, nine key names, eight sound and four audio driver
+names, their near pointer tables and the parser's string literals.
+
+[The chunk state](src/chstate.c) occupies all 14 bytes of FBOV index 34
+at 4449:0000 through 4449:000D. It holds the depth, two child flags and
+two 32-bit payload positions. BCC places it outside DGROUP with
+`-zRCHSTATE_TEXT -zTCODE -zS -a1`. The scalar I/O entry pairs generate
+identical instructions, so their signed and unsigned names are inferred
+from callers and entry order.
 
 ### Extending the build
 

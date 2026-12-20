@@ -1,5 +1,6 @@
 /* 1436:00AF and 1436:03DA. Near handles and far resource pointers. */
 #include "ems.h"
+#include "config.h"
 #include "sound.h"
 #include "field.h"
 
@@ -9,7 +10,6 @@ typedef struct CursorPoint {
 
 extern CursorPoint far cursor_points[];
 extern void far *game_palette, far *logo_palette, far *black_palette;
-extern int audio_a, audio_b;
 extern char cd_letter;
 extern int speed_rating, small_font, system_font;
 extern int bitmap_flags, handles_bmp, handles_anm;
