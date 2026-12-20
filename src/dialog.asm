@@ -46,7 +46,7 @@ extrn _release_tooltips:far
 extrn _load_tooltips:far
 extrn _bin_event:far
 extrn _panel_event:far
-extrn _ov55_6b:far
+extrn _suggest_filename:far
 extrn _ov75_2f:far
 extrn _play_sound:far
 extrn _poll_input:far
@@ -707,7 +707,7 @@ L0471:
     mov word ptr [bp-4],7522h
     jmp short L04cb
 L047b:
-    call _ov55_6b
+    call _suggest_filename
 L0480:
     push ax
     mov ax,[bp+6]

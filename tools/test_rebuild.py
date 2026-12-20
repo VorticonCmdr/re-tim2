@@ -1522,6 +1522,67 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 54)
                 linked[start+offset] ^= 1
 
+    def test_file_dialog_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(55, CODE)
+        self.assertEqual(check_segment(self.image, linked, 55), (117, 0))
+        self.assertEqual(check_overlay(self.image, linked, 55), (8263, 297, 71))
+        stub = word(linked, 8) * 16 + 0x45460
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (30016, 8263, 594, 17))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(sorted(entries), [m.start() for m in re.finditer(b'\x55\x8b\xec', code)])
+        names = self.map_entries(55)
+        self.assertEqual([names[pos] for pos in entries], [
+            'CREATE_FOLDER', 'FILE_SPEC', 'FILE_ERROR', 'CENTER_FILE_BOX',
+            'SAVE_SELECTION', 'LOAD_SELECTION', 'BROWSE_FOLDER', 'DRAW_FILE_PATH',
+            'DRAW_FILES', 'FILE_INPUT', 'LIST_LEVELS', 'FILE_EVENT', 'RESIZE_FILE_BOX',
+            'CLOSE_FILE_BOX', 'OPEN_FILE_BOX', 'SUGGEST_FILENAME', 'FILE_DIALOG'])
+        fixups = unpack_from('<297H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[55].fixups)
+        refs = [p for p in fixups if code[p-3] != 0x9a]
+        self.assertEqual(len(refs), 33)
+        self.assertEqual(sum(word(code, p) == 31*8 for p in refs), 27)
+        # dispatch_events and the two lists use the resident callback slots.
+        self.assertEqual({p: word(code, p+3) for p in refs if word(code, p) == 55*8},
+                         {0x156: 0x57, 0x1c9: 0x48, 0x1cf: 0x4d,
+                          0x9f3: 0x48, 0x9f9: 0x4d, 0xa07: 0x43})
+        # Drive types 1–8 and the two independent page-up resets.
+        self.assertEqual(unpack_from('<8H', code, 0x110d),
+                         (0xcc9, 0xcc4, 0xcd8, 0xcd3, 0xcd8, 0xcd8, 0xcd8, 0xcce))
+        for pos in (0x81d, 0xa5f):
+            self.assertEqual(code[pos:pos+6], b'\xc7\x06\xb5\x74\0\0')
+
+    def test_file_dialog_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('file dialog data', 0x4e4a6, 0x4e61c)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual(symbols[0x3356], 'REQUEST_FILE')
+        self.assertEqual(symbols[0x3361], 'BIN_BUTTONS')
+        self.assertEqual(symbols[0x74b5], 'FIRST_ROW')
+        self.assertEqual(linked[ds+0x3356:ds+0x3361], b'DOSREQ.RES\0')
+        self.assertEqual(unpack_from('<7H', linked, ds+0x3361),
+                         (26017, 26013, 26014, 26015, 26016, 26018, 26019))
+        self.assertEqual(unpack_from('<11H', linked, ds+0x336f),
+                         (13028, 13026, 13024, 13023, 13002, 13013, 13012, 13004, 13019, 13018, 0))
+        self.assertEqual(linked[ds+0x3405:ds+0x3443],
+                         b'wb\0DOSBOX.ITF\x0010X10NOP.FNT\0\\\0DOSDIR.ITF\0DOSBIN.ITF\0DOSADV.ITF\0')
+        self.assertEqual(linked[ds+0x34b2:ds+0x34cc], b'HOME\0HOME%04d.TIM\0rb\0\\\0\\\0\0')
+
+    def test_file_dialog_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 30016
+        for region, offset in [('code', 0x156), ('code', 0x81d), ('code', 0x110d),
+                               ('code', 8262), ('fixups', 8263), ('padding', 8927)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 55 ' + region):
+                    check_overlay(self.image, linked, 55)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1614,6 +1675,7 @@ class LayoutTests(unittest.TestCase):
             (52, '4536', 0x4a760, 0x4a798),
             (53, '453A', 0x4a7a0, 0x4a800),
             (54, '4541', 0x4a810, 0x4a852),
+            (55, '4546', 0x4a860, 0x4a8d4),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

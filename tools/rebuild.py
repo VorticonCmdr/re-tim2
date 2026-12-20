@@ -36,8 +36,8 @@ def prepare(work, image, tasm):
             dos_text(work / f'{obj}.C', source.read_text())
             # -Y directs function pointers through the resident overlay stub.
             flags = '-c -mm -2 -O -G -Z -Y'
-            if obj == 'PARTBIN':
-                # The bin target word follows a one-byte color at DS:32CA.
+            if obj in ('PARTBIN', 'DOSREQ'):
+                # Words follow a color byte and the 11-byte DOSREQ.RES name.
                 flags += ' -a1'
             command = f'bcc {flags} {obj}.c'
         else:
@@ -250,6 +250,8 @@ def check(work, image):
         ('parts bin data', 0x4e41a, 0x4e46a),
         ('control panel stub', 0x4a810, 0x4a853),
         ('control panel data', 0x4e46a, 0x4e4a6),
+        ('file dialog stub', 0x4a860, 0x4a8d5),
+        ('file dialog data', 0x4e4a6, 0x4e61c),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

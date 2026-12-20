@@ -278,7 +278,8 @@ UNITS = {
     39: ('FSTATE', [('fstate', 0x4a160, 0x4a164)]),
 }
 
-OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU', 53: 'PARTBIN', 54: 'PANEL'}
+OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
+            53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -293,7 +294,7 @@ CODE = {
         '_resource_write': 0x10d5, '_write_byte': 0x1135, '_game_malloc': 0x127a,
         '_game_calloc': 0x12bf, '_game_free': 0x130c, '__abort': 0x13f1, '_abort': 0x143a,
         '___ErrorMessage': 0x173e,
-        '_chdir': 0x147f, '_setdisk': 0x18a4, '_remove': 0x2036,
+        '_chdir': 0x147f, '_setdisk': 0x18a4, '_mkdir': 0x1c7d, '_remove': 0x2036,
         '_findfirst': 0x3f20, '_findnext': 0x3f57, '__getdcwd': 0x4906, '_rename': 0x516a,
         '_exit': 0x17bf, '__exit': 0x17d2, 'F_LXMUL@': 0x180a, '_multiply_long': 0x180a, 'F_SCOPY@': 0x1842,
         '_getdate': 0x185e, 'F_LDIV@': 0x18f0, '_divide_long': 0x18f0, 'F_LXLSH@': 0x199e,
@@ -344,7 +345,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    55: {'_ov55_6b': 0x6b, '_ov55_70': 0x70},
     56: {'_ov56_34': 0x34},
     57: {'_ov57_25': 0x25},
     58: {'_ov58_2f': 0x2f},
@@ -355,7 +355,9 @@ CODE = {
     65: {'_ov65_48': 0x48, '_ov65_4d': 0x4d, '_ov65_52': 0x52, '_ov65_57': 0x57,
          '_ov65_61': 0x61},
     66: {'_ov66_20': 0x20},
-    67: {'_ov67_34': 0x34, '_ov67_52': 0x52, '_ov67_57': 0x57, '_ov67_89': 0x89, '_ov67_8e': 0x8e,
+    67: {'_ov67_34': 0x34, '_ov67_52': 0x52, '_ov67_57': 0x57, '_ov67_5c': 0x5c,
+         '_ov67_75': 0x75, '_ov67_7a': 0x7a, '_ov67_7f': 0x7f, '_ov67_84': 0x84,
+         '_ov67_89': 0x89, '_ov67_8e': 0x8e,
          '_overlay_shutdown': 0x93, '_ov67_98': 0x98},
     68: {'_overlay_clear': 0x25, '_overlay_prepare': 0x2a},
     69: {'_ov69_3e': 0x3e, '_ov69_43': 0x43},
@@ -390,14 +392,15 @@ DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
         '_screen_rows': 0x4c42, '_solid_span': 0x502e, '_fast_pixel': 0x505e,
         '_frame_bytes': 0x503a, '_cursor_ticks': 0x51b3,
         '__nfile': 0x5ba4, '__heaplen': 0x5bd2}
-BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
+BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_path_buffer': 0x66c6, '_state_6716': 0x6716, '_pool_base': 0x6718,
        '_base_path': 0x671a, '_line_depth': 0x67a0, '_regions': 0x67a2,
        '_free_regions': 0x67a4, '_cleared_regions': 0x67a6, '_region_pool': 0x67a8,
        '_regions_changed': 0x67aa, '_last_handle': 0x67ac, '_handle_base': 0x67ae,
        '_handle_frame': 0x67c8, '_picked_part': 0x67e2, '_pick_filter': 0x67e6,
        '_cd_letter': 0x67e8, '_idle_exit': 0x67e9, '_timer_67eb': 0x67eb, '_timer_paused': 0x67ed,
-       '_input_seen': 0x67ef, '_free_parts': 0x67f3, '_state_67f7': 0x67f7, '_compact_audio': 0x67f9,
+       '_input_seen': 0x67ef, '_allow_builtin': 0x67f1, '_free_parts': 0x67f3,
+       '_state_67f7': 0x67f7, '_compact_audio': 0x67f9,
        '_frame_number': 0x67fb, '_timer_67fd': 0x67fd, '_delay_ticks': 0x67ff,
        '_active_handle': 0x6801, '_handles_anm': 0x6803, '_skip_marks': 0x6805,
        '_holiday': 0x6807, '_handle_x': 0x6809, '_handle_y': 0x680b, '_field_top': 0x680d,
@@ -434,7 +437,7 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_effect_owner': 0x6fb1, '_editor': 0x6fb4, '_editing_goal': 0x7006,
        '_widget_group': 0x7008, '_level_dirty': 0x700a, '_edit_damage': 0x700c,
        '_bar_hidden': 0x701c, '_draft_a': 0x701e, '_draft_b': 0x7029, '_dialog_result': 0x7034,
-       '_result_message': 0x7036, '_dialog_fonts': 0x7360,
+       '_result_message': 0x7036, '_dialog_fonts': 0x7360, '_dialog_border': 0x736a,
        '_tip_box': 0x7380, '_tip_sample': 0x7398, '_tip_ticks': 0x73b0,
        '_tip_refs': 0x73b2, '_tip_count': 0x73b4, '_tip_skip': 0x73b6,
        '_tip_font': 0x73b8, '_tip_bitmap': 0x73ba, '_tip_target': 0x73bc,
@@ -444,6 +447,14 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_icon_banks': 0x73e0, '_bin_count': 0x73f4, '_bin_group': 0x73f6,
        '_bin_space': 0x73f8, '_bin_page': 0x73fa, '_bin_height': 0x73fc,
        '_panel_height': 0x73fe, '_panel_group': 0x7400,
+       '_file_shift': 0x7402, '_path_box': 0x7404, '_joined_path': 0x741c,
+       '_dos_name': 0x747a, '_dos_title': 0x7487, '_file_action': 0x74a5,
+       '_saving': 0x74a7, '_dos_list': 0x74a9, '_file_count': 0x74ad,
+       '_rows_drawn': 0x74af, '_page_size': 0x74b1, '_file_font': 0x74b3,
+       '_first_row': 0x74b5, '_file_index': 0x74b7, '_file_box': 0x74b9,
+       '_row_top': 0x74d1, '_row_height': 0x74d3, '_list_width': 0x74d5,
+       '_show_dirs': 0x74d7, '_browsing': 0x74d9, '_file_anim': 0x74db,
+       '_new_dir': 0x74dd, '_file_result': 0x74e6, '_file_cancel': 0x74e8,
        '_widget': 0x7a7f,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
@@ -585,11 +596,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:3355.
+                # The overlay data runs from DS:31E6 through DS:34CB.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3356, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x34cc, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

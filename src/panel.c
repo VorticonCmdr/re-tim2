@@ -20,7 +20,7 @@ void update_mouse_bounds(int);
 void mark_screen(int);
 void reset_level(void);
 void set_delay(int);
-int ov55_70(int);
+int file_dialog(int);
 void ov56_34(void);
 void ov58_2f(void);
 void ov60_52(int);
@@ -171,7 +171,7 @@ void panel_event(int id)
         }
         if (choice) {
             update_mouse_bounds(0);
-            if (ov55_70(choice)) {
+            if (file_dialog(choice)) {
                 mark_screen(1);
                 ov80_2a();
             }
