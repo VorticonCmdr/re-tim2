@@ -19,6 +19,8 @@ void orient_pulley(PartPtr);
 void find_neighbors(PartPtr, unsigned, int, int, int, int);
 int trig_x(int);
 int trig_y(int);
+int angle16(int, int);
+int atan_lookup(int);
 long signed_product(int, int);
 void rotate_vector(int *, int *, int);
 int vector_angle(long, long);

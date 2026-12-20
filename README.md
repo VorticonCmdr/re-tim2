@@ -19,11 +19,12 @@ python3 -B tools/tim2.py --segments
 python3 -B tools/tim2.py --calls
 ```
 
-The build mounts a temporary directory, compiles with BCC 4.00
-`-c -mm -2 -O -G -Z`, and links with TLINK 6.00. The verifier compares
+The build mounts a temporary directory and uses BCC 4.00 with
+`-c -mm -2 -O -G -Z` and TLINK 6.00. Segment 211B uses additional
+compiler options described below. The verifier compares
 the resulting code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the four complete segments it checks
+locations of DOS relocation words. For the five complete segments it checks
 the entire byte range and the encoding and order of each relocation record.
 A mismatch fails the build.
 
@@ -57,8 +58,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | SOUND | 24FCC–25C74 | 16 | 3,241 |
 | src/sndmem.c | 25C75–26175 | 4 | 1,281 |
 | src/geometry.c | 26176–265B8 | 5 | 1,091 |
+| tools/trigtab.py (generated C arrays) | 265BA–279BB | 0 | 5,122 |
+| src/trig.c | 279BC–27AE3 | 5 | 296 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code** | | **220** | **53,726** |
+| **Game code segments, including tables** | | **225** | **59,144** |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
@@ -209,14 +212,43 @@ rebuilt ranges both contain 5,859 bytes with SHA-256
 The initial call from init_game registers text styles 2 and 3. Their
 records in the installed executable at 422B:0140 and 422B:015C point to
 the drawing functions at 1FAD:0028 and 1FAD:0092. Those records remain
-outside the partial build. The driver and trigonometric table routines
-in other segments still use address reservations.
+outside the partial build. The sound driver routines still use address
+reservations. The geometry routines now link to the rebuilt 211B segment.
 
 The SOUND object combines sound.c, playback.c and queue.c. Its 182 bytes
 of initialized data at DS:30D6..318B include two nine-entry music ID tables,
 the 64-entry priority table at DS:3100 and the cache list pointer. The
 verifier checks this range separately. The lookup at 1FAD:0D66 is the
 routine first matched in the [compiler probes](tools/bc40/README.md).
+
+### Segment 211B is complete
+
+FBOV index 12 spans 211B:000A through 211B:1533 inclusive. The original
+and rebuilt segments both have 5,418 bytes, no MZ relocation records and
+SHA-256 `dfbe55c7a62a546d3bc07be9dc07c323ee7ecb747ecbf7e7e4d03fa70828efcb`.
+
+| Entry | Symbol | Bytes | Purpose |
+| --- | --- | ---: | --- |
+| 211B:000A | cos_table | 4,098 | 2,049 cosine values for a half turn including both endpoints |
+| 211B:100C | atan_table | 1,024 | 512 arctangents for ratios from 0 to 511/512 |
+| 211B:140C | trig_x | 40 | Sine via a quarter-turn phase shift |
+| 211B:1434 | trig_y | 37 | Cosine via reflection into the first half turn |
+| 211B:1459 | angle16 | 195 | Angle of a signed 16-bit vector from the positive x axis |
+| 211B:151C | atan_lookup | 15 | Read an arctangent in units of 1/4096 turn |
+| 211B:152B | signed_product | 9 | Multiply signed words and return a 32-bit result in DX:AX |
+
+[The generator](tools/trigtab.py) computes the two arrays independently of
+the executable. The entries are `floor(16384 * cos(i * pi / 2048))` and
+`floor(atan(i / 512) * 2048 / pi)`. Rounding toward negative infinity
+matters for the second half of the cosine table. BCC compiles the arrays
+with `-zRTRIG_TEXT -zTCODE -zS`, placing them in TRIG_TEXT outside DGROUP.
+
+[The five routines](src/trig.c) use Borland register variables and inline
+8086 assembly. The additional `-k-` option allows the two trigonometric
+lookups and signed_product to access their arguments without a BP frame.
+TLINK resolves the CS-relative table references. Short branches retain
+the original NOP padding. The 40 direct far calls found by the mapper
+target four routines. There is no direct far call to angle16 in that scan.
 
 ### Extending the build
 

@@ -41,6 +41,10 @@ UNITS = {
         ('sndmem', 0x25c75, 0x26176),
         ('geometry', 0x26176, 0x265b9),
     ]),
+    12: ('TRIG', [
+        ('trigtab', 0x265ba, 0x279bc),
+        ('trig', 0x279bc, 0x27ae4),
+    ]),
     20: ('STRINGS', [('strings', 0x39b2a, 0x39eb5)]),
 }
 
@@ -63,8 +67,6 @@ CODE = {
         '_close_bank': 0x6e6d},
     5: {'_init_memory': 0x4, '_allocate': 0x137, '_deallocate': 0x29c},
     6: {'_init_1358': 0x4, '_close_1358': 0x121, '_reclaim_memory': 0xadd},
-    12: {'_trig_x': 0x140c, '_trig_y': 0x1434, '_atan_lookup': 0x151c,
-        '_signed_product': 0x152b},
     13: {'_init_0004': 0x4, '_close_00d8': 0xd8, '_turn_0240': 0x240, '_turn_02ba': 0x2ba,
         '_turn_02f6': 0x2f6, '_turn_0336': 0x336, '_turn_074c': 0x74c},
     14: {'_bounds_type_6': 0x113c, '_bounds_type_12': 0x19cd, '_bounds_type_42': 0x5ef0},

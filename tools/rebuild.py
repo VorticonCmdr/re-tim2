@@ -9,6 +9,7 @@ from bc40.runtime import segments
 from bc40.toolchain import extract, install_compiler, run_batch
 from layout import generate, SOURCES, UNITS
 from tim2 import Image, ROOT, word, relocation_records, relocations
+import trigtab
 
 
 def dos_text(path, text):
@@ -26,11 +27,23 @@ def prepare(work, image):
     # BCC derives the shared CODE segment name from the input filename.
     for name, units in UNITS.values():
         for obj, _, _ in units:
-            source = '\n'.join((ROOT / 'src' / (part + '.c')).read_text()
-                               for part in SOURCES.get(obj, (obj,)))
+            flags = '-c -mm -2 -O -G -Z'
+            filename = name
+            if obj == 'trigtab':
+                # Put initialized arrays in TRIG_TEXT, class CODE, outside
+                # DGROUP. Use a distinct filename for the empty code section.
+                source = trigtab.source()
+                filename = obj
+                flags += ' -zRTRIG_TEXT -zTCODE -zS'
+            else:
+                source = '\n'.join((ROOT / 'src' / (part + '.c')).read_text()
+                                   for part in SOURCES.get(obj, (obj,)))
+            if obj == 'trig':
+                # Only functions referencing named arguments need a BP frame.
+                flags += ' -k-'
             dos_text(work / (obj.upper()+'.SRC'), source)
-            commands.extend([f'copy {obj}.src {name}.c > nul',
-                             f'bcc -c -mm -2 -O -G -Z -o{obj}.obj {name}.c > {obj}.log',
+            commands.extend([f'copy {obj}.src {filename}.c > nul',
+                             f'bcc {flags} -o{obj}.obj {filename}.c > {obj}.log',
                              'if errorlevel 1 goto done'])
     commands.extend(['tlink /m @link.rsp > link.log', ':done', 'exit'])
     dos_text(work / 'BUILD.BAT', '\n'.join(commands)+'\n')
@@ -106,11 +119,11 @@ def check(work, image):
         raise ValueError('Unexpected relocation outside the recovered regions')
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    for index in (8, 9, 10, 11):
+    for index in (8, 9, 10, 11, 12):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
-    print(f'{total} game code bytes, {count} MZ relocation sites verified')
+    print(f'{total} game code segment bytes, {count} MZ relocation sites verified')
 
 
 def main():

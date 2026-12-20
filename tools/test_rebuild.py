@@ -1,10 +1,12 @@
 """Regression checks for the installed target and the partial link verifier."""
 import re
+from struct import pack, pack_into
 import unittest
 
 from layout import CODE, UNITS
 from rebuild import check_segment, compare
 from tim2 import Image, ROOT, relocation_records, word
+from trigtab import arctangent, cosine
 
 
 class LayoutTests(unittest.TestCase):
@@ -39,6 +41,7 @@ class LayoutTests(unittest.TestCase):
             (9, (0x1562, 2, 0x4cf7), (19701, 181)),
             (10, (0x1a31, 7, 0x57c6), (22463, 78)),
             (11, (0x1fad, 6, 0x16e9), (5859, 100)),
+            (12, (0x211b, 10, 0x1534), (5418, 0)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -51,12 +54,16 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(cursor, self.image.header + seg.base + seg.end)
                 self.assertEqual(check_segment(self.image, linked, index), expected)
 
-    def check_function_map(self, index, count):
+    def map_entries(self, index):
         # TLINK lists each public twice, by name and by address.
         seg = self.image.segments[index]
         symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
-        entries = {int(off, 16): name for off, name in
-                   re.findall(f'{seg.paragraph:04X}:' + r'([0-9A-F]{4}) +_(\w+)', symbols)}
+        return {int(off, 16): name for off, name in
+                re.findall(f'{seg.paragraph:04X}:' + r'([0-9A-F]{4}) +_(\w+)', symbols)}
+
+    def check_function_map(self, index, count):
+        seg = self.image.segments[index]
+        entries = self.map_entries(index)
         # Every function here has the Borland push bp / mov bp,sp prologue.
         start = self.image.header + seg.base
         code = self.image.data[start:start + seg.end]
@@ -132,6 +139,32 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'sound data at 0x4e2da'):
             compare(self.image, linked, ranges)
 
+    def test_trig_symbols(self):
+        # The tables are in CS. Three routines use SP without a BP frame.
+        self.assertEqual(self.map_entries(12), {
+            0x000a: 'COS_TABLE', 0x100c: 'ATAN_TABLE',
+            0x140c: 'TRIG_X', 0x1434: 'TRIG_Y', 0x1459: 'ANGLE16',
+            0x151c: 'ATAN_LOOKUP', 0x152b: 'SIGNED_PRODUCT',
+        })
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x211b]
+        self.assertEqual(len(calls), 40)
+        self.assertEqual(set(calls), {0x140c, 0x1434, 0x151c, 0x152b})
+
+    def test_trig_tables(self):
+        # Check the generator against the installed tables independently
+        # of the last partial link, including the negative cosine samples.
+        for start, count, function in [(0x265ba, 2049, cosine), (0x275bc, 512, arctangent)]:
+            with self.subTest(table=function.__name__):
+                words = pack(f'<{count}h', *(function(i) for i in range(count)))
+                self.assertEqual(words, self.image.data[start:start + 2 * count])
+
+    def test_trig_relocation(self):
+        # CS-relative table references should leave no DOS fixups.
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        pack_into('<HH', linked, word(linked, 24), 0x100c, 0x211b)
+        with self.assertRaisesRegex(ValueError, '211B: relocation differs'):
+            check_segment(self.image, linked, 12)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
@@ -152,6 +185,7 @@ class LayoutTests(unittest.TestCase):
             (9, '1562', 0x1aa22, 0x1f716),
             (10, '1A31', 0x1f717, 0x24ed5),
             (11, '1FAD', 0x24ed6, 0x265b8),
+            (12, '211B', 0x265ba, 0x27ae3),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

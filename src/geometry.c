@@ -1,8 +1,6 @@
 /* 1FAD:12A6. Fixed-point rotation, vector angles and segment crossings. */
 #include "sim.h"
 
-int atan_lookup(int);
-
 void rotate_vector(int *x, int *y, int angle)
 {
     int cosine, sine;
