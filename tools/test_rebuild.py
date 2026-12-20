@@ -498,18 +498,41 @@ class LayoutTests(unittest.TestCase):
         base = word(linked, 8) * 16
         ds = base + self.image.segments[83].base
         self.assertEqual(linked[ds+0x4246:ds+0x424d], b'rb\0\0rb\0')
-        state = base + self.image.segments[35].base
-        self.assertEqual(linked[state+0xfe:state+0x100], b' \0')
-        symbols = self.map_entries(35)
-        self.assertEqual(symbols[0x10], 'LINE_STARTS')
-        self.assertEqual(symbols[0x100], 'STYLES')
-        self.assertEqual(symbols[0x3f0], 'DEFAULT_STYLE')
+
+    def test_text_state(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        state = self.image.segments[35]
+        start = base + state.base
+        data = linked[start:start+state.end]
+        self.assertEqual(self.map_entries(35), {
+            0: 'TABLE_LIMIT', 2: 'TABLES', 6: 'BUFFER_COUNT', 8: 'BUFFER_SLOT',
+            0x0a: 'NEAR_BUFFERS', 0x0c: 'TEXT_RESERVED', 0x10: 'LINE_STARTS',
+            0xd8: 'LAST_BOX', 0xf0: 'LAST_LAYOUT', 0xfe: 'BLANK',
+            0x100: 'STYLES', 0x3ee: 'STYLE_RESERVED', 0x3f0: 'DEFAULT_STYLE',
+        })
+        self.assertEqual(data[:0x100], bytes(0xfe) + b' \0')
+        self.assertEqual(data[0x100:0x3f0], bytes(25*30 + 2))
+        self.assertEqual(data[0x408:], bytes(4))
+
+        # 33D1 uses 444A for string resources, line layout and styles.
+        text = self.image.segments[20]
+        refs = [off for off, para in relocation_records(linked)
+                if para == text.paragraph and word(linked, base+text.base+off) == state.paragraph]
+        self.assertEqual(len(refs), 71)
+        for first, last, count in [(0x006, 0x85a, 26), (0xf4d, 0x1cdc, 18), (0x1cdc, 0x1f37, 27)]:
+            self.assertEqual(sum(first <= off < last for off in refs), count)
+
+        # The default methods point back into 33D1. TLINK emits their
+        # segment fixups in reverse order within one OMF record.
+        fixups = [off for off, para in relocation_records(linked) if para == state.paragraph]
+        self.assertEqual(fixups, [0x406, 0x402, 0x3fe, 0x3fa, 0x3f6, 0x3f2])
         entries = self.map_entries(20)
         for i, name in enumerate(['DEFAULT_TEXT_DRAW', 'DEFAULT_CARET', 'DEFAULT_CHAR_WIDTH',
                                   'DEFAULT_CHAR_HEIGHT', 'DEFAULT_WIDTH', 'DEFAULT_HEIGHT']):
-            ptr = state + 0x3f0 + 4*i
-            self.assertEqual(word(linked, ptr+2), 0x33d1)
-            self.assertEqual(entries[word(linked, ptr)], name)
+            offset, paragraph = unpack_from('<HH', data, 0x3f0 + 4*i)
+            self.assertEqual(paragraph, text.paragraph)
+            self.assertEqual(entries[offset], name)
 
     def test_animation_functions(self):
         entries = self.check_function_map(21, 10)

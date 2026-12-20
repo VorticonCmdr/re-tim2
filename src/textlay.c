@@ -1,10 +1,6 @@
 /* 33D1:0F4D. Text layout, drawing and caret hit testing share one
    array of far pointers. Lines are terminated temporarily for callbacks. */
-#include "text.h"
-extern Text far line_starts[50];
-extern TextBox far last_box;
-extern TextLayout far last_layout;
-extern char far blank[];
+#include "tstate.h"
 unsigned far_length(const char far *);
 int layout_text(Box, TextLayout far *, int);
 int measure_word(Box, Text, int *, int *);
@@ -92,7 +88,7 @@ int layout_text(Box box, TextLayout far *out, int force)
     space = text_width(box, blank);
     height = base_height = text_height(box, blank);
     done = 0;
-    while (*p && count < 50 && !done) {
+    while (*p && count < TEXT_LINE_LIMIT && !done) {
         length = measure_word(box, p, &w, &h);
         if (box->h < y + height || box->h < y + h) {
             /* Keep this exit separate from the identical one after wrapping.

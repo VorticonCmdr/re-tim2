@@ -593,12 +593,8 @@ from sharing a single exit. The original hit test advances its scan
 pointer before measuring the first prefix. At the left edge of a
 multi-character line it can therefore return the second character.
 
-FBOV index 35 covers 1,036 bytes at 444A:0000 through 444A:040B.
-[tstate.c](src/tstate.c) holds the table state, 50 line pointers,
-cached layout and 25 style slots. [defstyle.c](src/defstyle.c) supplies
-the default callbacks at 444A:03F0. Compiling it separately keeps all
-six far pointer relocations in one OMF record and reproduces their
-original order. Both objects use `-zRTSTATE_TEXT -zTFAR_DATA -zS -a1`.
+The string loader, layout routines and style registry share
+[far data in 444A](#segment-444a-is-complete).
 
 ### Segment 35E3 is complete
 
@@ -998,6 +994,33 @@ The [tests](tools/test_rebuild.py) check the linker map and the indexing
 instructions at the 18 references from 336B. Ten occur in `begin_chunk`,
 which marks the parent when a nested chunk opens. Eight occur in
 `end_chunk`, which uses the flag to set bit 31 of the stored length.
+
+### Segment 444A is complete
+
+FBOV entry 35 spans 444A:0000 through 444A:040B inclusive. All 1,036
+bytes and six ordered MZ relocation records match. The segment SHA-256
+is `f36d26c4c83f28df6e163b81a27f4f2320c85818a802afb719711b062cb272d2`.
+
+BCC compiles [tstate.c](src/tstate.c) and [defstyle.c](src/defstyle.c)
+with `-zC_TEXT -zRTSTATE_TEXT -zTFAR_DATA -zS -a1`. The [shared header](src/tstate.h)
+defines the line and style limits used by the arrays and their callers.
+
+| Offset | Bytes | Contents |
+| --- | ---: | --- |
+| 0000 | 16 | String table and rotating buffer state, including four reserved bytes |
+| 0010 | 200 | 50 far pointers to line starts |
+| 00D8 | 24 | Last text box |
+| 00F0 | 14 | Cached layout |
+| 00FE | 2 | Null-terminated space for measuring gaps between words |
+| 0100 | 752 | 25 style records of 30 bytes each and two reserved bytes |
+| 03F0 | 28 | Six default method pointers and one reserved doubleword |
+
+Segment 33D1 references this data 26 times for string resources,
+18 times for layout and 27 times for styles. The default methods point
+back to 33D1 for drawing, caret rendering, character width and height,
+and string width and height. Compiling the default style separately
+keeps its six fixups in one OMF record. TLINK emits the relocation
+words in descending order from 0406 to 03F2.
 
 ### Extending the build
 

@@ -1,10 +1,7 @@
 /* 33D1:0006. IDs are grouped by thousands, with one-based line numbers.
    Each registered file is loaded on demand and can be evicted separately. */
-#include "text.h"
+#include "tstate.h"
 #include "gameheap.h"
-extern int far table_limit, far buffer_count, far buffer_slot;
-extern StringTable far * far tables;
-extern char * far near_buffers;
 void far *allocate(unsigned long, int, int);
 void deallocate(void far *);
 int far_icmp(const char far *, const char far *);

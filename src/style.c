@@ -1,18 +1,16 @@
 /* 33D1:1CDC. Fill missing drawing and measurement callbacks from the
    default style when registering a new style ID. */
-#include "text.h"
-extern StyleEntry far styles[25];
-extern TextStyle far default_style;
+#include "tstate.h"
 
 int register_style(int id, TextStyle far *style)
 {
     unsigned i;
     if (!id || !style) return 0;
-    for (i = 0; i < 25; i++)
+    for (i = 0; i < TEXT_STYLE_LIMIT; i++)
         if (styles[i].id == id) return 0;
-    for (i = 0; i < 25; i++)
+    for (i = 0; i < TEXT_STYLE_LIMIT; i++)
         if (!styles[i].id) break;
-    if (i >= 25) return 0;
+    if (i >= TEXT_STYLE_LIMIT) return 0;
     styles[i].id = id;
     styles[i].ops = *style;
 #define INHERIT(field) if (!styles[i].ops.field) styles[i].ops.field = default_style.field
@@ -30,9 +28,9 @@ int remove_style(int id)
 {
     unsigned i;
     if (!id) return 0;
-    for (i = 0; i < 25; i++)
+    for (i = 0; i < TEXT_STYLE_LIMIT; i++)
         if (styles[i].id == id) break;
-    if (i >= 25) return 0;
+    if (i >= TEXT_STYLE_LIMIT) return 0;
     styles[i].id = 0;
     return 1;
 }
@@ -41,7 +39,7 @@ TextStyle far *find_style(int id)
 {
     int i;
     if (id)
-        for (i = 0; i < 25; i++)
+        for (i = 0; i < TEXT_STYLE_LIMIT; i++)
             if (styles[i].id == id) return &styles[i].ops;
     return &default_style;
 }
