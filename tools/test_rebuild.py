@@ -1,6 +1,6 @@
 """Regression checks for the installed target and the partial link verifier."""
 import re
-from struct import pack, pack_into
+from struct import pack, pack_into, unpack_from
 import unittest
 
 from layout import CODE, UNITS
@@ -55,6 +55,7 @@ class LayoutTests(unittest.TestCase):
             (24, (0x3a7f, 0xe, 0x58f), (1409, 42)),
             (25, (0x3ad7, 0xf, 0x1897), (6280, 63)),
             (26, (0x3c60, 8, 0x3fa1), (16281, 85)),
+            (29, (0x405a, 2, 0x1255), (4691, 29)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
             (35, (0x444a, 0, 0x40c), (1036, 6)),
@@ -666,6 +667,47 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(code[site], 0xe8)
             self.assertEqual((site + 3 + word(code, site+1)) & 0xffff, 0x2ad7)
 
+    def test_overlay_manager(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        entries = self.map_entries(29)
+        # map_entries strips the first underscore from each public.
+        self.assertEqual(entries, {
+            0x0002: '_OVRGROUP', 0x0004: '_DGROUP', 0x000d: '_OVRINIT',
+            0x0190: '_OVREXIT', 0x0298: '_INITMODULES', 0x04c3: '_READOVRDISK',
+            0x07c2: '_ISOVERLAYMOD', 0x07f8: '_CHECKSTACK', 0x0890: '_CHECKOVERLAY',
+            0x08e8: '_OVRINITEMS', 0x0ab2: '_OVRINITEXT', 0x0d0e: '_SWAPOVERLAY',
+            0x0d24: '_OVRPREPARE', 0x0d88: '_INITEMS', 0x0e3a: '_INITEMSPAGE',
+            0x0e9f: '_EXITEMS', 0x0eca: '_INITEXT', 0x107a: '_INITEXTMEM',
+            0x1152: '_EXITEXT', 0x11a6: '_EXTCOPY',
+        })
+        calls = [(site, entries[off]) for site, seg, off in self.image.calls() if seg == 0x405a]
+        self.assertEqual(calls, [(0x197d9, '_OVRINITEMS')])
+        self.assertEqual(check_ordered_range(self.image, linked, 'overlay halt',
+                                             0x67bc, 0x67f1), (53, 1))
+        ds = base + self.image.segments[83].base
+        self.assertEqual(word(linked, ds+0x34c), 0x500)
+        self.assertEqual(word(linked, ds+0x5a32), 0)
+        for offset, name in [(0x61a6, '_OVRPREPARE'), (0x61d6, '_OVREXIT')]:
+            self.assertEqual(linked[ds+offset:ds+offset+2], b'\x01\x01')
+            self.assertEqual(entries[word(linked, ds+offset+2)], name)
+            self.assertEqual(word(linked, ds+offset+4), 0x405a)
+
+    def test_linked_overlay_directory(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        # The MZ headers differ in size. Follow TLINK's file pointer rather
+        # than assuming the installed directory's absolute file address.
+        end = (word(linked, 4) - 1) * 512 + (word(linked, 2) or 512)
+        sig, size, table, count = unpack_from('<4sIII', linked, end)
+        self.assertEqual((sig, table-base, count), (b'FBOV', 0x44f10, 94))
+        self.assertEqual(end + 16 + size, len(linked))
+        rows = [unpack_from('<4H', linked, table + 8*i) for i in range(count)]
+        self.assertEqual(rows, self.image.segments)
+        self.assertEqual(linked[table+8*count:table+8*count+16],
+                         pack('<12sBBH', b'tim.exe', 8, 11, 1994))
+        self.assertEqual(check_segment(self.image, linked, 42), (1184, 96))
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
@@ -673,7 +715,8 @@ class LayoutTests(unittest.TestCase):
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
-                                 (24, 0x3a7f), (25, 0x3ad7), (26, 0x3c60), (35, 0x444a)]:
+                                 (24, 0x3a7f), (25, 0x3ad7), (26, 0x3c60), (29, 0x405a),
+                                 (35, 0x444a), (42, 0x44d7)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -704,6 +747,7 @@ class LayoutTests(unittest.TestCase):
             (24, '3A7F', 0x3fbfe, 0x4017e),
             (25, '3AD7', 0x4017f, 0x41a06),
             (26, '3C60', 0x41a08, 0x459a0),
+            (29, '405A', 0x459a2, 0x46bf4),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
             (35, '444A', 0x498a0, 0x49cab),
@@ -711,6 +755,7 @@ class LayoutTests(unittest.TestCase):
             (37, '448C', 0x49cc0, 0x4a133),
             (38, '44D4', 0x4a140, 0x4a159),
             (39, '44D6', 0x4a160, 0x4a163),
+            (42, '44D7', 0x4a170, 0x4a60f),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

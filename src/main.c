@@ -4,6 +4,11 @@
 extern unsigned _stklen;
 extern char config_path[];
 
+/* DS:034C. Override OVERLAY.LIB's zero default in paragraphs. */
+unsigned _ovrbuffer = 0x500;
+char cursor_frames[] = {1, 2, 1, 3};
+int extra_tick = 0;
+
 void find_config(char **argv);
 void parse_args(int argc, char **argv);
 unsigned long init_memory(unsigned long, unsigned long, int);

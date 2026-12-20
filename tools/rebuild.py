@@ -5,9 +5,9 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from bc40.runtime import segments
+from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
-from layout import generate, SOURCES, UNITS
+from layout import generate, OVERLAY_MEMBERS, segment_name, SOURCES, UNITS
 from tim2 import Image, ROOT, word, relocation_records, relocations
 import trigtab
 
@@ -18,16 +18,20 @@ def dos_text(path, text):
 
 def prepare(work, image, tasm):
     extract(work, 18, 'MLIB', 'C0M.OBJ')
+    extract(work, 20, 'XLIB16', 'OVERLAY.LIB')
+    extract_members(work / 'OVERLAY.LIB', OVERLAY_MEMBERS)
     install_compiler(work)
     shutil.copyfile(tasm, work / 'TASM.EXE')
     objects = generate(work, image)
-    dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',partial,partial\n')
+    dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',tim,partial\n')
     for header in (ROOT / 'src').glob('*.h'):
         dos_text(work / header.name.upper(), header.read_text())
     commands = ['@echo off']
     # BCC derives the shared CODE segment name from the input filename.
     for index, (name, units) in UNITS.items():
         for obj, _, _ in units:
+            if obj.upper() in OVERLAY_MEMBERS:
+                continue
             assembly = ROOT / 'src' / (obj + '.asm')
             if assembly.is_file():
                 dos_text(work / (obj.upper() + '.ASM'), assembly.read_text())
@@ -43,11 +47,11 @@ def prepare(work, image, tasm):
                     flags += ' -B'
             filename = name
             if obj == 'trigtab':
-                # Put initialized arrays in TRIG_TEXT, class CODE, outside
-                # DGROUP. Use a distinct filename for the empty code section.
+                # Merge the empty code section into _TEXT to avoid adding
+                # a directory entry. Only the arrays belong in TRIG_TEXT.
                 source = trigtab.source()
                 filename = obj
-                flags += ' -zRTRIG_TEXT -zTCODE -zS'
+                flags += ' -zC_TEXT -zRTRIG_TEXT -zTCODE -zS'
             elif name == 'BEHAVE':
                 source = (ROOT / 'src' / 'behavior' / (obj + '.c')).read_text()
             else:
@@ -56,7 +60,7 @@ def prepare(work, image, tasm):
             if image.segments[index].flags == 0:
                 # Keep each far state block in its own load segment outside DGROUP.
                 filename = 'fardata'
-                flags += f' -zR{name}_TEXT -zTCODE -zS -a1'
+                flags += f' -zC_TEXT -zR{segment_name(index)} -zTFAR_DATA -zS -a1'
             if obj == 'trig':
                 # Only functions referencing named arguments need a BP frame.
                 flags += ' -k-'
@@ -64,7 +68,10 @@ def prepare(work, image, tasm):
             commands.extend([f'copy {obj}.src {filename}.c > nul',
                              f'bcc {flags} -o{obj}.obj {filename}.c > {obj}.log',
                              'if errorlevel 1 goto done'])
-    commands.extend(['tlink /m @link.rsp > link.log', ':done', 'exit'])
+    # TLINK embeds the output name and the DOS date in _EXEINFO_.
+    # Set only the temporary guest clock, then rename the comparison file.
+    commands.extend(['date 11/08/1994 > date.log', 'tlink /m @link.rsp > link.log',
+                     'if errorlevel 1 goto done', 'ren tim.exe partial.exe', ':done', 'exit'])
     dos_text(work / 'BUILD.BAT', '\n'.join(commands)+'\n')
 
 
@@ -123,15 +130,22 @@ def check(work, image):
     linked = (work / 'PARTIAL.EXE').read_bytes()
     ranges = [('C0M', 0x5400, 0x56a3)]
     total = 0
-    for index, (segment, units) in UNITS.items():
+    for index, (_, units) in UNITS.items():
         for obj, first, last in units:
             blocks = list(segments(work / (obj.upper() + '.OBJ')))
-            code, = [d for name, _, d, _, _ in blocks if name == segment + '_TEXT']
+            code, = [d for name, _, d, _, _ in blocks if name == segment_name(index)]
             if len(code) != last-first:
                 raise ValueError(f'{obj} generated {len(code)} bytes, expected {last-first}')
             if image.segments[index].flags == 1:
                 total += len(code)
             ranges.append((obj, first, last))
+    ranges.extend([
+        ('ovr state', 0x4a170, 0x4a610),
+        ('main data', 0x4b49c, 0x4b4a4),
+        ('ovr size', 0x50b82, 0x50b86),
+        ('ovr init', 0x512f6, 0x512fc),
+        ('ovr exit', 0x51326, 0x5132c),
+    ])
     ranges.append(('literals', 0x4b4a4, 0x4b5a5))
     ranges.append(('field data', 0x4b5cc, 0x4b5ea))
     ranges.append(('sound data', 0x4e226, 0x4e2dc))
@@ -159,16 +173,16 @@ def check(work, image):
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
     # The two initialized VQT callbacks live in DGROUP.
     check_ordered_range(image, linked, *frame_data)
-    # Only the widget class table has been recovered in 422B.
-    for unit in UNITS[31][1]:
+    # Partial code and far data segments also retain fixup order.
+    for unit in UNITS[0][1] + UNITS[31][1]:
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
     for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-                  33, 34, 35, 36, 37, 38, 39):
+                  29, 33, 34, 35, 36, 37, 38, 39, 42):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
-    print(f'{total} game code segment bytes, {count} MZ relocation sites verified')
+    print(f'{total} code segment bytes, {count} MZ relocation sites verified')
 
 
 def main():

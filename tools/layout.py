@@ -18,7 +18,17 @@ SOURCES = {
     'search': ('search', 'carry'),
     'sound': ('sound', 'playback', 'queue'),
 }
+# Keep the original module boundaries for the overlay manager. OVRDAT
+# contributes memory descriptors only, immediately before OVRDATA.
+OVERLAY_MEMBERS = {'OVRHALT', 'OVRHP', 'OVRMAN', 'OVRSWAP', 'OVRUSER',
+                   'OVRDETEC', 'OVRDAT', 'OVRDATA'}
+
+
 UNITS = {
+    0: ('RUNTIME', [
+        ('ovrhalt', 0x67bc, 0x67f0),
+        ('ovrhp', 0x67f0, 0x67f1),
+    ]),
     8: ('MAIN', [
         ('main', 0x19766, 0x1a00b),
         ('loop', 0x1a00b, 0x1a43e),
@@ -228,6 +238,13 @@ UNITS = {
         ('sndentry', 0x45786, 0x4596f),
         ('resize', 0x4596f, 0x459a1),
     ]),
+    29: ('OVERLAY', [
+        ('ovrman', 0x459a2, 0x46288),
+        ('ovrswap', 0x46288, 0x466c4),
+        ('ovruser', 0x466c4, 0x4671f),
+        ('ovrdetec', 0x4671f, 0x46bf3),
+        ('ovrdata', 0x46bf3, 0x46bf5),
+    ]),
     31: ('CLASSES', [('classes', 0x47780, 0x477ee)]),
     33: ('MSTATE', [('mstate', 0x49810, 0x4988f)]),
     34: ('CHSTATE', [('chstate', 0x49890, 0x4989e)]),
@@ -252,7 +269,8 @@ CODE = {
         '_open_output': 0xb20, '_close_output': 0xc9d, '_resource_read': 0xd10,
         '_resource_seek': 0xe6d, '_resource_tell': 0xf2a, '_read_byte': 0xfdc,
         '_resource_write': 0x10d5, '_write_byte': 0x1135, '_malloc': 0x127a,
-        '_calloc': 0x12bf, '_free': 0x130c, '__abort': 0x13f1, '___ErrorMessage': 0x173e,
+        '_calloc': 0x12bf, '_free': 0x130c, '__abort': 0x13f1, '_abort': 0x143a,
+        '___ErrorMessage': 0x173e,
         '_chdir': 0x147f, '_setdisk': 0x18a4, '_remove': 0x2036,
         '_findfirst': 0x3f20, '_findnext': 0x3f57, '__getdcwd': 0x4906, '_rename': 0x516a,
         '_exit': 0x17bf, '__exit': 0x17d2, 'F_LXMUL@': 0x180a, '_multiply_long': 0x180a, 'F_SCOPY@': 0x1842,
@@ -260,7 +278,7 @@ CODE = {
         '_shift_left_long': 0x199e, 'F_LXRSH@': 0x19bf, '_shift_right_long': 0x19bf,
         'F_LXURSH@': 0x19df, 'F_PADA@': 0x1a00, '__setupio': 0x20a2, '_tolower': 0x21ca, '_toupper': 0x21fa,
         '_compare_huge': 0x1821, 'F_PADD@': 0x1a88,
-        '__ExceptInit': 0x2a3e,
+        '__ExceptInit': 0x2a3e, '_farmalloc': 0x2df5,
         '_fclose': 0x3d77, '_fgets': 0x3eac, '_fopen': 0x418e, '_printf': 0x4d37,
         '_sprintf': 0x53c0, '_stricmp': 0x5494},
     1: {'_config_step': 0x6},
@@ -297,7 +315,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa},
-    29: {'__OvrInitEms': 0x8e8},
     31: {'_cursor_points': 0x0, '_shadow_style': 0x140,
         '_highlight_style': 0x15c},
     32: {'_bitmap_banks': 0, '_bitmap_cache': 0x70},
@@ -325,8 +342,8 @@ CODE = {
     81: {'_ov81_20': 0x20},
     82: {'_ov82_b6': 0xb6, '_ov82_ca': 0xca, '_ov82_cf': 0xcf, '_ov82_101': 0x101},
 }
-DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc, '_cursor_frames': 0x34e,
-        '_extra_tick': 0x352, '_last_turn': 0x456, '_idle_ticks': 0x49a,
+DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
+        '_last_turn': 0x456, '_idle_ticks': 0x49a,
         '_pick_background': 0x49c, '_level_state': 0x49e, '_speed_rating': 0x4a0,
         '__stklen': 0x4a2, '_outline_style': 0x4a6, '_line_color': 0x4a8,
         '_edit_cursor': 0x4aa, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
@@ -418,6 +435,11 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_driver_ticks': 0x8d4c, '_current_sound_entry': 0x8d4e, '_entry_filter': 0x8d52}
 
 
+def segment_name(index):
+    name, _ = UNITS.get(index, (f'SEG{index}', []))
+    return {0: '_TEXT', 29: '_OVRTEXT_', 39: '_FARDATA'}.get(index, name + '_TEXT')
+
+
 def record(tag, body):
     block = pack('<BH', tag, len(body)+1) + body
     return block + bytes([-sum(block) & 255])
@@ -427,7 +449,14 @@ def counted(text):
     return bytes([len(text)]) + text.encode('ascii')
 
 
-def reserve(path, specs):
+DGROUP_CLASSES = {'DATA', 'BSS', 'INITDATA', 'EXITDATA'}
+# Public OMF segment attributes. Alignment applies to each contribution,
+# so only the leading definition should introduce padding.
+BYTE, WORD, PARAGRAPH = 0x28, 0x48, 0x68
+CODE_ALIGNMENT = {16: WORD, 17: PARAGRAPH, 26: WORD, 27: WORD}
+
+
+def reserve(path, specs, alignment=None):
     """Emit SEGDEFs and PUBDEFs, with no executable or data payload."""
     out = bytearray(record(0x80, counted(path.stem)))
     names = ['', 'DGROUP']
@@ -440,16 +469,20 @@ def reserve(path, specs):
     for i, (name, cls, size, symbols) in enumerate(specs, 1):
         if not 0 <= size <= 65535:
             raise ValueError(f'Bad reservation {name}: {size}')
-        attr = 0x28 if cls == 'CODE' else 0x48  # public, byte or word aligned
-        if cls != 'CODE':
+        if cls in DGROUP_CLASSES:
+            attr = WORD
             group.extend([255, i])
+        elif cls in ('OVRINFO', 'STUBSEG'):
+            attr = PARAGRAPH
+        else:
+            attr = alignment.get(name, BYTE) if alignment else BYTE
         out += record(0x98, pack('<BHBBB', attr, size, names.index(name)+1,
                                  names.index(cls)+1, 1))
     if len(group) > 1:
         out += record(0x9a, group)
     for i, (_, cls, _, symbols) in enumerate(specs, 1):
         for name, offset in symbols.items():
-            out += record(0x90, bytes([int(cls != 'CODE'), i]) +
+            out += record(0x90, bytes([int(cls in DGROUP_CLASSES), i]) +
                           counted(name) + pack('<HB', offset, 0))
     path.write_bytes(out + record(0x8a, b'\0'))
 
@@ -459,38 +492,42 @@ def relative(labels, origin):
 
 
 def generate(work, image):
-    # C0M goes first, providing the first 0x2a3 bytes of _TEXT and
-    # 0xa2 bytes of _DATA. All other code is grouped before DGROUP.
-    objects = ['C0M']
+    # TLINK creates one FBOV row per segment, including empty ones.
+    # Declare the resident segments before C0M so that _FARDATA, its
+    # last far data slot, follows the other eight far state segments.
+    order = [(segment_name(i), 'CODE' if i < 31 else 'FAR_DATA', 0, {})
+             for i in range(40)]
+    alignment = {segment_name(i): value for i, value in CODE_ALIGNMENT.items()}
+    alignment['TRIG_TEXT'] = WORD
+    alignment.update({segment_name(i): PARAGRAPH for i in range(31, 40)})
+    reserve(work / 'ORDER.OBJ', order, alignment)
+    # C0M defines the first 0x2a3 bytes of _TEXT and 0xa2 bytes of _DATA.
+    objects = ['ORDER', 'C0M', 'PREFIX']
     specs = []
-    pos = 0x2a3
-
     def flush():
         name = f'PAD{len(objects)}'
         reserve(work / (name + '.OBJ'), specs)
         objects.append(name)
         specs.clear()
 
-    def skip(end):
-        nonlocal pos
-        while end > pos:
-            n = min(end - pos, 0xfff0)
-            specs.append((f'GAP{pos:X}', 'CODE', n, {}))
-            pos += n
-
-    for i in sorted(CODE.keys() | UNITS.keys()):
+    for i in [*range(40), *image.overlays]:
         seg = image.segments[i]
-        start = seg.base + seg.start
-        skip(start)
-        name, units = UNITS.get(i, (f'SEG{i}', []))
-        segment = '_TEXT' if i == 0 else name + '_TEXT'
+        pos = seg.base + seg.start if i else 0x2a3
+        units = UNITS.get(i, (None, []))[1]
+        segment = segment_name(i)
+        cls = {0: 'FAR_DATA', 1: 'CODE', 3: 'STUBSEG'}[seg.flags]
         # A recovered table may have unresolved symbols on either side.
         labels = CODE.get(i, {})
         for obj, first, last in units:
             before = {k: v for k, v in labels.items() if seg.base + v < first - image.header}
             if first != image.header + pos or before:
-                specs.append((segment, 'CODE', first-image.header-pos,
+                specs.append((segment, cls, first-image.header-pos,
                               relative(before, pos-seg.base)))
+            if obj == 'ovrman':
+                # Declare OVRINFO segments in load order before the first
+                # library module. TLINK appends _EXEINFO_ with the directory.
+                for part in ('_OVRDATA_', '_STUB_', '_EXTSEG_', '_EMSSEG_', '_VDISKSEG_'):
+                    specs.append((part, 'OVRINFO', 0, {}))
             if obj == 'vqt':
                 # Reserve the graphics globals before the VQT callbacks.
                 specs.append(('_DATA', 'DATA', 0x58f8-0x42a0, {}))
@@ -509,21 +546,25 @@ def generate(work, image):
                 specs.append(('_DATA', 'DATA', 0x47c-0x456, {}))
             if specs:
                 flush()
+            if obj == 'ovrdata':
+                objects.append('OVRDAT')  # extended and expanded memory state
             objects.append(obj.upper())
             pos = last-image.header
             labels = {k: v for k, v in labels.items() if k not in before}
-        specs.append((segment, 'CODE', seg.base+seg.end-pos, relative(labels, pos-seg.base)))
-        pos = seg.base + seg.end
-    skip(image.segments[83].base)
-    # INIT and STARTUP literals occupy DS:0354..0454, followed by word alignment.
+        if pos != seg.base + seg.end or labels:
+            specs.append((segment, cls, seg.base+seg.end-pos, relative(labels, pos-seg.base)))
+    # MAIN starts at DS:034C with the overlay buffer override.
     reserve(work / 'PREFIX.OBJ', [
-        ('_DATA', 'DATA', 0x354-0xa2, relative(DATA, 0xa2)),
-        ('_INIT_', 'INITDATA', 0x30, {}),
-        ('_EXIT_', 'EXITDATA', 0xc, {}),
+        ('_DATA', 'DATA', 0x34c-0xa2, relative(DATA, 0xa2)),
         ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
     ])
-    objects.insert(1, 'PREFIX')
-    # The driver level curve ends at DS:5A30, followed by word alignment.
-    specs.append(('_DATA', 'DATA', 0x61a6-0x5a32, {}))
+    # OVRUSER supplies the first startup and shutdown callbacks.
+    specs.append(('_INIT_', 'INITDATA', 0x30-6, {}))
+    specs.append(('_EXIT_', 'EXITDATA', 0xc-6, {}))
+    # OVRDATA supplies __OvrSize at DS:5A32. Keep the final two runtime
+    # tables distinct so TLINK records the correct DGROUP boundaries.
+    specs.append(('_DATA', 'DATA', 0x619e-0x5a36, {}))
+    specs.append(('_CVTSEG', 'DATA', 2, {}))
+    specs.append(('_SCNSEG', 'DATA', 6, {}))
     flush()
     return objects

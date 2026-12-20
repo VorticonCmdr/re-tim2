@@ -27,13 +27,17 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The tables in 211B and far data in
 422B, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional compiler options
-described below.
+described below. The build extracts the resident overlay manager from
+`OVERLAY.LIB` on disk 20. TLINK writes `tim.exe` using the DOS guest date
+November 8, 1994 to reproduce the embedded name and date. The batch file
+renames the output to `PARTIAL.EXE` inside the temporary directory.
+
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
-and order of each relocation record across eighteen complete code
-segments, seven complete far data segments, the frame data in DGROUP
-and the widget class table in 422B. A mismatch fails the build.
+and order of each relocation record across nineteen complete code
+segments, seven far data segments, the overlay information in 44D7,
+the frame data in DGROUP and the widget class table in 422B. A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
 reservations for missing code and data. Its companion PARTIAL.MAP lists
@@ -146,6 +150,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/sndentry.c | 45786–4596E | 1 | 489 |
 | src/resize.asm | 4596F–459A0 | 1 | 50 |
 | **Game code segments, including tables** | | **893** | **180,781** |
+| OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
+| OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
+| **Code segments including overlay runtime** | | | **185,525** |
 | src/classes.c | 47780–477ED | | 110 |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
@@ -155,6 +162,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/estate.c | 49CC0–4A133 | | 1,140 |
 | src/edstate.c | 4A140–4A159 | | 26 |
 | src/fstate.c | 4A160–4A163 | | 4 |
+| Overlay state, FBOV segment table, name and date | 4A170–4A60F | | 1,184 |
+| src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
@@ -171,12 +180,16 @@ Offsets below are inclusive file offsets in the installed executable.
 | Drive, directory and wildcard strings | 4F3D8–4F3EF | | 24 |
 | VQT callbacks, bitmap and screen chunk names, and padding | 50A48–50A92 | | 75 |
 | Audio driver tags, defaults and volume curve | 50A94–50B80 | | 237 |
+| Overlay size | 50B82–50B85 | | 4 |
+| Overlay startup callback | 512F6–512FB | | 6 |
+| Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,472 relocation sites in the partial link match. The Borland startup
+All 2,600 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
-comparisons. Those masked matches are excluded from the totals above.
+comparisons. The totals count only fully linked matches. The preliminary
+library scans that skip linker operands are separate.
 
 Names and types are inferred. For example, the part free list uses
 186-byte records, and the table at DS:04BA indexes 72-byte descriptors.
@@ -347,7 +360,7 @@ SHA-256 `dfbe55c7a62a546d3bc07be9dc07c323ee7ecb747ecbf7e7e4d03fa70828efcb`.
 the executable. The entries are `floor(16384 * cos(i * pi / 2048))` and
 `floor(atan(i / 512) * 2048 / pi)`. Rounding toward negative infinity
 matters for the second half of the cosine table. BCC compiles the arrays
-with `-zRTRIG_TEXT -zTCODE -zS`, placing them in TRIG_TEXT outside DGROUP.
+with `-zC_TEXT -zRTRIG_TEXT -zTCODE -zS`, placing them in TRIG_TEXT outside DGROUP.
 
 [The five routines](src/trig.c) use Borland register variables and inline
 8086 assembly. The additional `-k-` option allows the two trigonometric
@@ -507,7 +520,7 @@ drag bits.
 The 127 bytes at 4441:0000 through 4441:007E comprise the entire far
 data segment at FBOV index 33. [mstate.c](src/mstate.c) defines two
 cursor page records, two button states, cursor settings and five ILBM
-chunk identifiers. BCC uses `-zRMSTATE_TEXT -zTCODE -zS -a1` to keep
+chunk identifiers. BCC uses `-zRMSTATE_TEXT -zTFAR_DATA -zS -a1` to keep
 this data outside DGROUP and place the last three words immediately
 after the identifiers. The 16 bytes at DS:40E2 through DS:40F1 hold
 the default lower display height of 80, the callback guard and the
@@ -543,7 +556,7 @@ names, their near pointer tables and the parser's string literals.
 [The chunk state](src/chstate.c) occupies all 14 bytes of FBOV index 34
 at 4449:0000 through 4449:000D. It holds the depth, two child flags and
 two 32-bit payload positions. BCC places it outside DGROUP with
-`-zRCHSTATE_TEXT -zTCODE -zS -a1`. The scalar I/O entry pairs generate
+`-zRCHSTATE_TEXT -zTFAR_DATA -zS -a1`. The scalar I/O entry pairs generate
 identical instructions, so their signed and unsigned names are inferred
 from callers and entry order.
 
@@ -585,7 +598,7 @@ FBOV index 35 covers 1,036 bytes at 444A:0000 through 444A:040B.
 cached layout and 25 style slots. [defstyle.c](src/defstyle.c) supplies
 the default callbacks at 444A:03F0. Compiling it separately keeps all
 six far pointer relocations in one OMF record and reproduces their
-original order. Both objects use `-zRTSTATE_TEXT -zTCODE -zS -a1`.
+original order. Both objects use `-zRTSTATE_TEXT -zTFAR_DATA -zS -a1`.
 
 ### Segment 35E3 is complete
 
@@ -619,7 +632,7 @@ than once. The strings at DS:424E are `TAG:`, `ANM:` and `TAG:`.
 
 FBOV index 36 covers 14 bytes at 448B:0000 through 448B:000D.
 [animsize.c](src/animsize.c) supplies the seven command lengths in
-words, including each opcode. It uses `-zRANIMSIZE_TEXT -zTCODE -zS -a1`.
+words, including each opcode. It uses `-zRANIMSIZE_TEXT -zTFAR_DATA -zS -a1`.
 
 ### Segment 36A0 is complete
 
@@ -661,7 +674,7 @@ uninitialized pointer.
 
 FBOV index 37 covers 1,140 bytes at 448C:0000 through 448C:0473.
 [estate.c](src/estate.c) holds the 512 tab order slots, two indices and
-56 initial random words. It uses `-zRESTATE_TEXT -zTCODE -zS -a1`.
+56 initial random words. It uses `-zRESTATE_TEXT -zTFAR_DATA -zS -a1`.
 
 ### Segment 3908 is complete
 
@@ -696,10 +709,10 @@ BCC compiles the five modules as C under the shared name `IFACE.C`.
 The edit handler uses a seven-entry scan code table at 3908:1367.
 [edstate.c](src/edstate.c) holds the 26 bytes of shared editor state at
 44D4:0000 through 44D4:0019. Grouping the fields lets BCC reuse segment
-register loads. The compiler options are `-zREDSTATE_TEXT -zTCODE -zS -a1`.
+register loads. The compiler options are `-zREDSTATE_TEXT -zTFAR_DATA -zS -a1`.
 
 [classes.c](src/classes.c) rebuilds the count and six 18-byte class
-records at 422B:00D0 through 422B:013D with `-zRCLASSES_TEXT -zTCODE -zS -a1`.
+records at 422B:00D0 through 422B:013D with `-zRCLASSES_TEXT -zTFAR_DATA -zS -a1`.
 All 18 pointer relocations match in order. Segment 422B remains partial.
 The table still points to unrecovered loading and drawing callbacks in
 overlay 50 and a toggle handler in 1426.
@@ -728,7 +741,7 @@ so the name chosen for the runtime entry at 0000:2036 is inferred.
 
 The file picker stores names in tag group 5FC2. It rejects a second list
 until the first is released. [fstate.c](src/fstate.c) defines the four-byte
-far pointer at 44D6:0000 with `-zRFSTATE_TEXT -zTCODE -zS -a1`. The
+far pointer at 44D6:0000 with `-zR_FARDATA -zTFAR_DATA -zS -a1`. The
 verifier also checks all 24 bytes of literals at DS:4288 through DS:429F,
 including the repeated path separator and wildcard.
 
@@ -818,6 +831,49 @@ synthetic score with out-of-order tracks exercised device selection,
 sorting, copying, cleanup and rejection of unsupported devices. The
 resource, timer and stream services in 0000 and 0ADD remain external.
 The partial executable is still for comparison only.
+
+### Segment 405A is complete
+
+FBOV entries 27 and 28 have zero length. Entry 29 spans 405A:0002
+through 405A:1254 inclusive. All 4,691 bytes and all 29 MZ relocation
+records match in order. The segment SHA-256 is
+`6298c115b6d9f048b8af94e66020274eabce794895f1d423262cce7168ee5087`.
+
+[The OMF reader](tools/bc40/runtime.py) extracts the original object
+records from the supplied Borland C++ 4.0 `OVERLAY.LIB` in
+`Disk20.img` → `XLIB16.PAK`. [The build](tools/rebuild.py) passes those
+objects to TLINK 6.00 in the following order. The repository contains
+neither the library nor extracted objects.
+
+| CS range | Library member | Bytes | Relocations | Role |
+| --- | --- | ---: | ---: | --- |
+| 0002–08E7 | OVRMAN | 2,278 | 15 | Locate the executable, initialize the manager, load overlays and check return addresses |
+| 08E8–0D23 | OVRSWAP | 1,084 | 6 | Initialize expanded or extended memory and swap overlays |
+| 0D24–0D7E | OVRUSER | 91 | 5 | Prepare the overlay heap and run initialization at startup |
+| 0D7F–1252 | OVRDETEC | 1,236 | 3 | Detect and release EMS and extended memory, copy extended memory blocks |
+| 1253–1254 | OVRDATA | 2 | 0 | Provide default near and far returns |
+
+`main` calls `__OvrInitEms` at 405A:08E8. The runtime also calls
+`__OvrPrepare` at startup and `__OvrExit` at shutdown through the
+six-byte records at DS:61A6 and DS:61D6. The game overrides the library's
+zero buffer default with 0x500 paragraphs (20 KiB) at DS:034C.
+OVRHALT and OVRHP supply the error handler and far return in segment 0000.
+
+### Overlay information at 44D7 is complete
+
+FBOV entry 42 spans 44D7:0000 through 44D7:049F. All 1,184 bytes and
+96 ordered relocation records match. OVRDAT supplies the memory
+descriptors before OVRDATA. TLINK generates the 94 eight-byte segment
+records at 44F1:0000 and appends the name `tim.exe` and the DOS date.
+
+[The layout generator](tools/layout.py) declares each resident segment
+in order and uses word or paragraph alignment for gaps. Additional
+padding segments would change the directory length and the addresses
+used by OVRMAN. Data-only C modules use `-zC_TEXT` to merge their empty
+code sections into the resident runtime. Each of the 34 overlay stubs
+has a separate STUBSEG reservation. Their code, entry tables and
+overlay payloads remain unrecovered. The partial executable has an
+FBOV trailer with a zero-length payload.
 
 ### Extending the build
 

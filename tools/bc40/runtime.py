@@ -1,4 +1,4 @@
-"""Read the subset of 16-bit OMF used for code in the three tested Borland files."""
+"""Read 16-bit Borland OMF objects and library members."""
 import re
 from struct import unpack_from, pack_into
 
@@ -7,18 +7,49 @@ def word(data, at):
     return unpack_from('<H', data, at)[0]
 
 
-def records(path):
-    data = path.read_bytes()
+def record_spans(data):
+    """Yield the raw bounds of each record, skipping library page padding."""
+    if len(data) < 3:
+        raise ValueError('Missing OMF header')
     library = data[0] == 0xf0
     page = word(data, 1) + 3 if library else 1
     pos = page if library else 0
     while pos < len(data) and data[pos] not in (0, 0xf1):
         tag = data[pos]
+        if pos + 3 > len(data):
+            raise ValueError(f'Truncated OMF record at {pos:#x}')
         end = pos + 3 + word(data, pos + 1)
-        yield tag, data[pos+3:end-1]
+        if end > len(data) or end < pos + 4:
+            raise ValueError(f'Invalid OMF record at {pos:#x}')
+        yield pos, end
         pos = end
         if tag == 0x8a:  # MODEND, next member begins on a library page
             pos = (pos + page - 1) // page * page
+
+
+def records(path):
+    data = path.read_bytes()
+    for pos, end in record_spans(data):
+        yield data[pos], data[pos+3:end-1]
+
+
+def extract_members(path, members):
+    """Extract selected THEADR..MODEND records verbatim, including checksums."""
+    data = path.read_bytes()
+    if not data or data[0] != 0xf0:
+        raise ValueError(f'Expected OMF library: {path}')
+    missing = set(members)
+    name = None
+    for pos, end in record_spans(data):
+        if data[pos] == 0x80:
+            start = pos
+            name = data[pos+4:pos+4+data[pos+3]].decode('ascii')
+        elif data[pos] == 0x8a and name in missing:
+            (path.parent / (name + '.OBJ')).write_bytes(data[start:end])
+            missing.remove(name)
+            name = None
+    if missing:
+        raise ValueError(f'Missing members in {path.name}: {sorted(missing)}')
 
 
 def index(data, i):
