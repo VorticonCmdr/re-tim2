@@ -24,12 +24,12 @@ python3 -B tools/tim2.py --calls
 
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The tables in 211B and far data in
-422B, 4441, 4449, 444A, 448B, 448C and 44D4 use additional compiler options
+422B, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional compiler options
 described below.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the fifteen complete code segments,
-six complete far data segments and the widget class table in 422B, it
+locations of DOS relocation words. For the sixteen complete code segments,
+seven complete far data segments and the widget class table in 422B, it
 checks the entire byte range and the encoding and order of each relocation
 record. A mismatch fails the build.
 
@@ -110,7 +110,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/editbox.c and switch table | 3EDD8–3FA7A | 6 | 3,235 |
 | src/movewin.c | 3FA7B–3FB0E | 1 | 148 |
 | src/adjust.c | 3FB0F–3FBFD | 1 | 239 |
-| **Game code segments, including tables** | | **751** | **156,811** |
+| src/chdir.c | 3FBFE–3FC69 | 1 | 108 |
+| src/filelist.c | 3FC6A–40043 | 2 | 986 |
+| src/getdir.c | 40044–40082 | 1 | 63 |
+| src/remove.c | 40083–400BA | 1 | 56 |
+| src/rename.c | 400BB–40111 | 1 | 87 |
+| src/drive.c | 40112–4017E | 1 | 109 |
+| **Game code segments, including tables** | | **758** | **158,220** |
 | src/classes.c | 47780–477ED | | 110 |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
@@ -119,6 +125,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/animsize.c | 49CB0–49CBD | | 14 |
 | src/estate.c | 49CC0–4A133 | | 1,140 |
 | src/edstate.c | 4A140–4A159 | | 26 |
+| src/fstate.c | 4A160–4A163 | | 4 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
@@ -132,9 +139,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | Animation chunk tags | 4F39E–4F3AC | | 15 |
 | Recording, replay and keymap file modes, stream buffer pointer and name | 4F3AE–4F3CA | | 29 |
 | Interface chunk tag and default edit text | 4F3CC–4F3D7 | | 12 |
+| Drive, directory and wildcard strings | 4F3D8–4F3EF | | 24 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,280 relocation sites in the partial link match. The Borland startup
+All 2,322 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -664,6 +672,34 @@ records at 422B:00D0 through 422B:013D with `-zRCLASSES_TEXT -zTCODE -zS -a1`.
 All 18 pointer relocations match in order. Segment 422B remains partial.
 The table still points to unrecovered loading and drawing callbacks in
 overlay 50 and a toggle handler in 1426.
+
+### Segment 3A7F is complete
+
+FBOV index 24 spans 3A7F:000E through 3A7F:058E inclusive. All seven
+routines, 1,409 bytes and 42 ordered MZ relocation records match.
+The SHA-256 of the linked segment is
+`20594b0e1f7c5693a65cd756f972c000efcbf2c17936277048e9a370b413ddb5`.
+
+| Address | Source | Behavior |
+| --- | --- | --- |
+| 3A7F:000E | [chdir.c](src/chdir.c) | Change directory or select a drive by letter |
+| 3A7F:007A | [filelist.c](src/filelist.c) | Collect drive labels, directories and matching files, then optionally sort by name or extension |
+| 3A7F:040D | filelist.c | Clear the tags and release the pointer array |
+| 3A7F:0454 | [getdir.c](src/getdir.c) | Copy the current directory of a requested drive into a far buffer |
+| 3A7F:0493 | [remove.c](src/remove.c) | Delete a file and return success as 1 |
+| 3A7F:04CB | [rename.c](src/rename.c) | Rename a file and return success as 1 |
+| 3A7F:0522 | [drive.c](src/drive.c) | Query DOS and MSCDEX for fixed, removable, remote and CD-ROM drives |
+
+BCC compiles the six modules under the shared name `FILES.C`. Only the
+drive probe uses inline assembly. Paths retain the original 80-byte near
+buffers. Borland's `remove` and `unlink` have identical code in `CM.LIB`,
+so the name chosen for the runtime entry at 0000:2036 is inferred.
+
+The file picker stores names in tag group 5FC2. It rejects a second list
+until the first is released. [fstate.c](src/fstate.c) defines the four-byte
+far pointer at 44D6:0000 with `-zRFSTATE_TEXT -zTCODE -zS -a1`. The
+verifier also checks all 24 bytes of literals at DS:4288 through DS:429F,
+including the repeated path separator and wildcard.
 
 ### Extending the build
 

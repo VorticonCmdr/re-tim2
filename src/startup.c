@@ -1,5 +1,6 @@
 /* 1436:0485. A zero argument only requests exit from the main loop. */
 #include "ems.h"
+#include "files.h"
 #include "config.h"
 #include "sound.h"
 extern int quit_requested;
@@ -11,7 +12,6 @@ void stop_video(void);
 void restore_video(void);
 int printf(const char *, ...);
 char *build_path(const char far *);
-int remove_file(const char far *);
 void exit(int);
 
 void shutdown(int now)
@@ -130,7 +130,6 @@ int calibrate(void)
 
 /* 1436:06F3 */
 extern char path_buffer[], base_path[];
-char far *far_copy(char far *, const char far *);
 char far *far_append(char far *, const char far *);
 
 char *build_path(const char far *name)
@@ -142,8 +141,6 @@ char *build_path(const char far *name)
 
 extern char config_path[], temp_path[];
 char far *far_rfind(char far *, char);
-int get_directory(int drive, char far *path);
-int change_directory(const char far *);
 char cd_drive(void);
 int toupper(int);
 void config_step(int);

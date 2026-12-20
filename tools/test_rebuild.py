@@ -52,12 +52,14 @@ class LayoutTests(unittest.TestCase):
             (21, (0x35e3, 3, 0xbd7), (3028, 68)),
             (22, (0x36a0, 7, 0x268a), (9859, 108)),
             (23, (0x3908, 10, 0x177e), (6004, 133)),
+            (24, (0x3a7f, 0xe, 0x58f), (1409, 42)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
             (35, (0x444a, 0, 0x40c), (1036, 6)),
             (36, (0x448b, 0, 0xe), (14, 0)),
             (37, (0x448c, 0, 0x474), (1140, 0)),
             (38, (0x44d4, 0, 0x1a), (26, 0)),
+            (39, (0x44d6, 0, 4), (4, 0)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -551,6 +553,27 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'relocation encoding or order'):
             check_ordered_range(self.image, bad, *table)
 
+    def test_file_functions(self):
+        entries = self.check_function_map(24, 7)
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x3a7f]
+        self.assertEqual(len(calls), 23)
+        self.assertEqual({off: entries[off] for off in calls}, {
+            0x000e: 'CHANGE_DIRECTORY', 0x007a: 'LIST_FILES', 0x040d: 'FREE_FILE_LIST',
+            0x0454: 'GET_DIRECTORY', 0x0493: 'REMOVE_FILE', 0x04cb: 'RENAME_FILE',
+            0x0522: 'DRIVE_TYPE',
+        })
+
+    def test_file_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        compare(self.image, linked, [('file data', 0x4f3d8, 0x4f3f0)])
+        ds = base + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x4288:ds+0x42a0],
+                         b'[?:]\0\\\0*.*\0<..>\0>\0\\\0*.*\0')
+        self.assertEqual(self.map_entries(39), {0: 'FILE_NAMES'})
+        state = base + self.image.segments[39].base
+        self.assertEqual(linked[state:state+4], bytes(4))
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
@@ -558,7 +581,7 @@ class LayoutTests(unittest.TestCase):
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
-                                 (35, 0x444a)]:
+                                 (24, 0x3a7f), (35, 0x444a)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -586,12 +609,14 @@ class LayoutTests(unittest.TestCase):
             (21, '35E3', 0x3b233, 0x3be06),
             (22, '36A0', 0x3be07, 0x3e489),
             (23, '3908', 0x3e48a, 0x3fbfd),
+            (24, '3A7F', 0x3fbfe, 0x4017e),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
             (35, '444A', 0x498a0, 0x49cab),
             (36, '448B', 0x49cb0, 0x49cbd),
             (37, '448C', 0x49cc0, 0x4a133),
             (38, '44D4', 0x4a140, 0x4a159),
+            (39, '44D6', 0x4a160, 0x4a163),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

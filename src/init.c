@@ -1,5 +1,6 @@
 /* 1436:00AF and 1436:03DA. Near handles and far resource pointers. */
 #include "ems.h"
+#include "files.h"
 #include "config.h"
 #include "sound.h"
 #include "field.h"
@@ -38,7 +39,6 @@ int init_mouse(int, unsigned);
 void mouse_speed(int);
 int mouse_position(int, int);
 int cursor_mode(int, int);
-int get_directory(int, char far *);
 char cd_drive(void);
 int toupper(int);
 void cd_015c(int);
@@ -53,7 +53,6 @@ void ov51_34(void);
 void init_holidays(void);
 void ov67_98(int);
 void *calloc(unsigned, unsigned);
-char far *far_copy(char far *, const char far *);
 void *fopen(const char *, const char *);
 int fclose(void *);
 

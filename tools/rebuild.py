@@ -139,6 +139,7 @@ def check(work, image):
     ranges.append(('anim tags', 0x4f39e, 0x4f3ad))
     ranges.append(('event data', 0x4f3ae, 0x4f3cb))
     ranges.append(('iface data', 0x4f3cc, 0x4f3d8))
+    ranges.append(('file data', 0x4f3d8, 0x4f3f0))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
@@ -151,8 +152,8 @@ def check(work, image):
     for unit in UNITS[31][1]:
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
-    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23,
-                  33, 34, 35, 36, 37, 38):
+    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+                  33, 34, 35, 36, 37, 38, 39):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')

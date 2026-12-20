@@ -189,6 +189,14 @@ UNITS = {
         ('movewin', 0x3fa7b, 0x3fb0f),
         ('adjust', 0x3fb0f, 0x3fbfe),
     ]),
+    24: ('FILES', [
+        ('chdir', 0x3fbfe, 0x3fc6a),
+        ('filelist', 0x3fc6a, 0x40044),
+        ('getdir', 0x40044, 0x40083),
+        ('remove', 0x40083, 0x400bb),
+        ('rename', 0x400bb, 0x40112),
+        ('drive', 0x40112, 0x4017f),
+    ]),
     31: ('CLASSES', [('classes', 0x47780, 0x477ee)]),
     33: ('MSTATE', [('mstate', 0x49810, 0x4988f)]),
     34: ('CHSTATE', [('chstate', 0x49890, 0x4989e)]),
@@ -199,6 +207,7 @@ UNITS = {
     36: ('ANIMSIZE', [('animsize', 0x49cb0, 0x49cbe)]),
     37: ('ESTATE', [('estate', 0x49cc0, 0x4a134)]),
     38: ('EDSTATE', [('edstate', 0x4a140, 0x4a15a)]),
+    39: ('FSTATE', [('fstate', 0x4a160, 0x4a164)]),
 }
 
 # Publics for missing modules only. New definitions must replace their labels.
@@ -212,6 +221,8 @@ CODE = {
         '_resource_seek': 0xe6d, '_resource_tell': 0xf2a, '_read_byte': 0xfdc,
         '_resource_write': 0x10d5, '_write_byte': 0x1135, '_malloc': 0x127a,
         '_calloc': 0x12bf, '_free': 0x130c, '__abort': 0x13f1, '___ErrorMessage': 0x173e,
+        '_chdir': 0x147f, '_setdisk': 0x18a4, '_remove': 0x2036,
+        '_findfirst': 0x3f20, '_findnext': 0x3f57, '__getdcwd': 0x4906, '_rename': 0x516a,
         '_exit': 0x17bf, '__exit': 0x17d2, 'F_LXMUL@': 0x180a, 'F_SCOPY@': 0x1842,
         '_getdate': 0x185e, 'F_LDIV@': 0x18f0, '_divide_long': 0x18f0, 'F_LXLSH@': 0x199e,
         '_shift_left_long': 0x199e, 'F_LXRSH@': 0x19bf, '_shift_right_long': 0x19bf,
@@ -245,7 +256,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa},
-    24: {'_change_directory': 0xe, '_get_directory': 0x454, '_remove_file': 0x493},
     25: {'_read_frames': 0x66e, '_free_frames': 0x9cc, '_count_frames': 0x9dc, '_draw_bitmap': 0x9fc,
          '_draw_tile': 0xa92},
     26: {'_driver_release': 0x32e3, '_driver_stop': 0x3421, '_driver_volume': 0x35c3,
@@ -465,6 +475,6 @@ def generate(work, image):
         ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
     ])
     objects.insert(1, 'PREFIX')
-    specs.append(('_DATA', 'DATA', 0x61a6-0x4288, {}))
+    specs.append(('_DATA', 'DATA', 0x61a6-0x42a0, {}))
     flush()
     return objects
