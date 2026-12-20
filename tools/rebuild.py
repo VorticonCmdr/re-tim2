@@ -91,22 +91,26 @@ def compare(image, linked, ranges):
     return len(relocs)
 
 
-def check_segment(image, linked, index):
-    """Check a complete segment independently of the object boundaries."""
-    seg = image.segments[index]
-    start = seg.base + seg.start
-    end = seg.base + seg.end
-    name = f'{seg.paragraph:04X}'
-    compare(image, linked, [(name, image.header + start, image.header + end)])
+def check_ordered_range(image, linked, name, first, last):
+    """Compare a file range and its relocation records in linker order."""
+    compare(image, linked, [(name, first, last)])
 
     def entries(data):
         return [(off, para) for off, para in relocation_records(data)
-                if start <= para * 16 + off < end]
+                if first <= image.header + para * 16 + off < last]
 
     expected = entries(image.data)
     if entries(linked) != expected:
         raise ValueError(f'{name}: MZ relocation encoding or order differs')
-    return end - start, len(expected)
+    return last - first, len(expected)
+
+
+def check_segment(image, linked, index):
+    """Check a complete segment independently of the object boundaries."""
+    seg = image.segments[index]
+    base = image.header + seg.base
+    return check_ordered_range(image, linked, f'{seg.paragraph:04X}',
+                               base + seg.start, base + seg.end)
 
 
 def check(work, image):
@@ -134,6 +138,7 @@ def check(work, image):
     ranges.append(('text data', 0x4f396, 0x4f39d))
     ranges.append(('anim tags', 0x4f39e, 0x4f3ad))
     ranges.append(('event data', 0x4f3ae, 0x4f3cb))
+    ranges.append(('iface data', 0x4f3cc, 0x4f3d8))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
@@ -142,7 +147,12 @@ def check(work, image):
         raise ValueError('Unexpected relocation outside the recovered regions')
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 33, 34, 35, 36, 37):
+    # Only the widget class table has been recovered in 422B.
+    for unit in UNITS[31][1]:
+        size, records = check_ordered_range(image, linked, *unit)
+        print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
+    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23,
+                  33, 34, 35, 36, 37, 38):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')

@@ -1,18 +1,8 @@
 /* 226E:0004. Goal strip and two-player scoreboard. */
 #include "turns.h"
 
-typedef struct WidgetClass {
-    char unknown00[8];
-    void (*draw)(WidgetPtr);
-    int (*callback)(WidgetPtr, int);
-    int size;
-} WidgetClass;
-
-typedef char check_class_size[sizeof(WidgetClass) == 18 ? 1 : -1];
-
 extern WidgetClass far widget_types[];
 extern int widget_group, level_dirty, video_rows, player, timed_ticks, bar_hidden;
-void set_widget_frame(int, int);
 void draw_goal_widget(WidgetPtr);
 
 void init_goal_bar(void)
@@ -82,7 +72,7 @@ void draw_goal_widget(WidgetPtr w)
    below use this callback. */
 int update_digit(WidgetPtr w, int event)
 {
-    Digit far *data;
+    WidgetAnim far *data;
     int value;
 
     (void)event;
@@ -93,7 +83,7 @@ int update_digit(WidgetPtr w, int event)
     case 9008: value = (unsigned)timed_ticks / 60 % 10; break;
     case 9009: value = (unsigned)timed_ticks / 6 % 10; break;
     }
-    data = (Digit far *)(w + 1);
+    data = (WidgetAnim far *)(w + 1);
     if (data->frame != value) {
         data->frame = value;
         if (!bar_hidden)
@@ -115,7 +105,7 @@ void update_scoreboard(void)
 
 void set_player_banner(void)
 {
-    int anim = ((Digit far *)(find_widget(9002) + 1))->animation;
+    int anim = ((WidgetAnim far *)(find_widget(9002) + 1))->animation;
     set_widget_frame(9002, anim_start(anim, player + 3));
 }
 
@@ -132,14 +122,7 @@ void refresh_turn_clock(void)
 /* 226E:0336. Temporarily replace the goal text with a type 4 editor. */
 typedef struct GoalEditor {
     Widget w;
-    int unknown28, unknown2a;
-    char unknown2c[8];
-    int style, font;
-    Rect bounds;
-    int colors, spacing;
-    char far *text;
-    int limit, unknown4a;
-    int base_style, base_spacing, base_font;
+    EditWidget edit;
 } GoalEditor;
 
 typedef char check_editor_size[sizeof(GoalEditor) == 82 ? 1 : -1];
@@ -147,7 +130,7 @@ typedef char check_editor_size[sizeof(GoalEditor) == 82 ? 1 : -1];
 extern GoalEditor editor;
 extern Rect edit_damage[2];
 extern char level_goal[400];
-extern int far edit_update[2];
+extern EditState far edit_state;
 extern int editing_goal, state_6716, turn, level_state, mode_flag;
 extern int work_page, page_base, system_font, mouse_visible, restrict_mouse;
 
@@ -206,21 +189,21 @@ int edit_goal(int force)
     editor.w.callback = widget_types[4].callback;
     editor.w.flags = 0;
     editor.w.dirty = 2;
-    editor.unknown28 = 0;
-    editor.unknown2a = 3;
-    editor.base_style = 0;
-    editor.base_spacing = 5;
-    editor.base_font = system_font;
-    editor.style = editor.base_style;
-    editor.font = editor.base_font;
-    editor.spacing = editor.base_spacing;
-    editor.bounds.x = editor.w.bounds.x;
-    editor.bounds.y = editor.w.bounds.y;
-    editor.bounds.w = editor.w.bounds.w;
-    editor.bounds.h = editor.w.bounds.h;
-    editor.colors = 0x702;
-    editor.text = level_goal;
-    editor.limit = sizeof(level_goal);
+    editor.edit.anim.animation = 0;
+    editor.edit.anim.start = 3;
+    editor.edit.active_style = 0;
+    editor.edit.active_color = 5;
+    editor.edit.active_font = system_font;
+    editor.edit.box.style = editor.edit.active_style;
+    editor.edit.box.font = editor.edit.active_font;
+    editor.edit.box.color = editor.edit.active_color;
+    editor.edit.box.x = editor.w.bounds.x;
+    editor.edit.box.y = editor.w.bounds.y;
+    editor.edit.box.w = editor.w.bounds.w;
+    editor.edit.box.h = editor.w.bounds.h;
+    editor.edit.box.flags = 0x702;
+    editor.edit.box.text = level_goal;
+    editor.edit.box.limit = sizeof(level_goal);
     w = &editor.w;
     add_widget(w);
     key_down = scan_code = key_code = 0;
@@ -233,7 +216,7 @@ int edit_goal(int force)
             level_state = 1;
         draw_page = game_page;
         w->draw(w);
-        if (edit_update[0] || edit_update[1]) {
+        if (edit_state.update[0] || edit_state.update[1]) {
             work_page = game_page;
             draw_page = 0xa000;
             if (mouse_visible)

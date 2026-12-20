@@ -4,7 +4,7 @@ from struct import pack, pack_into
 import unittest
 
 from layout import CODE, UNITS
-from rebuild import check_segment, compare
+from rebuild import check_ordered_range, check_segment, compare
 from tim2 import Image, ROOT, relocation_records, word
 from trigtab import arctangent, cosine
 
@@ -51,11 +51,13 @@ class LayoutTests(unittest.TestCase):
             (20, (0x33d1, 6, 0x2123), (8477, 130)),
             (21, (0x35e3, 3, 0xbd7), (3028, 68)),
             (22, (0x36a0, 7, 0x268a), (9859, 108)),
+            (23, (0x3908, 10, 0x177e), (6004, 133)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
             (35, (0x444a, 0, 0x40c), (1036, 6)),
             (36, (0x448b, 0, 0xe), (14, 0)),
             (37, (0x448c, 0, 0x474), (1140, 0)),
+            (38, (0x44d4, 0, 0x1a), (26, 0)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -492,13 +494,71 @@ class LayoutTests(unittest.TestCase):
         state = base + self.image.segments[37].base
         self.assertEqual(linked[state:state+0x404], bytes(1024) + pack('<HH', 24, 55))
 
+    def test_interface_functions(self):
+        entries = self.check_function_map(23, 18)
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x3908]
+        self.assertEqual(len(calls), 141)
+        self.assertEqual({off: entries[off] for off in calls}, {
+            0x000a: 'LOAD_INTERFACE', 0x03c5: 'UNLOAD_INTERFACE', 0x04b7: 'WIDGET_BOUNDS',
+            0x067c: 'SET_WIDGET_FRAME', 0x06b3: 'DRAW_WIDGET_FRAME', 0x0721: 'BIND_WIDGET',
+            0x082b: 'INIT_BUTTON', 0x0958: 'INIT_EDIT', 0x1375: 'DRAW_EDIT',
+            0x155d: 'SET_EDIT_TEXT', 0x15bc: 'SET_EDIT_FONT', 0x15fb: 'MOVE_INTERFACE',
+            0x168f: 'ADJUST_WIDGETS',
+        })
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        start = word(linked, 8) * 16 + self.image.segments[23].base
+        # Scan codes 77 through 83 include Right, End, Down, Page Down and Delete.
+        self.assertEqual(linked[start+0x1367:start+0x1375],
+                         pack('<7H', 0xe92, 0xf6c, 0xdde, 0xe11, 0xdde, 0xf6c, 0xf2d))
+
+    def test_interface_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        compare(self.image, linked, [('iface data', 0x4f3cc, 0x4f3d8)])
+        ds = base + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x427c:ds+0x4288], b'ITF:\0\0' + b'00000\0')
+        self.assertEqual(self.map_entries(38), {0: 'EDIT_STATE'})
+        state = base + self.image.segments[38].base
+        self.assertEqual(linked[state:state+26], bytes(26))
+
+    def test_widget_classes(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        table = ('classes', 0x47780, 0x477ee)
+        self.assertEqual(check_ordered_range(self.image, linked, *table), (110, 18))
+        # The table shares 422B with unrecovered cursor and style data.
+        self.assertEqual(self.map_entries(31), {
+            0: 'CURSOR_POINTS', 0xd0: 'WIDGET_TYPE_COUNT', 0xd2: 'WIDGET_TYPES',
+            0x140: 'SHADOW_STYLE', 0x15c: 'HIGHLIGHT_STYLE',
+        })
+        start = word(linked, 8) * 16 + self.image.segments[31].base
+        self.assertEqual(word(linked, start+0xd0), 6)
+        entries = self.map_entries(23)
+        for i, size in enumerate([20, 12, 12, 14, 42, 12]):
+            record = start + 0xd2 + i * 18
+            self.assertEqual(word(linked, record+16), size)
+            if i == 3:
+                self.assertEqual(linked[record+12:record+16], pack('<HH', 10, 0x1426))
+            else:
+                self.assertEqual(word(linked, record+14), 0x3908)
+                self.assertEqual(entries[word(linked, record+12)],
+                                 {0: 'CUSTOM_EVENT', 4: 'EDIT_EVENT'}.get(i, 'BUTTON_EVENT_HANDLER'))
+        # Reordering two pointers must fail even though all relocation sites are present.
+        sites = [word(linked, 24) + 4*i for i, (off, para) in enumerate(relocation_records(linked))
+                 if para == 0x422b and 0xd0 <= off < 0x13e]
+        a, b = sites[:2]
+        bad = bytearray(linked)
+        bad[a:a+4], bad[b:b+4] = bad[b:b+4], bad[a:a+4]
+        with self.assertRaisesRegex(ValueError, 'relocation encoding or order'):
+            check_ordered_range(self.image, bad, *table)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
         for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
-                                 (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (35, 0x444a)]:
+                                 (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
+                                 (35, 0x444a)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -525,11 +585,13 @@ class LayoutTests(unittest.TestCase):
             (20, '33D1', 0x39116, 0x3b232),
             (21, '35E3', 0x3b233, 0x3be06),
             (22, '36A0', 0x3be07, 0x3e489),
+            (23, '3908', 0x3e48a, 0x3fbfd),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
             (35, '444A', 0x498a0, 0x49cab),
             (36, '448B', 0x49cb0, 0x49cbd),
             (37, '448C', 0x49cc0, 0x4a133),
+            (38, '44D4', 0x4a140, 0x4a159),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

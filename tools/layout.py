@@ -182,6 +182,14 @@ UNITS = {
         ('stream', 0x3dcf1, 0x3e243),
         ('keymap', 0x3e243, 0x3e48a),
     ]),
+    23: ('IFACE', [
+        ('iface', 0x3e48a, 0x3eba1),
+        ('buttons', 0x3eba1, 0x3edd8),
+        ('editbox', 0x3edd8, 0x3fa7b),
+        ('movewin', 0x3fa7b, 0x3fb0f),
+        ('adjust', 0x3fb0f, 0x3fbfe),
+    ]),
+    31: ('CLASSES', [('classes', 0x47780, 0x477ee)]),
     33: ('MSTATE', [('mstate', 0x49810, 0x4988f)]),
     34: ('CHSTATE', [('chstate', 0x49890, 0x4989e)]),
     35: ('TSTATE', [
@@ -190,6 +198,7 @@ UNITS = {
     ]),
     36: ('ANIMSIZE', [('animsize', 0x49cb0, 0x49cbe)]),
     37: ('ESTATE', [('estate', 0x49cc0, 0x4a134)]),
+    38: ('EDSTATE', [('edstate', 0x4a140, 0x4a15a)]),
 }
 
 # Publics for missing modules only. New definitions must replace their labels.
@@ -235,8 +244,7 @@ CODE = {
         '_lock_resource': 0x6bd, '_unlock_resource': 0x6f6, '_set_resource_data': 0x917,
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
-    23: {'_load_interface': 0xa, '_unload_interface': 0x3c5, '_widget_bounds': 0x4b7,
-        '_set_widget_frame': 0x67c, '_bind_widget': 0x721, '_set_edit_text': 0x155d},
+    7: {'_toggle_event': 0xa},
     24: {'_change_directory': 0xe, '_get_directory': 0x454, '_remove_file': 0x493},
     25: {'_read_frames': 0x66e, '_free_frames': 0x9cc, '_count_frames': 0x9dc, '_draw_bitmap': 0x9fc,
          '_draw_tile': 0xa92},
@@ -244,12 +252,12 @@ CODE = {
         '_driver_position': 0x35df, '_driver_load': 0x3687, '_driver_play': 0x3a2e,
         '_start_drivers': 0x3c20, '_stop_drivers': 0x3cdc, '_resize_block': 0x3f6f},
     29: {'__OvrInitEms': 0x8e8},
-    31: {'_cursor_points': 0x0, '_widget_types': 0xd2, '_shadow_style': 0x140,
+    31: {'_cursor_points': 0x0, '_shadow_style': 0x140,
         '_highlight_style': 0x15c},
     32: {'_bitmap_banks': 0, '_bitmap_cache': 0x70},
-    38: {'_edit_update': 0xe},
     49: {'_resolve_motion': 0x5c, '_limit_velocity': 0x7a, '_update_view': 0x7f},
-    50: {'_run_dialog': 0x3e, '_show_dialog': 0x43, '_ov50_61': 0x61, '_ov50_66': 0x66,
+    50: {'_load_control': 0x20, '_paint_editor': 0x4d, '_paint_control': 0x52,
+        '_run_dialog': 0x3e, '_show_dialog': 0x43, '_ov50_61': 0x61, '_ov50_66': 0x66,
         '_ov50_6b': 0x6b, '_ov50_70': 0x70, '_close_dialog': 0x75},
     51: {'_ov51_2a': 0x2a, '_ov51_2f': 0x2f, '_ov51_34': 0x34, '_ov51_39': 0x39},
     52: {'_show_menu': 0x34},
@@ -317,7 +325,8 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_drag_b': 0x6c35, '_drag_c': 0x6c39, '_round_index': 0x6c3d, '_score_a': 0x6c3f,
        '_score_b': 0x6c41, '_player': 0x6c45, '_timed_ticks': 0x6c47, '_timer_active': 0x6c49,
        '_name_a': 0x6c4b, '_name_b': 0x6c56, '_pool_active': 0x6c61, '_pool_free': 0x6c63,
-       '_turn': 0x6c65, '_part_frames': 0x6c69, '_part_anims': 0x6ca4, '_music_id': 0x6ed8,
+       '_turn': 0x6c65, '_part_frames': 0x6c69, '_part_anims': 0x6ca4, '_interface_count': 0x6ed6,
+       '_music_id': 0x6ed8,
        '_secondary_id': 0x6eda, '_sample_id': 0x6edc, '_sample_priority': 0x6ede,
        '_bank': 0x6ee0, '_sound_ready': 0x6ee2, '_queued': 0x6ee4, '_bank_name': 0x6ee6,
        '_music_available': 0x6f36, '_samples_available': 0x6f38, '_paused': 0x6f3a,
@@ -354,7 +363,7 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_record_file': 0x81b2, '_first_record': 0x81b4, '_stream_ticks': 0x81b6,
        '_streaming': 0x81ba, '_stream_id': 0x81bb, '_stream_size': 0x81bd,
        '_stream_priority': 0x81bf, '_stream_timer': 0x81c1, '_keymap': 0x81c4,
-       '_key_sequence': 0x81c8, '_key_length': 0x81d2}
+       '_key_sequence': 0x81c8, '_key_length': 0x81d2, '_interface_version': 0x81d4}
 
 
 def record(tag, body):
@@ -423,10 +432,13 @@ def generate(work, image):
         skip(start)
         name, units = UNITS.get(i, (f'SEG{i}', []))
         segment = '_TEXT' if i == 0 else name + '_TEXT'
-        labels = relative(CODE.get(i, {}), pos-seg.base)
+        # A recovered table may have unresolved symbols on either side.
+        labels = CODE.get(i, {})
         for obj, first, last in units:
-            if first != image.header + pos or labels:
-                specs.append((segment, 'CODE', first-image.header-pos, labels))
+            before = {k: v for k, v in labels.items() if seg.base + v < first - image.header}
+            if first != image.header + pos or before:
+                specs.append((segment, 'CODE', first-image.header-pos,
+                              relative(before, pos-seg.base)))
             if obj == 'type3':
                 # Per-type animation, anchor and geometry tables start at DS:3C72.
                 specs.append(('_DATA', 'DATA', 0x3c72-0x31e6, {}))
@@ -441,8 +453,8 @@ def generate(work, image):
                 flush()
             objects.append(obj.upper())
             pos = last-image.header
-            labels = {}
-        specs.append((segment, 'CODE', seg.base+seg.end-pos, labels))
+            labels = {k: v for k, v in labels.items() if k not in before}
+        specs.append((segment, 'CODE', seg.base+seg.end-pos, relative(labels, pos-seg.base)))
         pos = seg.base + seg.end
     skip(image.segments[83].base)
     # INIT and STARTUP literals occupy DS:0354..0454, followed by word alignment.
@@ -453,6 +465,6 @@ def generate(work, image):
         ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
     ])
     objects.insert(1, 'PREFIX')
-    specs.append(('_DATA', 'DATA', 0x61a6-0x427c, {}))
+    specs.append(('_DATA', 'DATA', 0x61a6-0x4288, {}))
     flush()
     return objects

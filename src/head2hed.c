@@ -12,8 +12,6 @@ char far *get_string(unsigned);
 char far *far_copy(char far *, const char far *);
 int sprintf(char *, const char *, ...);
 void select_default_cursor(void);
-void set_edit_text(int, char far *, int);
-int bind_widget(int, int (*)(WidgetPtr, int), void far *);
 void run_dialog(int *, void (*)(unsigned), int);
 void close_dialog(int, int, int, int);
 void match_event(unsigned);
@@ -147,7 +145,7 @@ done:
 
 int setup_digit(WidgetPtr w, int event)
 {
-    Digit far *data;
+    WidgetAnim far *data;
     int value;
 
     (void)event;
@@ -160,7 +158,7 @@ int setup_digit(WidgetPtr w, int event)
     case 3: value = draft_time_b / 600; break;
     case 4: value = draft_time_b / 60 % 10; break;
     }
-    data = (Digit far *)(w + 1);
+    data = (WidgetAnim far *)(w + 1);
     if (data->frame != value) {
         data->frame = value;
         w->dirty = 2;

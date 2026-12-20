@@ -24,12 +24,14 @@ python3 -B tools/tim2.py --calls
 
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The tables in 211B and far data in
-4441, 4449, 444A, 448B and 448C use additional compiler options described below.
+422B, 4441, 4449, 444A, 448B, 448C and 44D4 use additional compiler options
+described below.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the fourteen complete code segments
-and five far data segments, it checks the entire byte range and
-the encoding and order of each relocation record. A mismatch fails the build.
+locations of DOS relocation words. For the fifteen complete code segments,
+six complete far data segments and the widget class table in 422B, it
+checks the entire byte range and the encoding and order of each relocation
+record. A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
 reservations for missing code and data. Its companion PARTIAL.MAP lists
@@ -103,13 +105,20 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/record.c | 3DAD4–3DCF0 | 2 | 541 |
 | src/stream.c | 3DCF1–3E242 | 10 | 1,362 |
 | src/keymap.c | 3E243–3E489 | 3 | 583 |
-| **Game code segments, including tables** | | **733** | **150,807** |
+| src/iface.c | 3E48A–3EBA0 | 5 | 1,815 |
+| src/buttons.c | 3EBA1–3EDD7 | 5 | 567 |
+| src/editbox.c and switch table | 3EDD8–3FA7A | 6 | 3,235 |
+| src/movewin.c | 3FA7B–3FB0E | 1 | 148 |
+| src/adjust.c | 3FB0F–3FBFD | 1 | 239 |
+| **Game code segments, including tables** | | **751** | **156,811** |
+| src/classes.c | 47780–477ED | | 110 |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
 | src/tstate.c | 498A0–49C8F | | 1,008 |
 | src/defstyle.c | 49C90–49CAB | | 28 |
 | src/animsize.c | 49CB0–49CBD | | 14 |
 | src/estate.c | 49CC0–4A133 | | 1,140 |
+| src/edstate.c | 4A140–4A159 | | 26 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
@@ -122,9 +131,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | String table and font file modes | 4F396–4F39C | | 7 |
 | Animation chunk tags | 4F39E–4F3AC | | 15 |
 | Recording, replay and keymap file modes, stream buffer pointer and name | 4F3AE–4F3CA | | 29 |
+| Interface chunk tag and default edit text | 4F3CC–4F3D7 | | 12 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,129 relocation sites in the partial link match. The Borland startup
+All 2,280 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -613,6 +623,47 @@ uninitialized pointer.
 FBOV index 37 covers 1,140 bytes at 448C:0000 through 448C:0473.
 [estate.c](src/estate.c) holds the 512 tab order slots, two indices and
 56 initial random words. It uses `-zRESTATE_TEXT -zTCODE -zS -a1`.
+
+### Segment 3908 is complete
+
+FBOV index 23 spans 3908:000A through 3908:177D inclusive. All 18
+routines, 6,004 bytes and 133 ordered MZ relocation records match.
+The original and rebuilt segment have SHA-256
+`26f7badccf279da2dceeb6462015c5e952c8e01a2f52b09ceadd04d5e4372a88`.
+
+| Entry | Source | Behavior |
+| --- | --- | --- |
+| 3908:000A | [iface.c](src/iface.c) | Load an interface, resolve animation markers and register its widgets |
+| 3908:03C5 | iface.c | Remove the group and release its animation and storage |
+| 3908:04B7 | iface.c | Compute animation bounds for a widget or group |
+| 3908:067C | iface.c | Select the starting frame and draw the current frame |
+| 3908:0721 | [buttons.c](src/buttons.c) | Bind and dispatch custom input and drawing callbacks |
+| 3908:082B | buttons.c | Initialize buttons and handle animation, hover and mouse capture |
+| 3908:0958 | [editbox.c](src/editbox.c) | Initialize a text field from the interface record or defaults |
+| 3908:0A8F | editbox.c | Handle focus, caret movement, character filters and text changes |
+| 3908:1375 | editbox.c | Draw the editor, text and caret |
+| 3908:1524 | editbox.c | Get or replace the text buffer and set the font |
+| 3908:15FB | [movewin.c](src/movewin.c) | Move the entire group and its text fields |
+| 3908:168F | [adjust.c](src/adjust.c) | Adjust selected coordinates and dimensions by widget ID |
+
+The `ITF:` loader checks the `TB` signature and accepts versions through
+1103. A list of widget types precedes the records. The loader uses it to
+size one allocation for the 40-byte headers and class-specific data.
+Version 1102 added animation offsets and 1103 added a per-widget animation
+switch. The installed `RESOURCE.001` contains 40 interface chunks with
+423 widgets across all six classes.
+
+BCC compiles the five modules as C under the shared name `IFACE.C`.
+The edit handler uses a seven-entry scan code table at 3908:1367.
+[edstate.c](src/edstate.c) holds the 26 bytes of shared editor state at
+44D4:0000 through 44D4:0019. Grouping the fields lets BCC reuse segment
+register loads. The compiler options are `-zREDSTATE_TEXT -zTCODE -zS -a1`.
+
+[classes.c](src/classes.c) rebuilds the count and six 18-byte class
+records at 422B:00D0 through 422B:013D with `-zRCLASSES_TEXT -zTCODE -zS -a1`.
+All 18 pointer relocations match in order. Segment 422B remains partial.
+The table still points to unrecovered loading and drawing callbacks in
+overlay 50 and a toggle handler in 1426.
 
 ### Extending the build
 

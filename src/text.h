@@ -26,7 +26,8 @@ typedef struct TextBox {
     unsigned flags;
     int color;
     Text text;
-    int unknown, skip;
+    unsigned limit;
+    int skip;
 } TextBox;
 typedef TextBox far *Box;
 typedef struct TextLayout {

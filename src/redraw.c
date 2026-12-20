@@ -1,10 +1,9 @@
 /* 1562:01CD. Clipping, field and widget drawing, and frame presentation. */
 #include "sound.h"
-#include "events.h"
+#include "iface.h"
 
 extern int page_base, work_page, widget_group, frame_number, level_state;
 void mouse_rect(int, int, int, int);
-void widget_bounds(int, int, Rect far *);
 void ov51_2f(int, int, int);
 void ov65_48(void);
 void select_default_cursor(void);
