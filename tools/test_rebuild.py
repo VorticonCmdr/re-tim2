@@ -38,6 +38,7 @@ class LayoutTests(unittest.TestCase):
             (8, (0x1436, 6, 0x12c2), (4796, 182)),
             (9, (0x1562, 2, 0x4cf7), (19701, 181)),
             (10, (0x1a31, 7, 0x57c6), (22463, 78)),
+            (11, (0x1fad, 6, 0x16e9), (5859, 100)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -93,10 +94,48 @@ class LayoutTests(unittest.TestCase):
         ]:
             self.assertEqual(entries[offset], name)
 
+    def test_sound_and_geometry_functions(self):
+        entries = self.check_function_map(11, 28)
+        calls = {off for _, seg, off in self.image.calls() if seg == 0x1fad}
+        self.assertEqual(len(calls), 20)
+        self.assertTrue(calls <= entries.keys())
+        for offset, name in [
+            (0x0006, 'INIT_TEXT_STYLES'), (0x00fc, 'OPEN_SOUND'),
+            (0x01de, 'STOP_SOUND'), (0x02b4, 'LOAD_SOUND'),
+            (0x0464, 'PLAY_SOUND'), (0x075d, 'SOUND_ENABLED'),
+            (0x0997, 'ENQUEUE_SOUND'), (0x0ac9, 'PROCESS_SOUNDS'),
+            (0x0d66, 'SOUND_PRIORITY'), (0x0da5, 'INIT_SOUND_POOLS'),
+            (0x0fa8, 'ALLOC_SOUND'), (0x11b4, 'FREE_SOUND'),
+            (0x12a6, 'ROTATE_VECTOR'), (0x1342, 'VECTOR_ANGLE'),
+            (0x1463, 'BETWEEN'), (0x149f, 'INTERSECT_EDGES'),
+            (0x16b0, 'ADJUST_EDGE'),
+        ]:
+            self.assertEqual(entries[offset], name)
+
+        # The installed style records contain far pointers to the two
+        # drawing callbacks. They are outside the rebuilt code segment.
+        styles = self.image.segments[31].base
+        for offset, name in [(0x140, 'DRAW_SHADOW'), (0x15c, 'DRAW_HIGHLIGHT')]:
+            ptr = self.image.header + styles + offset
+            self.assertIn(styles + offset + 2, self.image.relocs)
+            self.assertEqual(word(self.image.data, ptr + 2), 0x1fad)
+            self.assertEqual(entries[word(self.image.data, ptr)], name)
+
+    def test_sound_data(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        ranges = [('sound data', 0x4e226, 0x4e2dc)]
+        compare(self.image, linked, ranges)
+        # DS:318A points to the default cache list at DS:3180.
+        ptr = word(linked, 8) * 16 + 0x4e2da - self.image.header
+        self.assertEqual(word(linked, ptr), 0x3180)
+        linked[ptr] ^= 1
+        with self.assertRaisesRegex(ValueError, 'sound data at 0x4e2da'):
+            compare(self.image, linked, ranges)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
-        for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31)]:
+        for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31), (11, 0x1fad)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -112,6 +151,7 @@ class LayoutTests(unittest.TestCase):
         for index, paragraph, first, last in [
             (9, '1562', 0x1aa22, 0x1f716),
             (10, '1A31', 0x1f717, 0x24ed5),
+            (11, '1FAD', 0x24ed6, 0x265b8),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

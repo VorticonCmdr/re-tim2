@@ -1,10 +1,6 @@
 /* 1A31:366F. Collision normals, connections and fixed-point motion. */
 #include "sim.h"
 
-void adjust_edge(Edge *);
-int trig_x(int);
-int trig_y(int);
-long signed_product(int, int);
 void limit_velocity(PartPtr);
 
 void vertex_angles(PartPtr p)

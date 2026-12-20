@@ -4,16 +4,16 @@ from struct import pack
 # Segment IDs are indices into the FBOV table. Offsets are relative to the
 # segment paragraph. Compile fragments under a common name to share one CS.
 # TLINK emits relocations in reverse order per OMF data record. Their
-# boundaries help identify compilation units in 1436, 1562 and 1A31.
+# boundaries help identify compilation units in 1436, 1562, 1A31 and 1FAD.
 SOURCES = {
     'main': ('main', 'init', 'startup'),
     'input': ('input', 'redraw', 'frame'),
     'links': ('regions', 'links', 'damage', 'layers', 'bounds'),
     'render': ('preview', 'render', 'sprites', 'handles'),
     'interact': ('interact', 'joints', 'types', 'corners', 'nearby'),
-    'manage': ('overlap', 'pick', 'edit', 'connect', 'lists', 'clone', 'physics', 'tension', 'history', 'calendar'),
+    'manage': ('overlap', 'pick', 'edit', 'connect', 'lists', 'clone',
+               'physics', 'tension', 'history', 'calendar'),
     'search': ('search', 'carry'),
-    'textfx': ('textfx',),
     'sound': ('sound', 'playback', 'queue'),
 }
 UNITS = {
@@ -38,6 +38,8 @@ UNITS = {
     11: ('AUDIO', [
         ('textfx', 0x24ed6, 0x24fcc),
         ('sound', 0x24fcc, 0x25c75),
+        ('sndmem', 0x25c75, 0x26176),
+        ('geometry', 0x26176, 0x265b9),
     ]),
     20: ('STRINGS', [('strings', 0x39b2a, 0x39eb5)]),
 }
@@ -56,12 +58,13 @@ CODE = {
     4: {'_load_palette': 0x2137, '_set_palette': 0x233c, '_free_palette': 0x23a8,
         '_fill_box': 0x384e, '_install_tick': 0x3ec0, '_video_3f2d': 0x3f2d,
         '_video_48f6': 0x48f6, '_draw_text': 0x51ad, '_video_line': 0x571c,
-        '_video_5cd2': 0x5cd2, '_open_video': 0x5dc2, '_stop_video': 0x5ef7,
-        '_restore_video': 0x5f0c, '_open_bank': 0x69e3, '_close_bank': 0x6e6d},
-    5: {'_init_memory': 0x4, '_allocate': 0x137},
+        '_far_fill': 0x5c3e, '_video_5cd2': 0x5cd2, '_open_video': 0x5dc2,
+        '_stop_video': 0x5ef7, '_restore_video': 0x5f0c, '_open_bank': 0x69e3,
+        '_close_bank': 0x6e6d},
+    5: {'_init_memory': 0x4, '_allocate': 0x137, '_deallocate': 0x29c},
     6: {'_init_1358': 0x4, '_close_1358': 0x121, '_reclaim_memory': 0xadd},
-    11: {'_vector_angle': 0x1342, '_intersect_edges': 0x149f, '_adjust_edge': 0x16b0},
-    12: {'_trig_x': 0x140c, '_trig_y': 0x1434, '_signed_product': 0x152b},
+    12: {'_trig_x': 0x140c, '_trig_y': 0x1434, '_atan_lookup': 0x151c,
+        '_signed_product': 0x152b},
     13: {'_init_0004': 0x4, '_close_00d8': 0xd8, '_turn_0240': 0x240, '_turn_02ba': 0x2ba,
         '_turn_02f6': 0x2f6, '_turn_0336': 0x336, '_turn_074c': 0x74c},
     14: {'_bounds_type_6': 0x113c, '_bounds_type_12': 0x19cd, '_bounds_type_42': 0x5ef0},
@@ -162,13 +165,16 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_sample_priority': 0x6ede, '_bank': 0x6ee0, '_sound_ready': 0x6ee2, '_queued': 0x6ee4,
        '_bank_name': 0x6ee6, '_music_available': 0x6f36, '_samples_available': 0x6f38,
        '_paused': 0x6f3a, '_requests': 0x6f3e, '_loading_id': 0x6f8e, '_extra_buffer': 0x6f90,
-       '_widget_group': 0x7008, '_level_dirty': 0x700a, '_timer_73b0': 0x73b0,
-       '_label_a': 0x7983, '_label_b': 0x798c, '_widget': 0x7a7f, '_exit_text': 0x7d00,
-       '_capture': 0x801a, '_mouse_x': 0x8050, '_mouse_y': 0x8052, '_pointer_x': 0x8054,
-       '_pointer_y': 0x8056, '_buttons': 0x8058, '_other_buttons': 0x805a, '_key_code': 0x805e,
-       '_scan_code': 0x8060, '_key_down': 0x8062, '_modifiers': 0x8064,
-       '_restrict_mouse': 0x8068, '_two_player': 0x806a, '_input_active': 0x806c,
-       '_modal_a': 0x806e, '_modal_b': 0x8072}
+       '_effect_buffer': 0x6f92, '_music_buffer': 0x6f96, '_blocks': 0x6f9a,
+       '_free_blocks': 0x6f9e, '_channels': 0x6fa2, '_free_channels': 0x6fa6,
+       '_special_buffer': 0x6faa, '_pools_ready': 0x6fae, '_music_owner': 0x6faf,
+       '_effect_owner': 0x6fb1, '_widget_group': 0x7008, '_level_dirty': 0x700a,
+       '_timer_73b0': 0x73b0, '_label_a': 0x7983, '_label_b': 0x798c, '_widget': 0x7a7f,
+       '_exit_text': 0x7d00, '_capture': 0x801a, '_mouse_x': 0x8050, '_mouse_y': 0x8052,
+       '_pointer_x': 0x8054, '_pointer_y': 0x8056, '_buttons': 0x8058,
+       '_other_buttons': 0x805a, '_key_code': 0x805e, '_scan_code': 0x8060,
+       '_key_down': 0x8062, '_modifiers': 0x8064, '_restrict_mouse': 0x8068,
+       '_two_player': 0x806a, '_input_active': 0x806c, '_modal_a': 0x806e, '_modal_b': 0x8072}
 
 
 def record(tag, body):
@@ -241,6 +247,7 @@ def generate(work, image):
         for obj, first, last in units:
             specs.append((segment, 'CODE', first-image.header-pos, labels))
             if obj == 'sound':
+                # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))
             if obj == 'input':
                 # Leave room between MAIN literals and the TIM string.

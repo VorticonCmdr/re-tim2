@@ -23,7 +23,7 @@ The build mounts a temporary directory, compiles with BCC 4.00
 `-c -mm -2 -O -G -Z`, and links with TLINK 6.00. The verifier compares
 the resulting code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the three complete segments it checks
+locations of DOS relocation words. For the four complete segments it checks
 the entire byte range and the encoding and order of each relocation record.
 A mismatch fails the build.
 
@@ -53,13 +53,18 @@ Offsets below are inclusive file offsets in the installed executable.
 | MANAGE | 1F717–24563 | 64 | 20,045 |
 | src/defaults.c | 24564–2464B | 6 | 232 |
 | SEARCH | 2464C–24ED5 | 8 | 2,186 |
+| src/textfx.c | 24ED6–24FCB | 3 | 246 |
+| SOUND | 24FCC–25C74 | 16 | 3,241 |
+| src/sndmem.c | 25C75–26175 | 4 | 1,281 |
+| src/geometry.c | 26176–265B8 | 5 | 1,091 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code** | | **192** | **47,867** |
+| **Game code** | | **220** | **53,726** |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
+| Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 449 relocation sites in the partial link match. The Borland startup
+All 549 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -183,6 +188,35 @@ to reuse comparison flags. BCC emits the three jump tables from C.
 The original find_on_line at 1A31:529C tests SI even when the first
 candidate has no vertex storage. The reconstruction preserves that
 potentially uninitialized read.
+
+### Segment 1FAD is complete
+
+FBOV index 11 spans 1FAD:0006 through 1FAD:16E8 inclusive. All 28 routines
+compile from C with Borland C++ 4.00. The four objects share AUDIO_TEXT
+and reproduce all 100 MZ relocation records in order. The original and
+rebuilt ranges both contain 5,859 bytes with SHA-256
+`ee30db52e4597a99d6087c738763b841975e1347b874df6893b3c98d7434e21a`.
+
+| Entry | Source | Routines |
+| --- | --- | --- |
+| 1FAD:0006 | textfx.c | Register and draw two embossed text styles |
+| 1FAD:00FC | sound.c | Open drivers, switch banks, load and release sounds |
+| 1FAD:0464 | playback.c | Play and stop sounds, control volume and pause by ID range |
+| 1FAD:0997 | queue.c | Process ten request slots and look up sample priorities |
+| 1FAD:0DA5 | sndmem.c | Manage eight 378-byte channel records, 20-byte blocks and reusable buffers |
+| 1FAD:12A6 | geometry.c | Rotate vectors, compute angles, test edge intersections and extend endpoints |
+
+The initial call from init_game registers text styles 2 and 3. Their
+records in the installed executable at 422B:0140 and 422B:015C point to
+the drawing functions at 1FAD:0028 and 1FAD:0092. Those records remain
+outside the partial build. The driver and trigonometric table routines
+in other segments still use address reservations.
+
+The SOUND object combines sound.c, playback.c and queue.c. Its 182 bytes
+of initialized data at DS:30D6..318B include two nine-entry music ID tables,
+the 64-entry priority table at DS:3100 and the cache list pointer. The
+verifier checks this range separately. The lookup at 1FAD:0D66 is the
+routine first matched in the [compiler probes](tools/bc40/README.md).
 
 ### Extending the build
 

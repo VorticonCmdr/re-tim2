@@ -9,6 +9,7 @@ typedef struct SoundRequest {
     int restart, state;
 } SoundRequest;
 
+typedef char check_request_size[sizeof(SoundRequest) == 8 ? 1 : -1];
 extern SoundRequest requests[QUEUE_SIZE];
 
 int enqueue_sound(unsigned id, unsigned priority, int restart, int play)
