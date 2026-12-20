@@ -1119,6 +1119,14 @@ class LayoutTests(unittest.TestCase):
         base = word(linked, 8) * 16
         _, table, count = fbov_directory(linked)
         self.assertEqual((table-base, count), (0x44f10, 94))
+        self.assertEqual(self.image.segments[47], (0x44f1, 0xffff, 4, 0))
+        self.assertEqual(check_segment(self.image, linked, 47), (768, 94))
+        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        self.assertRegex(symbols, r'44F10H\s+4520FH\s+00300H\s+_EXEINFO_\s+OVRINFO')
+        # Two symbols share 0490, so keep both names at that address.
+        for offset, name in [(0x1a0, '__SEGTABLE__'), (0x490, '__SEGTABEND__'),
+                             (0x490, '__EXENAME__'), (0x49c, '__EXEDATE__')]:
+            self.assertRegex(symbols, rf'44D7:{offset:04X}\s+{name}\b')
         rows = [unpack_from('<4H', linked, table + 8*i) for i in range(count)]
         self.assertEqual(rows, self.image.segments)
         self.assertEqual(linked[table+8*count:table+8*count+16],
@@ -1131,6 +1139,34 @@ class LayoutTests(unittest.TestCase):
                          [(8*i, 0x44f1) for i in range(count)])
         self.assertEqual(check_segment(self.image, linked, 42), (1184, 96))
 
+    def test_overlay_directory_lookups(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        _, table, count = fbov_directory(linked)
+        # OVRMAN uses the default filename at 44F1:02F0 and looks up
+        # fixups at 44F1:0000. The third reference is the table's own row.
+        refs = [(off, para) for off, para in relocation_records(linked)
+                if word(linked, base + 16*para + off) == 0x44f1]
+        self.assertEqual(refs, [(0x3b, 0x405a), (0x447, 0x405a), (0x178, 0x44f1)])
+        manager = base + self.image.segments[29].base
+        self.assertEqual(word(linked, manager+0x36), 8 * count)
+        self.assertEqual(linked[manager+0x44d:manager+0x455], bytes.fromhex('83e7f8 8b15 268917'))
+
+        # Apply DOS relocation to a private copy of the linked directory.
+        # Each original overlay fixup contains a byte offset into this table.
+        directory = bytearray(linked[table:table+8*count])
+        load = 0x1234
+        for off, para in relocation_records(linked):
+            if para == 0x44f1:
+                pack_into('<H', directory, off, load + word(directory, off))
+        targets = set()
+        for overlay in self.image.overlays.values():
+            for site in overlay.fixups:
+                index = word(self.image.data, overlay.offset+site)
+                targets.add(index)
+                self.assertEqual(word(directory, index), load + self.image.segments[index//8].paragraph)
+        self.assertEqual(len(targets), 58)
+
     def test_misdirected_overlay_directory(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         end, table, count = fbov_directory(linked)
@@ -1139,8 +1175,9 @@ class LayoutTests(unittest.TestCase):
             with self.subTest(pointer=pointer, rows=rows):
                 bad = bytearray(linked)
                 pack_into('<II', bad, end+8, pointer, rows)
-                with self.assertRaisesRegex(ValueError, 'FBOV directory'):
-                    check_segment(self.image, bad, 42)
+                for index in (42, 47):
+                    with self.assertRaisesRegex(ValueError, 'FBOV directory'):
+                        check_segment(self.image, bad, index)
 
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
@@ -1179,7 +1216,8 @@ class LayoutTests(unittest.TestCase):
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
                                  (24, 0x3a7f), (25, 0x3ad7), (26, 0x3c60), (29, 0x405a),
-                                 (30, 0x417f), (31, 0x422b), (35, 0x444a), (42, 0x44d7)]:
+                                 (30, 0x417f), (31, 0x422b), (35, 0x444a), (42, 0x44d7),
+                                 (47, 0x44f1)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -1226,6 +1264,7 @@ class LayoutTests(unittest.TestCase):
             (44, '44EA', 0x4a2a0, 0x4a2af),
             (45, '44EB', 0x4a2b0, 0x4a2bf),
             (46, '44EC', 0x4a2c0, 0x4a30f),
+            (47, '44F1', 0x4a310, 0x4a60f),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

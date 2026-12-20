@@ -1116,7 +1116,7 @@ The ranges below include trailing alignment bytes.
 | 0110–012F | OVRDATA | [44E8 overlay state](#segment-44e8-is-complete) and two alignment bytes |
 | 0130–014F | OVRDAT | [Extended memory](#segment-44ea-is-complete) and [expanded memory](#segment-44eb-is-complete) records, 16 bytes each |
 | 0150–019F | OVRDAT | [VDISK record and boot handler](#segment-44ec-is-complete) |
-| 01A0–048F | TLINK | 94 eight-byte segment records at 44F1:0000 |
+| 01A0–048F | TLINK | 94 eight-byte segment records in [44F1](#segment-44f1-is-complete) |
 | 0490–049F | TLINK | `tim.exe` in a 12-byte field followed by November 8, 1994 |
 
 Two relocations adjust the handler at 405A:04F1 and the default hook at
@@ -1255,6 +1255,34 @@ An isolated DOSBox-X test with synthetic addresses verified the 24-bit
 bounds. The detection routine recognizes the first five signature bytes
 and raises the available memory start to the recorded limit when needed.
 It preserves a higher start and ignores a missing signature.
+
+### Segment 44F1 is complete
+
+FBOV entry 47 identifies `_EXEINFO_`, the final member of the 44D7
+overlay group. TLINK generates all 768 bytes at 44F1:0000 through
+44F1:02FF (file offsets 4A310–4A60F). The bytes and all 94 MZ
+relocation records match in order. The SHA-256 is
+`eeade43c9e8605cb38dd21bb90664e7c20de784f03608c807dd89f91e6e48b5d`.
+
+| Offset | Bytes | Contents |
+| --- | ---: | --- |
+| 0000 | 752 | `__SEGTABLE__`, 94 rows of four 16-bit words each |
+| 02F0 | 12 | `__SEGTABEND__` and `__EXENAME__`, `tim.exe` followed by five zero bytes |
+| 02FC | 4 | `__EXEDATE__`, day 8, month 11 and 16-bit year 1994 |
+
+Each row contains the segment paragraph, end offset, flags and start
+offset. DOS relocates the first word of each row, including the
+directory's own row at 0178. The [verifier](tools/rebuild.py) checks
+that the FBOV trailer points to this segment and that the rows plus
+the name and date fill it exactly.
+
+The overlay manager uses 44F1:02F0 as the default filename at 405A:0033.
+Its lookup loop at 405A:043F uses byte offsets into the directory to
+resolve overlay fixups. An isolated DOSBox-X test ran the rebuilt loop
+with all 3,070 fixup indices from the 34 original overlays. All resolved
+to the expected relocated paragraphs across 58 distinct rows. The
+[regression tests](tools/test_rebuild.py) repeat the directory lookups
+with a simulated DOS load address.
 
 ### Extending the build
 

@@ -134,8 +134,12 @@ def check_segment(image, linked, index):
         relative = table - word(linked, 8) * 16
         if relative != image.table - image.header or count != len(image.segments):
             raise ValueError('44D7: FBOV directory offset or count differs')
-        # A group member's directory row and relocation lie outside its data.
-        if seg.flags == 4:
+        # _EXEINFO_ contains its own row. The other members have their
+        # directory row and relocation outside their data.
+        if index == 47:
+            if relative != seg.base or 8 * count + 16 != end:
+                raise ValueError('44F1: FBOV directory does not fit _EXEINFO_')
+        elif seg.flags == 4:
             row = image.table + 8 * index
             check_ordered_range(image, linked, f'{seg.paragraph:04X} FBOV row', row, row + 8)
     base = image.header + seg.base
