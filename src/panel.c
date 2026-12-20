@@ -21,7 +21,7 @@ void mark_screen(int);
 void reset_level(void);
 void set_delay(int);
 int file_dialog(int);
-void ov56_34(void);
+void show_music_box(void);
 void ov58_2f(void);
 void ov60_52(int);
 void ov60_57(int);
@@ -180,7 +180,7 @@ void panel_event(int id)
         break;
     case 10003 - FIRST_BUTTON:
         PREPARE_DIALOG();
-        ov56_34();
+        show_music_box();
         break;
     case 10004 - FIRST_BUTTON:
         PREPARE_DIALOG();

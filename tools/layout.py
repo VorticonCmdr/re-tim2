@@ -279,7 +279,7 @@ UNITS = {
 }
 
 OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
-            53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ'}
+            53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ', 56: 'MUSICBOX'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -345,7 +345,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    56: {'_ov56_34': 0x34},
     57: {'_ov57_25': 0x25},
     58: {'_ov58_2f': 0x2f},
     60: {'_ov60_4d': 0x4d, '_ov60_52': 0x52, '_ov60_57': 0x57},
@@ -378,7 +377,7 @@ DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
         '_idle_ticks': 0x49a,
         '_pick_background': 0x49c, '_level_state': 0x49e, '_speed_rating': 0x4a0,
         '__stklen': 0x4a2, '_bin_color': 0x4a4, '_outline_style': 0x4a6, '_line_color': 0x4a8,
-        '_edit_cursor': 0x4aa, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
+        '_edit_cursor': 0x4aa, '_box_volume': 0x4ac, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
         '_mode': 0x4b4, '_bin_mode': 0x4b6, '_mode_flag': 0x4b8,
         '_part_types': 0x4ba, '_level_number': 0x30d4,
         '_elapsed_ticks': 0x3732, '_has_voice': 0x3734,
@@ -455,6 +454,10 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_row_top': 0x74d1, '_row_height': 0x74d3, '_list_width': 0x74d5,
        '_show_dirs': 0x74d7, '_browsing': 0x74d9, '_file_anim': 0x74db,
        '_new_dir': 0x74dd, '_file_result': 0x74e6, '_file_cancel': 0x74e8,
+       '_sound_label': 0x74ea, '_music_done': 0x7502, '_track_index': 0x7504,
+       '_last_track': 0x7506, '_track_id': 0x7508, '_effect_index': 0x750a,
+       '_last_effect': 0x750c, '_effect_id': 0x750e, '_last_effect_id': 0x7510,
+       '_track_count': 0x7512, '_effect_count': 0x7514,
        '_widget': 0x7a7f,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
@@ -596,11 +599,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:34CB.
+                # The overlay data runs from DS:31E6 through DS:3519.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x34cc, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x351a, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

@@ -25,9 +25,9 @@ python3 -B tools/tim2.py --calls
 
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
-use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541 and
-4546 add `-Y` for overlay callbacks. The parts bin and file dialog also
-use `-a1` for byte alignment. The tables in 211B and far data in
+use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
+4546 and 454E add `-Y` for overlay callbacks. The parts bin, file dialog
+and music box also use `-a1` for byte alignment. The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
 on disk 18 and the resident overlay manager from `OVERLAY.LIB` on disk 20.
@@ -40,7 +40,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 55 it checks the
+and the frame data in DGROUP. For overlays 49 through 56 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -161,12 +161,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/partbin.c (overlay 53) | 59970–5ABE3 | 13 | 4,724 |
 | src/panel.c (overlay 54) | 5AD20–5B6A0 | 7 | 2,433 |
 | src/dosreq.c (overlay 55) | 5B790–5D7D6 | 17 | 8,263 |
-| **Game code segments, including tables** | | **988** | **217,547** |
+| src/musicbox.c (overlay 56) | 5DA70–5E13C | 5 | 1,741 |
+| **Game code segments, including tables** | | **993** | **219,288** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **225,736** |
+| **Code segments including overlay and string runtimes** | | | **227,477** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -202,6 +203,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 55 resident stub and entry table | 4A860–4A8D4 | | 117 |
 | Overlay 55 ordered fixups | 5D7D7–5DA28 | | 594 |
 | Overlay 55 alignment padding | 5DA29–5DA6F | | 71 |
+| Overlay 56 resident stub and entry table | 4A8E0–4A918 | | 57 |
+| Overlay 56 ordered fixups | 5E13D–5E1C6 | | 138 |
+| Overlay 56 alignment padding | 5E1C7–5E1CF | | 9 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -214,6 +218,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/partbin.c defaults, controls, tab order, literals and alignment | 4E41A–4E469 | | 80 |
 | src/panel.c defaults, controls, tab order, filename and alignment | 4E46A–4E4A5 | | 60 |
 | src/dosreq.c control tables, widget adjustments, strings and alignment | 4E4A6–4E61B | | 374 |
+| src/musicbox.c volume steps, tab order, filenames and alignment | 4E61C–4E669 | | 78 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -232,7 +237,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 987 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 1,056 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1170,8 +1175,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 38,944 bytes of payload for overlays
-49 through 55. Overlays 56 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 40,832 bytes of payload for overlays
+49 through 56. Overlays 57 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1644,6 +1649,44 @@ An isolated DOSBox-X probe exercised all 17 routines with rebuilt string
 helpers, synthetic widgets and simulated disk operations. It checked
 cancellation, centering, paging, row selection, drawing, load and save
 results, parent directory navigation, folder creation and disk errors.
+
+### Segment 454E is complete
+
+FBOV row 56 describes a 57-byte resident stub at 454E:0000–0038.
+All five routines in [musicbox.c](src/musicbox.c) match with
+`bcc -c -mm -2 -O -G -Z -Y -a1`. Four compile entirely from C.
+In `music_event`, Borland's `_AX` extension and two inline `JA`
+instructions preserve the comparison flags and register choice.
+The jump table at 0578 covers controls 15002–15010. TLINK links
+the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0034 | `show_music_box` |
+| 035E | 002F | `music_event` |
+| 058A | 002A | `draw_sound_name` |
+| 0611 | 0025 | `init_sound_toggle` |
+| 0687 | 0020 | `update_volume_bar` |
+
+The dialog reads track names from string group 3001 and effects from
+4001. Both previews share a five-iteration countdown. Changing either
+selection while the countdown runs updates the pending preview without
+restarting the delay. Closing the dialog releases the previous effect.
+
+The 78 bytes at DS:34CC–3519 start with the seven volume settings
+0, 3, 5, 8, 10, 13 and 15. The tab order begins at the odd offset 34D3.
+The four filenames `MUSICBOX.ITF`, `MUSIC2.RES`, `MUSIC.RES` and
+`SOUND.RES` follow, with one final alignment byte.
+
+The 69 ordered fixups cover 65 far calls and four callback pointers.
+The 1,888-byte payload at 5DA70–5E1CF contains 1,741 bytes of code,
+138 bytes of fixups and nine alignment bytes. Its SHA-256 is
+`a87dfc36658f52ec35098312a4579188f3654ca93bd1034edd0b22301e9ae094`.
+
+An isolated DOSBox-X probe exercised all five routines with synthetic
+widgets, the rebuilt number parser and simulated audio calls. It checked
+preview timing, effect release, selection wraparound, toggle states,
+label text and placement, volume limits and volume bar redraws.
 
 ### Extending the build
 

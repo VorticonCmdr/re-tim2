@@ -1583,6 +1583,61 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 55)
                 linked[start+offset] ^= 1
 
+    def test_music_box_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(56, CODE)
+        self.assertEqual(check_segment(self.image, linked, 56), (57, 0))
+        self.assertEqual(check_overlay(self.image, linked, 56), (1741, 69, 9))
+        stub = word(linked, 8) * 16 + 0x454e0
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (38944, 1741, 138, 5))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(sorted(entries), [m.start() for m in re.finditer(b'\x55\x8b\xec', code)])
+        names = self.map_entries(56)
+        self.assertEqual([names[pos] for pos in entries], [
+            'UPDATE_VOLUME_BAR', 'INIT_SOUND_TOGGLE', 'DRAW_SOUND_NAME',
+            'MUSIC_EVENT', 'SHOW_MUSIC_BOX'])
+        fixups = unpack_from('<69H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[56].fixups)
+        # Both labels, the volume bar and the event loop use resident callbacks.
+        self.assertEqual({p: unpack_from('<HBH', code, p) for p in fixups if code[p-3] != 0x9a},
+                         {0x66: (56*8, 0x68, 0x2a), 0x78: (56*8, 0x68, 0x2a),
+                          0x8e: (56*8, 0x68, 0x20), 0x21b: (56*8, 0x68, 0x2f)})
+        # Direct initialization calls stay inside the loaded overlay.
+        for pos, entry in [(0xd2, entries[1]), (0xdc, entries[1]), (0xf3, entries[0])]:
+            self.assertEqual(code[pos-2:pos+1], b'\x90\x0e\xe8')
+            self.assertEqual(pos + 3 + unpack_from('<h', code, pos+1)[0], entry)
+        self.assertEqual(unpack_from('<9H', code, 0x578),
+                         (0x3e6, 0x3c1, 0x3ee, 0x3ee, 0x574, 0x574, 0x574, 0x462, 0x48f))
+
+    def test_music_box_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('music box data', 0x4e61c, 0x4e66a)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual(symbols[0x34cc], 'VOLUME_STEPS')
+        self.assertEqual(symbols[0x74ea], 'SOUND_LABEL')
+        self.assertEqual(symbols[0x7502], 'MUSIC_DONE')
+        self.assertEqual(unpack_from('<7B', linked, ds+0x34cc), (0, 3, 5, 8, 10, 13, 15))
+        self.assertEqual(unpack_from('<13H', linked, ds+0x34d3),
+                         (15003, 15004, 15005, 15002, 15020, 15011, 15010,
+                          15009, 15019, 15017, 15015, 15014, 0))
+        self.assertEqual(linked[ds+0x34ed:ds+0x351a],
+                         b'MUSICBOX.ITF\0MUSIC2.RES\0MUSIC.RES\0SOUND.RES\0\0')
+
+    def test_music_box_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 38944
+        for region, offset in [('code', 0x66), ('code', 0x578), ('code', 1740),
+                               ('fixups', 1741), ('padding', 1887)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 56 ' + region):
+                    check_overlay(self.image, linked, 56)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1676,6 +1731,7 @@ class LayoutTests(unittest.TestCase):
             (53, '453A', 0x4a7a0, 0x4a800),
             (54, '4541', 0x4a810, 0x4a852),
             (55, '4546', 0x4a860, 0x4a8d4),
+            (56, '454E', 0x4a8e0, 0x4a918),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):
