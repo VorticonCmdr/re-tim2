@@ -3,10 +3,6 @@
 
 #include "parts.h"
 
-typedef struct Point {
-    int x, y;
-} Point;
-
 typedef struct Rect {
     int x, y, w, h;
 } Rect;
@@ -23,7 +19,7 @@ typedef struct Widget {
 
 typedef struct Region {
     struct Region *next;
-    char unknown02[12];
+    int left, top, right, bottom, unknown0a, delay;
 } Region;
 
 extern int screen_width, screen_height, game_page, draw_page;
@@ -60,6 +56,7 @@ void draw_parts(int);
 void draw_layer(int);
 void draw_outline(PartPtr, int, int);
 void draw_line(int, int, int, int, int);
+void mark_area(Point *, Point *, int);
 void mark_line(Point *, Point *, int);
 void frame_19ec(void);
 void frame_16cf(void);

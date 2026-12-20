@@ -19,7 +19,7 @@ def prepare(work, image):
     extract(work, 18, 'MLIB', 'C0M.OBJ')
     install_compiler(work)
     objects = generate(work, image)
-    dos_text(work / 'LINK.RSP', '+'.join(objects) + ',partial,partial\n')
+    dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',partial,partial\n')
     for header in (ROOT / 'src').glob('*.h'):
         dos_text(work / header.name.upper(), header.read_text())
     commands = ['@echo off']

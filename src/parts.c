@@ -61,7 +61,7 @@ void release_part(PartPtr p)
                 free(p->extra);
             break;
         case 87: case 91: case 92: case 93: case 95:
-            free(p->aux);
+            free(p->connection.aux);
             break;
         }
         p->next = free_parts;

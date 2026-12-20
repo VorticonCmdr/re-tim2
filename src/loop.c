@@ -34,13 +34,13 @@ int in_playfield(void);
 void ov50_61(void);
 void dispatch_events(int, void (*)(void));
 void ov70_25(void);
-void part_0994(PartPtr, int);
-void part_1013(PartPtr, int);
+void mark_connections(PartPtr, int);
+void mark_part(PartPtr, int);
 void ov70_20(void);
-void part_3678(PartPtr);
+int part_3678(PartPtr);
 void ov70_84(void);
 void update_turn(void);
-void frame_209d(void);
+void draw_preview(void);
 void set_delay(int);
 void frame_482a(void);
 
@@ -118,8 +118,8 @@ void game_loop(void)
             if (tool == 9 || (tool & 0x8000))
                 ov70_25();
             if (current_part && !outside) {
-                part_0994(current_part, 3);
-                part_1013(current_part, 3);
+                mark_connections(current_part, 3);
+                mark_part(current_part, 3);
                 if (tool != 9 && !(tool & 0x8000))
                     current_part = 0;
                 outside = 1;
@@ -132,12 +132,12 @@ void game_loop(void)
             if (current_part)
                 part_3678(current_part);
         }
-        part_1013(current_part, 0);
+        mark_part(current_part, 0);
         ov70_84();
         update_turn();
         present_frame();
         if (pending_frames) {
-            frame_209d();
+            draw_preview();
             pending_frames--;
         }
         finish_frame(1);

@@ -134,8 +134,8 @@ void present_frame(void)
     if (current_part && outline_style != -1) {
         draw_outline(current_part, outline_style, 1);
         if ((current_part->type == 22 || current_part->type == 55) &&
-            current_part->linked)
-            draw_outline(current_part->linked, 0, 0);
+            current_part->connection.links[1])
+            draw_outline(current_part->connection.links[1], 0, 0);
     } else
         ov65_48();
     if (line_color != -1) {

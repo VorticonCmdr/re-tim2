@@ -4,25 +4,32 @@
 #define IDLE 0x1000
 #define PART_TYPE_COUNT 281
 
+typedef struct Point {
+    int x, y;
+} Point;
+
 typedef struct Part {
     struct Part far *next;
     char unknown04[4];
     int type;
     unsigned flags, flags2, flags3;
-    char unknown10[46];
+    char unknown10[18];
+    Point position;
+    char unknown26[8];
+    Point draw_pos, prev_pos, old_pos;
+    char unknown3a[4];
     int value3e;
     char unknown40[8];
-    long size;
-    char unknown4c[8];
-    long default_size;
-    void *buffer;
+    Point size, prev_size, old_size, default_size;
+    struct Belt *buffer;
     char unknown5a[4];
-    void *aux;
-    char unknown60[2];
-    struct Part far *linked;
+    union {
+        void *aux;
+        struct Part far *links[2];
+    } connection;
     char unknown66[16];
-    void *extra;
-    char unknown78[30];
+    struct Rope *extra, *second;
+    char unknown7a[28];
     int value96;
     void *storage;
     char unknown9a[10];
@@ -33,6 +40,22 @@ typedef struct Part {
 } Part;
 
 typedef Part far *PartPtr;
+
+typedef struct Belt {
+    int unknown00;
+    PartPtr owner;
+    char unknown06[24];
+    Point previous[4], old[4];
+} Belt;
+
+typedef struct Rope {
+    PartPtr owner, first, last;
+    char unknown0c[8];
+    unsigned char first_slot, last_slot;
+    char unknown16[16];
+    Point previous[2], old[2];
+} Rope;
+
 typedef struct PartType {
     char unknown00[8];
     void (*reset)(PartPtr);
@@ -40,7 +63,7 @@ typedef struct PartType {
     int (*create)(PartPtr);
     int value20, value22;
     unsigned flags, flags2, flags3;
-    long size;
+    Point size;
     char unknown2e[10];
     int value38;
     char unknown3a[12];
