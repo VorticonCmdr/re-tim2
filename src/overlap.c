@@ -230,8 +230,8 @@ PartPtr front_part(PartPtr a, PartPtr b)
         }
     } else if (part_types[ta]->layers[0] != part_types[tb]->layers[0])
         front = part_types[ta]->layers[0] < part_types[tb]->layers[0];
-    else if (part_types[ta]->value38 != part_types[tb]->value38)
-        front = part_types[ta]->value38 < part_types[tb]->value38;
+    else if (part_types[ta]->mass != part_types[tb]->mass)
+        front = part_types[ta]->mass < part_types[tb]->mass;
     else if (ta == 11 && tb == 11) {
         if (a->position.y != b->position.y)
             front = a->position.y < b->position.y;

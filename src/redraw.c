@@ -8,7 +8,7 @@ void ov51_2f(int, int, int);
 void turn_0240(void);
 void ov65_48(void);
 void draw_widgets(int);
-void init_1233(void);
+void select_default_cursor(void);
 void ov51_2a(void);
 void ov54_2f(int);
 void ov50_70(void);
@@ -155,7 +155,7 @@ void present_frame(void)
 void draw_field(int partial)
 {
     Rect bounds;
-    init_1233();
+    select_default_cursor();
     reset_clip();
     if (!partial) {
         bounds.x = bounds.y = 0;

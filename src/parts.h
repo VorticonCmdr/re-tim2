@@ -22,43 +22,56 @@ typedef struct Part {
     int type;
     unsigned flags, flags2, flags3;
     int frame;
-    char unknown12[6];
+    int prev_frame, old_frame, state;
     unsigned char redraw;
-    char unknown19[9];
+    char unknown19;
+    long fixed_x, fixed_y;
     Point position;
-    char unknown26[8];
+    Point prev_position, old_position;
     Point draw_pos, prev_pos, old_pos;
-    char unknown3a[4];
-    int value3e;
-    char unknown40[4];
+    Point velocity;
+    int mass;
+    long force;
     Point extent;
     Point size, prev_size, old_size, default_size;
     struct Belt *buffer;
-    unsigned char belt_x, belt_y;
+    struct { unsigned char x, y; } hub;
     int radius;
     union {
         void *aux;
-        struct Part far *links[2];
+        struct {
+            struct Part far *live[2], far *saved[2], far *sockets[2];
+        } paths;
+        struct Part far *links[6];
     } connection;
-    struct Part far *saved_links[2];
-    char unknown6e[8];
     struct Rope *ropes[2];
     Anchor anchor[2];
-    char unknown7e[6];
+    char unknown7e[4];
+    Anchor contact;
     struct Part far *in_layer[2], far *effect_next;
-    char unknown90[5];
+    Point separation;
+    unsigned char socket;
     unsigned char layer;
     int vertex_count;
     struct Vertex *storage;
-    char unknown9a[10];
-    int index_a, index_b;
-    char unknowna8[4];
+    struct Part far *neighbor;
+    char unknown9e[6];
+    Point saved_position;
+    int saved_frame, saved_state;
     unsigned saved_flags2;
     /* Tile types store their two junction codes at AE and B4. */
     int span_a[3], span_b[3];
 } Part;
 
 typedef Part far *PartPtr;
+
+typedef struct Node {
+    struct Node *next;
+    PartPtr part;
+    long force;
+} Node;
+
+extern Node *pool_base, *pool_free, *pool_active;
 
 typedef struct Belt {
     int unknown00;
@@ -73,7 +86,7 @@ typedef struct Rope {
     PartPtr saved_first, saved_last;
     unsigned char first_slot, last_slot;
     unsigned char saved_first_slot, saved_last_slot;
-    char unknown18[6];
+    int history[3];
     Point ends[2];
     Point previous[2], old[2];
 } Rope;
@@ -82,19 +95,25 @@ typedef struct PartType {
     char unknown00[8];
     void (*reset)(PartPtr);
     void (*flip)(PartPtr, int);
-    char unknown10[8];
+    char unknown10[4];
+    void (*pull)(PartPtr, PartPtr, int, int, int, long);
     void (*draw)(PartPtr, int);
     int (*create)(PartPtr);
     unsigned char layers[2];
-    int value22;
+    int vertex_count;
     unsigned flags, flags2, flags3;
     Point size;
     char unknown2e[10];
-    int value38;
-    char unknown3a[12];
-    struct Vertex *shared_storage;
+    int mass;
+    char unknown3a[8];
+    Point extent;
+    struct Vertex **shared_storage;
 } PartType;
 
+typedef char check_node_size[sizeof(Node) == 10 ? 1 : -1];
+typedef char check_belt_size[sizeof(Belt) == 62 ? 1 : -1];
+typedef char check_rope_size[sizeof(Rope) == 54 ? 1 : -1];
+typedef char check_vertex_size[sizeof(Vertex) == 6 ? 1 : -1];
 typedef char check_part_size[sizeof(Part) == 186 ? 1 : -1];
 typedef char check_type_size[sizeof(PartType) == 72 ? 1 : -1];
 

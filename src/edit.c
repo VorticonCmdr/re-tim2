@@ -4,7 +4,7 @@
 extern int edit_cursor, saved_cursor, skip_marks;
 extern unsigned handle_mask;
 
-void init_1233(void)
+void select_default_cursor(void)
 {
     if (edit_cursor != 1)
         saved_cursor = edit_cursor;
@@ -128,8 +128,8 @@ void part_bounds(PartPtr p, Rect far *r)
         case 8:
             if (p->buffer->last) {
                 end = p->buffer->last;
-                r->x = end->draw_pos.x + end->belt_x - end->radius;
-                r->y = end->draw_pos.y + end->belt_y - end->radius;
+                r->x = end->draw_pos.x + end->hub.x - end->radius;
+                r->y = end->draw_pos.y + end->hub.y - end->radius;
                 r->w = end->radius * 2 + 1;
                 r->h = end->radius * 2 + 1;
             }
@@ -259,8 +259,8 @@ int hit_handle(PartPtr p)
 int belt_in_range(PartPtr a, PartPtr b)
 {
     int dx, dy;
-    dx = a->position.x + a->belt_x - (b->position.x + b->belt_x);
-    dy = a->position.y + a->belt_y - (b->position.y + b->belt_y);
+    dx = a->position.x + a->hub.x - (b->position.x + b->hub.x);
+    dy = a->position.y + a->hub.y - (b->position.y + b->hub.y);
     return (long)dx * dx + (long)dy * dy < 140L * 140;
 }
 

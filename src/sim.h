@@ -13,6 +13,10 @@ extern int field_left, field_right, field_top, field_bottom;
 extern int render_flags;
 extern PartPtr drag_a, drag_b, drag_c;
 
+int link_slot(PartPtr, PartPtr);
+int rope_length(Rope *, int, int);
+void orient_pulley(PartPtr);
+void find_neighbors(PartPtr, unsigned, int, int, int, int);
 int vector_angle(long, long);
 int intersect_edges(Edge *, Edge *, Point *);
 int edges_cross(PartPtr, PartPtr);

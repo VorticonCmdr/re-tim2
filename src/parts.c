@@ -117,10 +117,10 @@ int setup_part(PartPtr p, int type)
     p->flags2 = part_types[type]->flags2;
     p->flags3 = part_types[type]->flags3;
     p->default_size = part_types[type]->size;
-    p->vertex_count = part_types[type]->value22;
-    p->value3e = part_types[type]->value38;
-    p->index_a = -1;
-    p->index_b = -1;
+    p->vertex_count = part_types[type]->vertex_count;
+    p->mass = part_types[type]->mass;
+    p->saved_position.x = -1;
+    p->saved_position.y = -1;
     p->size = part_types[type]->size;
     if (part_types[type]->create && !part_types[type]->create(p))
         return 0;

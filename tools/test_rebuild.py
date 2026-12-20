@@ -37,6 +37,7 @@ class LayoutTests(unittest.TestCase):
         for index, bounds, expected in [
             (8, (0x1436, 6, 0x12c2), (4796, 182)),
             (9, (0x1562, 2, 0x4cf7), (19701, 181)),
+            (10, (0x1a31, 7, 0x57c6), (22463, 78)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -49,16 +50,22 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(cursor, self.image.header + seg.base + seg.end)
                 self.assertEqual(check_segment(self.image, linked, index), expected)
 
-    def test_field_functions(self):
+    def check_function_map(self, index, count):
         # TLINK lists each public twice, by name and by address.
+        seg = self.image.segments[index]
         symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
         entries = {int(off, 16): name for off, name in
-                   re.findall(r'1562:([0-9A-F]{4}) +_(\w+)', symbols)}
+                   re.findall(f'{seg.paragraph:04X}:' + r'([0-9A-F]{4}) +_(\w+)', symbols)}
         # Every function here has the Borland push bp / mov bp,sp prologue.
-        field = self.image.data[0x1aa20:0x1f717]
-        prologues = {m.start() for m in re.finditer(b'\x55\x8b\xec', field)}
-        self.assertEqual(len(entries), 74)
+        start = self.image.header + seg.base
+        code = self.image.data[start:start + seg.end]
+        prologues = {m.start() for m in re.finditer(b'\x55\x8b\xec', code)}
+        self.assertEqual(len(entries), count)
         self.assertEqual(entries.keys(), prologues)
+        return entries
+
+    def test_field_functions(self):
+        entries = self.check_function_map(9, 74)
         for offset, name in [
             (0x0002, 'POLL_INPUT'), (0x03bb, 'PRESENT_FRAME'),
             (0x0503, 'DRAW_FIELD'), (0x0767, 'FINISH_FRAME'),
@@ -68,10 +75,28 @@ class LayoutTests(unittest.TestCase):
         ]:
             self.assertEqual(entries[offset], name)
 
+    def test_simulation_functions(self):
+        entries = self.check_function_map(10, 78)
+        # Direct references from the two preceding complete segments.
+        calls = {off for site, seg, off in self.image.calls()
+                 if 0x19766 <= site < 0x1f717 and seg == 0x1a31}
+        self.assertEqual(len(calls), 14)
+        self.assertTrue(calls <= entries.keys())
+        for offset, name in [
+            (0x0007, 'PART_ANGLE'), (0x0dda, 'PICK_PART'),
+            (0x2106, 'UPDATE_ROPE'), (0x2a58, 'INSERT_PART'),
+            (0x2f17, 'COPY_PART'), (0x33c6, 'SIZE_PART'),
+            (0x366f, 'VERTEX_ANGLES'), (0x3cce, 'CONSTRAIN_ROPE'),
+            (0x482a, 'SAVE_FRAME_HISTORY'), (0x4a0a, 'RESTORE_MACHINE'),
+            (0x4e54, 'DEFAULT_CREATE'), (0x4f3c, 'FIND_NEIGHBORS'),
+            (0x56ff, 'MOVE_CONTENTS'),
+        ]:
+            self.assertEqual(entries[offset], name)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
-        for index, paragraph in [(8, 0x1436), (9, 0x1562)]:
+        for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -81,11 +106,20 @@ class LayoutTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'relocation encoding or order'):
                     check_segment(self.image, linked, index)
 
-    def test_field_last_byte(self):
+    def test_segment_boundaries(self):
         linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
-        linked[word(linked, 8)*16 + 0x1f716 - self.image.header] ^= 1
-        with self.assertRaisesRegex(ValueError, '1562 at 0x1f716'):
-            check_segment(self.image, linked, 9)
+        base = word(linked, 8) * 16
+        for index, paragraph, first, last in [
+            (9, '1562', 0x1aa22, 0x1f716),
+            (10, '1A31', 0x1f717, 0x24ed5),
+        ]:
+            for offset in (first, last):
+                with self.subTest(index=index, offset=offset):
+                    site = base + offset - self.image.header
+                    linked[site] ^= 1
+                    with self.assertRaisesRegex(ValueError, f'{paragraph} at {offset:#x}'):
+                        check_segment(self.image, linked, index)
+                    linked[site] ^= 1
 
     def test_compare(self):
         linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())

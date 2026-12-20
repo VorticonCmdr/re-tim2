@@ -18,8 +18,8 @@ void reverse_rope(Rope *r)
         other = p->connection.links[0];
         p->connection.links[0] = p->connection.links[1];
         p->connection.links[1] = other;
-        p->saved_links[0] = p->connection.links[0];
-        p->saved_links[1] = p->connection.links[1];
+        p->connection.paths.saved[0] = p->connection.links[0];
+        p->connection.paths.saved[1] = p->connection.links[1];
         anchor = p->anchor[0];
         p->anchor[0] = p->anchor[1];
         p->anchor[1] = anchor;
@@ -80,8 +80,8 @@ PartPtr hit_part(PartPtr selected, PartPtr p)
     }
     if (x2 >= left && x1 < right && y2 >= top && y1 < bottom) {
         if (belt && tool != 9) {
-            left = pos.x + p->belt_x - p->radius;
-            top = pos.y + p->belt_y - p->radius;
+            left = pos.x + p->hub.x - p->radius;
+            top = pos.y + p->hub.y - p->radius;
             right = left + p->radius * 2;
             bottom = top + p->radius * 2;
             if (belt->owner == selected) {

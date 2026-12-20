@@ -16,7 +16,7 @@ extern WidgetPtr capture;
 extern PartPtr drag_a, drag_b, drag_c;
 
 void ov81_20(void);
-void init_1233(void);
+void select_default_cursor(void);
 void set_palette(void far *);
 void mouse_04d8(int);
 void prepare_all(void);
@@ -37,7 +37,7 @@ void ov70_20(void);
 void ov70_84(void);
 void update_turn(void);
 void set_delay(int);
-void frame_482a(void);
+void save_frame_history(void);
 
 void setup_playfield(void)
 {
@@ -45,7 +45,7 @@ void setup_playfield(void)
 
     ov81_20();
     draw_page = game_page;
-    init_1233();
+    select_default_cursor();
     set_palette(game_palette);
     mouse_04d8(0);
     field_top = 0;
@@ -137,7 +137,7 @@ void game_loop(void)
         }
         finish_frame(1);
         set_delay(3);
-        frame_482a();
+        save_frame_history();
     }
 }
 

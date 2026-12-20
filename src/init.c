@@ -5,11 +5,6 @@ typedef struct CursorPoint {
     int x, y;
 } CursorPoint;
 
-typedef struct Node {
-    struct Node *next;
-    char unknown[8];
-} Node;
-
 extern CursorPoint far cursor_points[];
 extern void far *game_palette, far *logo_palette, far *black_palette;
 extern int audio_a, audio_b;
@@ -17,7 +12,6 @@ extern char cd_letter;
 extern int speed_rating, small_font, system_font;
 extern int bitmap_flags, no_ems, ems_pages, handles_bmp, handles_anm;
 extern unsigned char ems_available;
-extern Node *pool_base, *pool_free, *pool_active;
 extern int probing_cd, has_voice;
 extern void far *audio_driver;
 
@@ -62,7 +56,7 @@ void ov51_39(void);
 void config_step(int);
 void ov50_6b(void);
 void ov51_34(void);
-void init_4de9(void);
+void init_holidays(void);
 void ov67_98(int);
 void *calloc(unsigned, unsigned);
 char far *far_copy(char far *, const char far *);
@@ -136,7 +130,7 @@ void init_game(void)
     config_step(0);
     ov50_6b();
     ov51_34();
-    init_4de9();
+    init_holidays();
     init_regions(180);
     ov67_98(0);
 

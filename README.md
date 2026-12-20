@@ -23,7 +23,7 @@ The build mounts a temporary directory, compiles with BCC 4.00
 `-c -mm -2 -O -G -Z`, and links with TLINK 6.00. The verifier compares
 the resulting code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the two complete segments it checks
+locations of DOS relocation words. For the three complete segments it checks
 the entire byte range and the encoding and order of each relocation record.
 A mismatch fails the build.
 
@@ -50,13 +50,16 @@ Offsets below are inclusive file offsets in the installed executable.
 | RENDER | 1CABD–1E097 | 19 | 5,595 |
 | INTERACT | 1E098–1F66E | 19 | 5,591 |
 | src/widget.c | 1F66F–1F716 | 1 | 168 |
+| MANAGE | 1F717–24563 | 64 | 20,045 |
+| src/defaults.c | 24564–2464B | 6 | 232 |
+| SEARCH | 2464C–24ED5 | 8 | 2,186 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code** | | **114** | **25,404** |
+| **Game code** | | **192** | **47,867** |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 371 relocation sites in the partial link match. The Borland startup
+All 449 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -146,6 +149,40 @@ with a far pointer at offset zero. In draw_group the group slot remains
 uninitialized when the caller passes a zero ID. The string at DS:047C
 and the 13 handle animation IDs at DS:0480 are compiled from frame.c and
 handles.c and checked separately from the code.
+
+### Segment 1A31 is complete
+
+FBOV index 10 covers 1A31:0007 through 1A31:57C5 inclusive. The original
+and rebuilt ranges contain 78 functions in 22,463 consecutive bytes.
+Both have SHA-256
+`c5968fb0c5e4d42ef2a7a326b0bdb347d676b1faf7c0fe981db46fb8693ba3ef`.
+Three objects share SIM_TEXT and reproduce all 78 MZ relocations in order.
+Keeping DEFAULTS separate from SEARCH puts the two calls in default_flip
+before the calls in use_default_bounds in the relocation table.
+
+| Entry | Source | Routines |
+| --- | --- | --- |
+| 1A31:0007 | overlap.c | Test polygons, containment and part ordering |
+| 1A31:08BD | pick.c | Pick parts and connection points |
+| 1A31:1233 | edit.c | Select cursors and test edit handles |
+| 1A31:1CB6 | connect.c | Update pulleys, belts, ropes and sockets |
+| 1A31:254F | lists.c | Disconnect, remove, insert and flag parts |
+| 1A31:2F17 | clone.c | Copy, iterate and size parts |
+| 1A31:366F | physics.c | Compute edge angles, rope slack and velocity |
+| 1A31:3CCE | tension.c | Redistribute slack and constrain connected parts |
+| 1A31:467E | history.c | Queue forces, save frame history and restore the machine |
+| 1A31:4D93 | calendar.c | Check mouse bounds and seasonal flags |
+| 1A31:4E54 | defaults.c | Apply default part callbacks |
+| 1A31:4F3C | search.c | Find neighbors, contacts and line intersections |
+| 1A31:54F1 | carry.c | Identify and move the contents of containers |
+
+The first ten files form MANAGE. The final two form SEARCH. BCC 4.00
+selects BX for the single-switch version of size_part at 1A31:33C6.
+The reconstruction uses Borland's `_AX` pseudoregister and inline jumps
+to reuse comparison flags. BCC emits the three jump tables from C.
+The original find_on_line at 1A31:529C tests SI even when the first
+candidate has no vertex storage. The reconstruction preserves that
+potentially uninitialized read.
 
 ### Extending the build
 
