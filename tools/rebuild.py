@@ -8,6 +8,7 @@ import tempfile
 from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
 from layout import CM_MEMBERS, generate, OVERLAY_MEMBERS, segment_name, SOURCES, STRING_SUPPORT, UNITS
+from motion import order_motion_object
 from tim2 import Image, OVRINFO_PARTS, ROOT, fbov_directory, word, relocation_records, relocations
 import trigtab
 
@@ -27,7 +28,11 @@ def prepare(work, image, tasm):
     dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',tim,partial\n')
     for header in (ROOT / 'src').glob('*.h'):
         dos_text(work / header.name.upper(), header.read_text())
-    commands = ['@echo off']
+    dos_text(work / 'MOTION.ASM', (ROOT / 'src' / 'motion.asm').read_text())
+    dos_text(work / 'RUNSTATE.C', (ROOT / 'src' / 'runstate.c').read_text())
+    commands = ['@echo off', 'tasm /m3 motion.asm > motion.log', 'if errorlevel 1 goto done',
+                'bcc -c -mm -2 -O -G -Z -zC_TEXT runstate.c > runstate.log',
+                'if errorlevel 1 goto done']
     # BCC derives the shared CODE segment name from the input filename.
     for index, (name, units) in UNITS.items():
         for obj, _, _ in units:
@@ -69,11 +74,18 @@ def prepare(work, image, tasm):
             commands.extend([f'copy {obj}.src {filename}.c > nul',
                              f'bcc {flags} -o{obj}.obj {filename}.c > {obj}.log',
                              'if errorlevel 1 goto done'])
+    commands.extend(['echo ok > ready.txt', ':done', 'exit'])
+    dos_text(work / 'BUILD.BAT', '\n'.join(commands)+'\n')
+
+
+def link(work, emulator):
+    order_motion_object(work / 'MOTION.OBJ', (work / 'MOTION.ASM').read_text())
     # TLINK embeds the output name and the DOS date in _EXEINFO_.
     # Set only the temporary guest clock, then rename the comparison file.
-    commands.extend(['date 11/08/1994 > date.log', 'tlink /m @link.rsp > link.log',
-                     'if errorlevel 1 goto done', 'ren tim.exe partial.exe', ':done', 'exit'])
+    commands = ['@echo off', 'date 11/08/1994 > date.log', 'tlink /m @link.rsp > link.log',
+                'if errorlevel 1 goto done', 'ren tim.exe partial.exe', ':done', 'exit']
     dos_text(work / 'BUILD.BAT', '\n'.join(commands)+'\n')
+    run_batch(work, emulator)
 
 
 def compare(image, linked, ranges):
@@ -147,6 +159,32 @@ def check_segment(image, linked, index):
                                base + seg.start, base + end)
 
 
+def check_overlay(image, linked, index):
+    """Compare the resident stub and the separately located FBOV payload."""
+    check_segment(image, linked, index)
+    overlay = image.overlays[index]
+    stub = word(linked, 8) * 16 + image.segments[index].base
+    end, _, _ = fbov_directory(linked)
+    start = end + 16 + int.from_bytes(linked[stub+4:stub+8], 'little')
+    if start - end != overlay.offset - image.fbov:
+        raise ValueError(f'Overlay {index}: payload offset differs')
+    # Include TLINK padding up to the following overlay.
+    next_start = min((o.offset for o in image.overlays.values() if o.offset > overlay.offset),
+                     default=len(image.data))
+    fixbytes = 2 * len(overlay.fixups)
+    padding = next_start - overlay.offset - overlay.size - fixbytes
+    pos = overlay.offset
+    for region, size in [('code', overlay.size), ('fixups', fixbytes), ('padding', padding)]:
+        expected = image.data[pos:pos+size]
+        actual = linked[start:start+size]
+        if actual != expected:
+            i = next((i for i, (a, b) in enumerate(zip(actual, expected)) if a != b), len(actual))
+            raise ValueError(f'Overlay {index} {region} differs at {pos+i:#x}')
+        pos += size
+        start += size
+    return overlay.size, len(overlay.fixups), padding
+
+
 def check(work, image):
     linked = (work / 'PARTIAL.EXE').read_bytes()
     ranges = [('C0M', 0x5400, 0x56a3)]
@@ -183,6 +221,8 @@ def check(work, image):
     ranges.extend([
         ('string data', 0x51288, 0x512ee),
         ('ovr state', 0x4a170, 0x4a610),
+        ('motion stub', 0x4a610, 0x4a69e),
+        ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),
         ('ovr init', 0x512f6, 0x512fc),
@@ -224,7 +264,9 @@ def check(work, image):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
-    print(f'{total} code segment bytes, {count} MZ relocation sites verified')
+    size, fixups, padding = check_overlay(image, linked, 49)
+    print(f'Overlay 4521: {size} bytes, {fixups} ordered fixups and {padding} padding bytes exact')
+    print(f'{total + size} code segment bytes, {count} MZ relocation sites verified')
 
 
 def main():
@@ -243,7 +285,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         prepare(work, image, args.tasm)
-        run_batch(work, str(Path(emulator).resolve()))
+        emulator = str(Path(emulator).resolve())
+        run_batch(work, emulator)
+        if (work / 'READY.TXT').exists():
+            link(work, emulator)
         for log in sorted(work.glob('*.LOG')):
             text = log.read_text(encoding='cp437').strip()
             if log.stem in ('MAIN', 'LINK') or 'Warning' in text or 'Error' in text:

@@ -4,7 +4,7 @@ from struct import pack, pack_into, unpack_from
 import unittest
 
 from layout import CODE, UNITS
-from rebuild import check_ordered_range, check_segment, compare
+from rebuild import check_ordered_range, check_overlay, check_segment, compare
 from tim2 import Image, ROOT, fbov_directory, relocation_records, word
 from trigtab import arctangent, cosine
 
@@ -1179,6 +1179,69 @@ class LayoutTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'FBOV directory'):
                         check_segment(self.image, bad, index)
 
+    def test_motion_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(49, CODE)
+        self.assertEqual(self.image.segments[48], (0x4521, 0, 1, 0))
+        self.assertEqual(check_segment(self.image, linked, 49), (142, 0))
+        self.assertEqual(check_overlay(self.image, linked, 49), (10402, 125, 52))
+        base = word(linked, 8) * 16
+        stub = base + self.image.segments[49].base
+        self.assertEqual(unpack_from('<IHHH', linked, stub+4), (0, 10402, 250, 22))
+        entries = [word(linked, stub+34+5*i) for i in range(22)]
+        # TLINK reports overlay offsets in the map, including idle exports.
+        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        names = {int(off, 16): name for off, name in
+                 re.findall(r'4521:([0-9A-F]{4}) +(?:idle +)?_(\w+)', symbols)}
+        self.assertEqual(set(entries), names.keys())
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x4521]
+        self.assertEqual(len(calls), 43)
+        self.assertEqual({off: names[entries[(off-32)//5]] for off in calls}, {
+            0x20: 'END_RUN', 0x2a: 'RUN_MACHINE', 0x2f: 'GOAL_INDEX',
+            0x5c: 'RESOLVE_MOTION', 0x7a: 'LIMIT_VELOCITY', 0x7f: 'UPDATE_VIEW',
+            0x84: 'RELATIVE_ACCELERATION', 0x89: 'ENVIRONMENT_FORCES',
+        })
+
+        end, _, _ = fbov_directory(linked)
+        code = linked[end+16:end+16+10402]
+        starts = {m.start() for m in re.finditer(b'\x55\x8b\xec', code)}
+        self.assertEqual(starts, set(entries) | {
+            0x4ce, 0xfa3, 0xfc0, 0x104b, 0x1092, 0x117b, 0x11ca})
+        local = [m.end() + unpack_from('<h', code, m.start()+2)[0]
+                 for m in re.finditer(b'\x0e\xe8..', code, re.DOTALL)]
+        self.assertEqual(len(local), 54)
+        self.assertTrue(set(local) <= starts)
+        self.assertEqual(code.count(b'\x90\x0e\xe8'), 21)
+        fixups = unpack_from('<125H', linked, end+16+len(code))
+        self.assertEqual(fixups, self.image.overlays[49].fixups)
+        self.assertTrue(all(code[site-3] == 0x9a for site in fixups))
+        self.assertEqual({word(code, site)//8 for site in fixups},
+                         {0, 8, 9, 10, 11, 12, 13, 16, 22, 65, 82})
+
+    def test_motion_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('run state', 0x4b5a6, 0x4b5cc)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x458:ds+0x45c], bytes([19, 20, 21, 33]))
+        self.assertEqual(linked[ds+0x45c:ds+0x46a], b'PARTSBIN.BMP\0\0')
+        self.assertEqual(unpack_from('<9h', linked, ds+0x46a), (0, -1, 0, 1, -1, 0, 1, 0, 0))
+
+    def test_motion_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        end, _, _ = fbov_directory(linked)
+        start = end + 16
+        for region, offset in [('code', 0), ('code', 10401), ('padding', 10703)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 49 ' + region):
+                    check_overlay(self.image, linked, 49)
+                linked[start+offset] ^= 1
+        # Swapping two fixups preserves every site but changes linker order.
+        a = start + 10402
+        linked[a:a+4] = linked[a+2:a+4] + linked[a:a+2]
+        with self.assertRaisesRegex(ValueError, 'Overlay 49 fixups'):
+            check_overlay(self.image, linked, 49)
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1265,6 +1328,7 @@ class LayoutTests(unittest.TestCase):
             (45, '44EB', 0x4a2b0, 0x4a2bf),
             (46, '44EC', 0x4a2c0, 0x4a30f),
             (47, '44F1', 0x4a310, 0x4a60f),
+            (49, '4521', 0x4a610, 0x4a69d),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

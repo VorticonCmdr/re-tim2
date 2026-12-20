@@ -9,7 +9,7 @@ The copy on the local CD differs in 35 bytes at file offsets
 
 Use Python 3, bsdtar with LHa support, DOSBox-X and the February 15, 1994
 Borland C++ 4.0 images in `Borland C++ 4.0/DiskNN.img`. The planar bitmap
-decoder, VQT frame decoder, EMS, VGA and audio drivers also need DOS
+decoder, VQT frame decoder, EMS, VGA and audio drivers and the motion overlay need DOS
 Turbo Assembler, tested with version 3.1. Set `TASM` to its executable,
 pass `--tasm /path/to/TASM.EXE`,
 or place a copy or symlink at `build/TASM.EXE`. The tools, disks and game
@@ -38,7 +38,9 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. A mismatch fails the build.
+and the frame data in DGROUP. It also checks the resident stub for 4521
+and its separate overlay code, ordered fixups and padding. A mismatch
+fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
 reservations for missing code and data. Its companion PARTIAL.MAP lists
@@ -150,12 +152,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/drvend.c | 456DC–45785 | 1 | 170 |
 | src/sndentry.c | 45786–4596E | 1 | 489 |
 | src/resize.asm | 4596F–459A0 | 1 | 50 |
-| **Game code segments, including tables** | | **893** | **180,781** |
+| src/motion.asm (overlay 49) | 54250–56AF1 | 29 | 10,402 |
+| **Game code segments, including tables** | | **922** | **191,183** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **188,970** |
+| **Code segments including overlay and string runtimes** | | | **199,372** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -170,8 +173,12 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/edstate.c | 4A140–4A159 | | 26 |
 | src/fstate.c | 4A160–4A163 | | 4 |
 | Overlay state, FBOV segment table, name and date | 4A170–4A60F | | 1,184 |
+| Overlay 49 resident stub and entry table | 4A610–4A69D | | 142 |
+| Overlay 49 ordered fixups | 56AF2–56BEB | | 250 |
+| Overlay 49 alignment padding | 56BEC–56C1F | | 52 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
+| src/runstate.c | 4B5A6–4B5CB | | 38 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
 | Goal bar and two-player setup data | 4E2DC–4E335 | | 90 |
@@ -193,7 +200,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 relocation sites in the partial link match. The Borland startup
+All 2,708 MZ relocation sites and all 125 overlay fixups in the partial
+link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. The totals count only fully linked matches. The preliminary
@@ -909,7 +917,7 @@ from reads, writes and record strides in the overlay code. Overlay 53
 scans a list of 280 part IDs terminated by `-1`. IDs 63, 203, 205, 271
 and 280 each appear twice. The code keeps the original order. Overlay
 67 reads the last two words of the packed progress record at offsets
-111B and 111D. The overlay routines themselves remain unrecovered.
+111B and 111D. The routines in those overlays remain unrecovered.
 
 ### Segment 4340 is complete
 
@@ -1128,9 +1136,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. Each of the 34 overlay stubs has a separate STUBSEG reservation.
-Their code, entry tables and overlay payloads remain unrecovered. The
-partial executable has an FBOV trailer with a zero-length payload.
+`_TEXT`. TLINK creates the stub and 10,704-byte payload for overlay 49.
+Overlays 50 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1283,6 +1290,66 @@ with all 3,070 fixup indices from the 34 original overlays. All resolved
 to the expected relocated paragraphs across 58 distinct rows. The
 [regression tests](tools/test_rebuild.py) repeat the directory lookups
 with a simulated DOS load address.
+
+### Segment 4521 is complete
+
+FBOV row 48 marks the zero-length `_1STUB_` at 4521. Row 49 describes
+the first overlay. Its resident stub at 4521:0000–008D contains a 32-byte
+header and 22 five-byte entries. Each entry contains `INT 3Fh`, a 16-bit
+offset into the loaded overlay and a zero byte. The 43 direct calls from
+resident code use eight of these entries.
+
+All 29 routines in [motion.asm](src/motion.asm) match. The first column
+gives offsets within the loaded code. The second gives the entry offset
+in the resident stub. Seven private helpers have no stub entry.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 002A | `run_machine` |
+| 014A | 0025 | `begin_run` |
+| 017E | 0020 | `end_run` |
+| 01B4 | 0089 | `environment_forces` |
+| 01EE | 0084 | `relative_acceleration` |
+| 0272 | 007F | `update_view` |
+| 02F5 | 007A | `limit_velocity` |
+| 035F | 0075 | `apply_acceleration` |
+| 03DE | 0070 | `integrate_position` |
+| 04CE | — | `material_properties` |
+| 0522 | 006B | `slide_contact` |
+| 084B | 0066 | `bounce_contact` |
+| 0A5D | 0061 | `collide_pair` |
+| 0FA3 | — | `motion_delta_xy` |
+| 0FC0 | — | `swept_bounds` |
+| 104B | — | `candidate_bounds` |
+| 1092 | — | `continuous_contact` |
+| 117B | — | `travel_angle` |
+| 11A1 | 0057 | `angle_quadrant` |
+| 11CA | — | `classify_edge` |
+| 1219 | 005C | `resolve_motion` |
+| 1520 | 0052 | `test_candidate_edges` |
+| 18AC | 004D | `test_moving_edges` |
+| 1C6B | 0048 | `step_machine` |
+| 2113 | 0043 | `move_part` |
+| 2353 | 003E | `respond_to_contact` |
+| 24A1 | 002F | `goal_index` |
+| 24F8 | 0039 | `reset_goal_timer` |
+| 2503 | 0034 | `check_goals` |
+
+TASM assembles the routines. BCC compiles the 38 bytes of shared data
+at DS:0456–047B in [runstate.c](src/runstate.c). Before linking,
+[motion.py](tools/motion.py) orders the OMF public definitions and fixups
+to reproduce Borland's stub and fixup order. The fixup runs suggest five
+compilation units beginning at 0000, 01B4, 0FA3, 1C6B and 24A1. The tool
+checks that the instruction bytes, fixup sites and targets stay unchanged.
+TLINK shortens 21 far calls to local calls with a leading NOP, producing
+54 local calls in total.
+
+The complete 10,704-byte payload at 54250–56C1F includes 10,402 bytes
+of code, 125 ordered fixup words and 52 bytes of padding. Its SHA-256 is
+`dae6af55b7ca1917d2a970b00c599b0a2bfd41f6667651dc2981a343dda61028`.
+An isolated DOSBox-X probe exercised velocity limits, angle boundaries,
+environment forces and goal timing. Checking an empty goal list advances
+the timer.
 
 ### Extending the build
 

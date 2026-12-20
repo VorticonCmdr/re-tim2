@@ -341,7 +341,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa},
-    49: {'_resolve_motion': 0x5c, '_limit_velocity': 0x7a, '_update_view': 0x7f},
     50: {'_load_control': 0x20, '_paint_editor': 0x4d, '_paint_control': 0x52,
         '_run_dialog': 0x3e, '_show_dialog': 0x43, '_ov50_61': 0x61, '_ov50_66': 0x66,
         '_ov50_6b': 0x6b, '_ov50_70': 0x70, '_close_dialog': 0x75},
@@ -353,7 +352,8 @@ CODE = {
     60: {'_ov60_4d': 0x4d},
     63: {'_show_level_text': 0x39, '_ov63_3e': 0x3e},
     64: {'_ov64_89': 0x89},
-    65: {'_ov65_48': 0x48, '_ov65_61': 0x61},
+    65: {'_ov65_48': 0x48, '_ov65_4d': 0x4d, '_ov65_52': 0x52, '_ov65_57': 0x57,
+         '_ov65_61': 0x61},
     66: {'_ov66_20': 0x20},
     67: {'_overlay_shutdown': 0x93, '_ov67_98': 0x98},
     68: {'_overlay_clear': 0x25, '_overlay_prepare': 0x2a},
@@ -363,10 +363,11 @@ CODE = {
     73: {'_ov73_39': 0x39},
     78: {'_credits': 0x34},
     81: {'_ov81_20': 0x20},
-    82: {'_ov82_b6': 0xb6, '_ov82_ca': 0xca, '_ov82_cf': 0xcf, '_ov82_101': 0x101},
+    82: {'_ov82_20': 0x20, '_ov82_75': 0x75, '_ov82_b6': 0xb6, '_ov82_ca': 0xca,
+         '_ov82_cf': 0xcf, '_ov82_101': 0x101},
 }
 DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
-        '_last_turn': 0x456, '_idle_ticks': 0x49a,
+        '_idle_ticks': 0x49a,
         '_pick_background': 0x49c, '_level_state': 0x49e, '_speed_rating': 0x4a0,
         '__stklen': 0x4a2, '_outline_style': 0x4a6, '_line_color': 0x4a8,
         '_edit_cursor': 0x4aa, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
@@ -535,6 +536,12 @@ def generate(work, image):
         specs.clear()
 
     for i in [*range(40), *image.overlays]:
+        if i == 49:
+            # TLINK creates the first resident stub and its FBOV payload.
+            if specs:
+                flush()
+            objects.append('/o MOTION /o-')
+            continue
         seg = image.segments[i]
         pos = seg.base + seg.start if i else 0x2a3
         units = UNITS.get(i, (None, []))[1]
@@ -569,9 +576,8 @@ def generate(work, image):
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))
             if obj == 'input':
-                # Leave room between MAIN literals and the TIM string.
-                # RENDER contributes the 13 handle IDs immediately after it.
-                specs.append(('_DATA', 'DATA', 0x47c-0x456, {}))
+                # Last turn and the simulation constants precede the TIM string.
+                objects.append('RUNSTATE')
             if specs:
                 flush()
             if obj == 'ovrdata':
