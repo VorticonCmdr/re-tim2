@@ -45,6 +45,7 @@ class LayoutTests(unittest.TestCase):
             (13, (0x226e, 4, 0xe63), (3679, 99)),
             (14, (0x2354, 3, 0xc3d1), (50126, 708)),
             (16, (0x2f91, 2, 0xf55), (3923, 106)),
+            (17, (0x3087, 0, 0x75c), (1884, 3)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -263,11 +264,49 @@ class LayoutTests(unittest.TestCase):
                 target = word(linked, start + table + 2 * (mode - 2))
                 self.assertEqual(target, expand if mode in (2, 11, 12, 13, 14) else error)
 
+    def test_ems_functions(self):
+        # Nine heap routines omit the BP frame. Check those by their actual
+        # near-call targets, including the two far entries called via PUSH CS.
+        entries = self.map_entries(17)
+        self.assertEqual(len(entries), 28)
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x3087]
+        self.assertEqual(len(calls), 39)
+        self.assertEqual({off: entries[off] for off in calls}, {
+            0x099: 'ALLOCATE_LOCAL', 0x0f0: 'FREE_LOCAL', 0x186: 'MAP_EMS',
+            0x1db: 'CREATE_EMS', 0x292: 'RELEASE_MEMORY', 0x2ef: 'ALLOCATE_EMS',
+            0x347: 'FREE_EMS', 0x4a5: 'PREPARE_EMS', 0x4c7: 'RELEASE_DEFAULT_EMS',
+            0x4db: 'RESTORE_EMS',
+        })
+        seg = self.image.segments[17]
+        start = self.image.header + seg.base
+        code = self.image.data[start:start+seg.end]
+        prologues = {m.start() for m in re.finditer(b'\x55\x8b\xec', code)}
+        targets = set()
+        for site in (0x31e, 0x361, 0x549, 0x54e, 0x575, 0x593, 0x5c0,
+                     0x6a9, 0x6b4, 0x6b9, 0x6c8, 0x6dc, 0x6e6, 0x6ed, 0x715):
+            self.assertEqual(code[site], 0xe8)
+            targets.add((site + 3 + word(code, site+1)) & 0xffff)
+        self.assertEqual(targets, {off for off, name in entries.items() if name.startswith('HEAP_')})
+        self.assertEqual(entries.keys(), prologues | targets)
+
+    def test_ems_data(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        ranges = [('bitmap flags', 0x4f138, 0x4f13a), ('EMS data', 0x4f13a, 0x4f232)]
+        compare(self.image, linked, ranges)
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(word(linked, ds+0x3fe8), 7)
+        self.assertEqual(linked[ds+0x3ff4:ds+0x3ffc], b'EMMXXXX0')
+        self.assertEqual(linked[ds+0x4014:ds+0x40dc], bytes(100 * 2))
+        linked[ds+0x40e0] ^= 1
+        with self.assertRaisesRegex(ValueError, 'EMS data at 0x4f230'):
+            compare(self.image, linked, ranges)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
         for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
-                                 (11, 0x1fad), (13, 0x226e), (14, 0x2354), (16, 0x2f91)]:
+                                 (11, 0x1fad), (13, 0x226e), (14, 0x2354),
+                                 (16, 0x2f91), (17, 0x3087)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -288,6 +327,7 @@ class LayoutTests(unittest.TestCase):
             (13, '226E', 0x27ae4, 0x28942),
             (14, '2354', 0x28943, 0x34d10),
             (16, '2F91', 0x34d12, 0x35c64),
+            (17, '3087', 0x35c70, 0x363cb),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

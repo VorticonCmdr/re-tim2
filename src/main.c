@@ -1,8 +1,8 @@
 /* 1436:0006. Borland medium model: near data, far calls. */
+#include "ems.h"
 extern unsigned _stklen;
 extern char config_path[];
-extern int use_ems, no_ems, memory_override;
-extern unsigned char ems_available;
+extern int use_ems, memory_override;
 
 void find_config(char **argv);
 void read_config(char *path);

@@ -140,6 +140,11 @@ UNITS = {
         ('planar', 0x35a3a, 0x35bcd),
         ('bmptile', 0x35bcd, 0x35c65),
     ]),
+    17: ('EMS', [
+        ('ems', 0x35c70, 0x35df6),
+        ('emsdrv', 0x35df6, 0x36160),
+        ('emsheap', 0x36160, 0x363cc),
+    ]),
     20: ('STRINGS', [('strings', 0x39b2a, 0x39eb5)]),
 }
 
@@ -169,9 +174,6 @@ CODE = {
         '_add_resource': 0x224, '_remove_resource': 0x450, '_find_resource': 0x598,
         '_resource_name': 0x739, '_resource_index': 0x847, '_resource_refs': 0xa00,
         '_reclaim_memory': 0xadd},
-    17: {'_map_ems': 0x186, '_create_ems': 0x1db, '_release_memory': 0x292,
-         '_allocate_ems': 0x2ef, '_free_ems': 0x347, '_prepare_ems': 0x4a5,
-         '_restore_ems': 0x4db},
     18: {'_mouse_bounds': 0xc, '_init_mouse': 0x198, '_close_mouse': 0x29f,
         '_cursor_mode': 0x3cb, '_mouse_04d8': 0x4d8, '_mouse_053a': 0x53a,
         '_mouse_palette': 0x55f, '_mouse_update': 0x579, '_mouse_rect': 0x880,
@@ -233,8 +235,7 @@ DATA = {'_config_path': 0x2ac, '_temp_path': 0x2fc, '_cursor_frames': 0x34e,
         '_edit_cursor': 0x4aa, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
         '_mode': 0x4b4, '_mode_flag': 0x4b8, '_part_types': 0x4ba, '_level_number': 0x30d4,
         '_elapsed_ticks': 0x3732, '_has_voice': 0x3734,
-        '_bitmap_flags': 0x3fe8, '_no_ems': 0x3fea, '_ems_pages': 0x3fec,
-        '_ems_available': 0x3fef, '_ems_page': 0x3ff0, '_video_rows': 0x40e2, '_audio_a': 0x40fa,
+        '_video_rows': 0x40e2, '_audio_a': 0x40fa,
         '_audio_b': 0x40fc, '_use_ems': 0x40fe, '_memory_override': 0x4108,
         '_text_color': 0x4550, '_text_mode': 0x4552, '_port_enabled': 0x4553,
         '_port_left': 0x4554, '_port_right': 0x4556, '_port_top': 0x4558,
@@ -288,8 +289,10 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
        '_bitmap_error': 0x800a, '_bitmap_needed': 0x8014, '_capture': 0x801a,
-       '_bitmap_limit': 0x8020, '_expand_in_ems': 0x8022, '_mouse_x': 0x8050, '_mouse_y': 0x8052,
-       '_pointer_x': 0x8054,
+       '_bitmap_limit': 0x8020, '_expand_in_ems': 0x8022, '_local_heap': 0x8024,
+       '_local_block': 0x8028, '_saved_ems_page': 0x802c, '_saved_ems_available': 0x8030,
+       '_saved_ems_version': 0x8031, '_saved_no_ems': 0x8032,
+       '_mouse_x': 0x8050, '_mouse_y': 0x8052, '_pointer_x': 0x8054,
        '_pointer_y': 0x8056, '_buttons': 0x8058, '_other_buttons': 0x805a, '_key_code': 0x805e,
        '_scan_code': 0x8060, '_key_down': 0x8062, '_modifiers': 0x8064,
        '_mouse_visible': 0x8066, '_restrict_mouse': 0x8068, '_two_player': 0x806a,
@@ -392,6 +395,6 @@ def generate(work, image):
         ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
     ])
     objects.insert(1, 'PREFIX')
-    specs.append(('_DATA', 'DATA', 0x61a6-0x3fe8, {}))
+    specs.append(('_DATA', 'DATA', 0x61a6-0x40e2, {}))
     flush()
     return objects

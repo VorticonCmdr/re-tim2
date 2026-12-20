@@ -1,4 +1,5 @@
 /* 1436:0485. A zero argument only requests exit from the main loop. */
+#include "ems.h"
 #include "sound.h"
 extern int quit_requested;
 extern char *exit_text;
@@ -10,7 +11,6 @@ void restore_video(void);
 int printf(const char *, ...);
 char *build_path(const char far *);
 int remove_file(const char far *);
-void release_memory(int);
 void exit(int);
 
 void shutdown(int now)

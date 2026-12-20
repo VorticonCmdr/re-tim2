@@ -28,9 +28,10 @@ def prepare(work, image, tasm):
     # BCC derives the shared CODE segment name from the input filename.
     for name, units in UNITS.values():
         for obj, _, _ in units:
-            if obj == 'planar':
-                dos_text(work / 'PLANAR.ASM', (ROOT / 'src' / 'planar.asm').read_text())
-                commands.extend(['tasm /m2 planar.asm > planar.log',
+            assembly = ROOT / 'src' / (obj + '.asm')
+            if assembly.is_file():
+                dos_text(work / (obj.upper() + '.ASM'), assembly.read_text())
+                commands.extend([f'tasm /m2 {obj}.asm > {obj}.log',
                                  'if errorlevel 1 goto done'])
                 continue
             flags = '-c -mm -2 -O -G -Z'
@@ -121,6 +122,8 @@ def check(work, image):
     ranges.append(('sound data', 0x4e226, 0x4e2dc))
     ranges.append(('turn data', 0x4e2dc, 0x4e336))
     ranges.append(('part data', 0x4edc2, 0x4f138))
+    ranges.append(('bitmap flags', 0x4f138, 0x4f13a))
+    ranges.append(('EMS data', 0x4f13a, 0x4f232))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
@@ -129,7 +132,7 @@ def check(work, image):
         raise ValueError('Unexpected relocation outside the recovered regions')
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    for index in (8, 9, 10, 11, 12, 13, 14, 16):
+    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
@@ -148,7 +151,7 @@ def main():
     if not emulator:
         parser.error('Set DOSBOX_X or supply --dosbox /path/to/dosbox-x')
     if not args.tasm.is_file():
-        parser.error('Set TASM or supply --tasm /path/to/TASM.EXE for the planar decoder')
+        parser.error('Set TASM or supply --tasm /path/to/TASM.EXE for the assembly modules')
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         prepare(work, image, args.tasm)

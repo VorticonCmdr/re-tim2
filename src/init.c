@@ -1,4 +1,5 @@
 /* 1436:00AF and 1436:03DA. Near handles and far resource pointers. */
+#include "ems.h"
 #include "sound.h"
 #include "field.h"
 
@@ -11,8 +12,7 @@ extern void far *game_palette, far *logo_palette, far *black_palette;
 extern int audio_a, audio_b;
 extern char cd_letter;
 extern int speed_rating, small_font, system_font;
-extern int bitmap_flags, no_ems, ems_pages, handles_bmp, handles_anm;
-extern unsigned char ems_available;
+extern int bitmap_flags, handles_bmp, handles_anm;
 extern int probing_cd, has_voice;
 extern void far *audio_driver;
 
@@ -24,7 +24,6 @@ void init_events(int, int, int);
 void init_text_styles(void);
 int grow_pool(int);
 int open_video(int, int, char *);
-void release_memory(int);
 void exit(int);
 void far *load_palette(char *);
 void set_palette(void far *);

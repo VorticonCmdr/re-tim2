@@ -2,16 +2,13 @@
    to EMS, then pack the headers and their pointer table into one block. */
 #include "bitmap.h"
 
+int bitmap_flags = 7;
 extern signed char video_mode;
 Bitmap **read_frames(char *);
 int count_frames(Bitmap **);
 void free(void *);
 void far *allocate(unsigned long, int, int);
 void deallocate(void far *);
-void free_ems(void far *);
-void release_memory(int);
-void prepare_ems(int);
-int create_ems(int);
 void draw_bitmap(Bitmap *, int, int, int);
 unsigned long pixel_bytes(int, int);
 void expand_bitmap(Bitmap **);

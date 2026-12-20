@@ -9,7 +9,7 @@ The copy on the local CD differs in 35 bytes at file offsets
 
 Use Python 3, bsdtar with LHa support, DOSBox-X and the February 15, 1994
 Borland C++ 4.0 images in `Borland C++ 4.0/DiskNN.img`. The planar bitmap
-decoder also needs DOS Turbo Assembler, tested with version 3.1. Set
+decoder and EMS modules also need DOS Turbo Assembler, tested with version 3.1. Set
 `TASM` to its executable, pass `--tasm /path/to/TASM.EXE`, or place a
 copy or symlink at `build/TASM.EXE`. The tools, disks and game stay local.
 Set `DOSBOX_X` to the emulator executable if `dosbox-x` is outside PATH.
@@ -26,7 +26,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 compiler options described below. The verifier compares
 the resulting code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the eight complete segments it checks
+locations of DOS relocation words. For the nine complete segments it checks
 the entire byte range and the encoding and order of each relocation record.
 A mismatch fails the build.
 
@@ -70,16 +70,21 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/bmpexp.c | 358D8–35A39 | 2 | 354 |
 | src/planar.asm and pixel mask | 35A3A–35BCC | 1 | 403 |
 | src/bmptile.c | 35BCD–35C64 | 1 | 152 |
+| src/ems.c | 35C70–35DF5 | 6 | 390 |
+| src/emsdrv.asm and alignment | 35DF6–3615F | 11 | 874 |
+| src/emsheap.asm | 36160–363CB | 11 | 620 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code segments, including tables** | | **548** | **116,872** |
+| **Game code segments, including tables** | | **576** | **118,756** |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
 | Goal bar and two-player setup data | 4E2DC–4E335 | | 90 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
+| Initial bitmap flags | 4F138–4F139 | | 2 |
+| EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 1,462 relocation sites in the partial link match. The Borland startup
+All 1,465 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -349,6 +354,36 @@ planes and a transparency mask. A packed frame has 0xFFFE in the mask
 field of its ten-byte header. The far arrays at 4340:0000 and 4340:0070
 hold the EMS handles and 500 cache slots. Their addresses are reserved
 in the partial link. The lower-level drawing calls in 3AD7 remain external.
+
+### Segment 3087 is complete
+
+FBOV index 17 spans 3087:0000 through 3087:075B inclusive. All 1,884
+bytes and three ordered MZ relocation records match. The original and
+rebuilt segment have SHA-256
+`a63ae8bd026dc61050763cf58b76658abea82e8317cc22bb4135c66046473e84`.
+
+| Entry | Source | Behavior |
+| --- | --- | --- |
+| 3087:0000 | [ems.c](src/ems.c) | Open and close a conventional-memory heap of one to four pages |
+| 3087:0099 | ems.c | Save the EMS state, switch to the local heap for allocation or release, then restore it |
+| 3087:0186 | [emsdrv.asm](src/emsdrv.asm) | Query or map a handle, check the device, allocate pages and release handles |
+| 3087:02EF | emsdrv.asm | Allocate, optionally clear, and free a block in the mapped frame |
+| 3087:0368 | emsdrv.asm | Map by logical page or byte offset into the full frame or its upper half |
+| 3087:04A5 | emsdrv.asm | Prepare, release and restore the default mapping |
+| 3087:04F0 | [emsheap.asm](src/emsheap.asm) | Set or grow the heap break |
+| 3087:0531 | emsheap.asm | Trim the tail, merge neighbors and maintain a circular free list |
+| 3087:062B | emsheap.asm | Initialize the heap, search for space, split a free block or extend the heap |
+
+The six C functions share [ems.h](src/ems.h) with the game and bitmap
+callers. TASM assembles the other 22 routines. The driver tracks up to
+100 handles at DS:4014. Handle zero queries the current bank in
+`map_ems` and releases all banks in `release_memory`.
+
+On first allocation, the heap converts the page count in the first word
+to a byte limit. Blocks start at offset 16 and have a four-byte header.
+The low bit of the size marks an allocated block. A free block uses the
+next four bytes for ring links, making eight bytes the smallest block.
+The driver keeps the original five alignment bytes before the heap code.
 
 ### Extending the build
 
