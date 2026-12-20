@@ -1,6 +1,6 @@
 /* 1436:08AB. Playfield setup, the main event loop and two-player turns. */
 #include "sound.h"
-#include "field.h"
+#include "events.h"
 
 #define MODE_TWO_PLAYER 2
 #define MODE_MENU 7
@@ -12,7 +12,6 @@ extern int timer_active, timed_ticks, two_player;
 extern int pending_frames;
 extern Widget far *widget;
 extern int player, last_turn, turn, time_a, time_b;
-extern WidgetPtr capture;
 extern PartPtr drag_a, drag_b, drag_c;
 
 void ov81_20(void);
@@ -28,8 +27,7 @@ void ov73_39(void);
 void show_menu(void);
 void ov53_34(void);
 int in_playfield(void);
-void ov50_61(void);
-void dispatch_events(int, void (*)(void));
+void ov50_61(int);
 void ov70_25(void);
 void ov70_20(void);
 void ov70_84(void);

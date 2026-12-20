@@ -1,19 +1,16 @@
 /* 1562:01CD. Clipping, field and widget drawing, and frame presentation. */
 #include "sound.h"
-#include "field.h"
+#include "events.h"
 
 extern int page_base, work_page, widget_group, frame_number, level_state;
 void mouse_rect(int, int, int, int);
 void widget_bounds(int, int, Rect far *);
 void ov51_2f(int, int, int);
 void ov65_48(void);
-void draw_widgets(int);
 void select_default_cursor(void);
 void ov51_2a(void);
 void ov54_2f(int);
 void ov50_70(void);
-void event_101c(int, int, int);
-void event_18b0(int, int);
 
 /* This caller supplies the far edges in the last two fields. */
 void paint_clipped(Rect far *r)
@@ -168,10 +165,10 @@ void draw_field(int partial)
         ov54_2f(0);
     ov50_70();
     if (partial && level_number > 5000)
-        event_101c(0, level_number, 1);
+        set_widget_dirty(0, level_number, 1);
     present_frame();
     refresh_mouse();
-    event_18b0(level_number, 1);
+    focus_default(level_number, 1);
     process_sounds();
     recycle_regions();
     paint_goal_bar();

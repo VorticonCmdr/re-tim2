@@ -5,10 +5,8 @@
 extern int quit_requested, timer_paused;
 void shutdown(int);
 void ov66_20(char *);
-void event_2141(void);
 int cd_state(int);
 int ov63_3e(void);
-int event_232d(int);
 void cd_015c(int);
 int show_cursor(int);
 void hide_cursor(void);
@@ -24,8 +22,8 @@ void finish_frame(int update)
     mouse_update(update, 0);
     if (level_number <= 5000 && ((buttons | other_buttons) & 2) &&
         sound_state(3000, -2))
-        event_2141();
-    if (cd_state(-2) && !ov63_3e() && !event_232d(0)) {
+        reset_stream();
+    if (cd_state(-2) && !ov63_3e() && !stream_active(0)) {
         cd_state(0);
         sound_state(0, 0);
         sound_state(1000, 0);

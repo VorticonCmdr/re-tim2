@@ -4,7 +4,7 @@
 typedef struct WidgetClass {
     char unknown00[8];
     void (*draw)(WidgetPtr);
-    void (*callback)(WidgetPtr, int);
+    int (*callback)(WidgetPtr, int);
     int size;
 } WidgetClass;
 
@@ -37,7 +37,7 @@ void init_goal_bar(void)
             }
             if (mode == 2)
                 set_player_banner();
-            event_101c(0, widget_group, 0);
+            set_widget_dirty(0, widget_group, 0);
             level_dirty = 1;
         }
     }
@@ -145,7 +145,6 @@ typedef struct GoalEditor {
 typedef char check_editor_size[sizeof(GoalEditor) == 82 ? 1 : -1];
 
 extern GoalEditor editor;
-extern WidgetPtr capture;
 extern Rect edit_damage[2];
 extern char level_goal[400];
 extern int far edit_update[2];
@@ -153,10 +152,6 @@ extern int editing_goal, state_6716, turn, level_state, mode_flag;
 extern int work_page, page_base, system_font, mouse_visible, restrict_mouse;
 
 void show_level_text(int);
-void add_widget(WidgetPtr);
-void remove_widget(int, int);
-void position_caret(int, int, int, int);
-void dispatch_events(int, void (*)(void));
 void mouse_rect(int, int, int, int);
 void hide_cursor(void);
 int show_cursor(int);
@@ -202,7 +197,7 @@ int edit_goal(int force)
     editor.w.id = GOAL_EDITOR;
     editor.w.type = 4;
     editor.w.group = GOAL_EDITOR;
-    editor.w.unknown12 = -3;
+    editor.w.cursor = -3;
     editor.w.bounds.x = w->bounds.x;
     editor.w.bounds.y = w->bounds.y + 1;
     editor.w.bounds.w = w->bounds.w;
@@ -230,7 +225,7 @@ int edit_goal(int force)
     add_widget(w);
     key_down = scan_code = key_code = 0;
     if (force)
-        position_caret(editor.w.id, sizeof(level_goal), 0, 0);
+        position_caret(editor.w.id, sizeof(level_goal), 0);
     do {
         editing_goal = 1;
         dispatch_events(GOAL_EDITOR, 0);

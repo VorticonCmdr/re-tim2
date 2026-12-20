@@ -50,10 +50,12 @@ class LayoutTests(unittest.TestCase):
             (19, (0x336b, 7, 0x666), (1631, 50)),
             (20, (0x33d1, 6, 0x2123), (8477, 130)),
             (21, (0x35e3, 3, 0xbd7), (3028, 68)),
+            (22, (0x36a0, 7, 0x268a), (9859, 108)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
             (35, (0x444a, 0, 0x40c), (1036, 6)),
             (36, (0x448b, 0, 0xe), (14, 0)),
+            (37, (0x448c, 0, 0x474), (1140, 0)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -451,13 +453,52 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(self.map_entries(36), {0: 'COMMAND_WORDS'})
         self.assertEqual(linked[sizes:sizes+14], pack('<7H', 1, 1, 6, 7, 6, 2, 2))
 
+    def test_event_functions(self):
+        entries = self.check_function_map(22, 50)
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x36a0]
+        self.assertEqual((len(calls), len(set(calls))), (601, 39))
+        self.assertTrue(set(calls) <= entries.keys())
+        for offset, name in [
+            (0x0007, 'INIT_EVENTS'), (0x0291, 'ADD_TAG'), (0x0b45, 'ADD_WIDGET'),
+            (0x0d52, 'REMOVE_WIDGET'), (0x0f43, 'FIND_WIDGET'), (0x0f99, 'ENABLE_WIDGET'),
+            (0x101c, 'SET_WIDGET_DIRTY'), (0x1093, 'DISPATCH_EVENTS'),
+            (0x1315, 'DRAW_WIDGETS'), (0x141f, 'FIND_GROUP'), (0x14c5, 'POSITION_CARET'),
+            (0x15ec, 'WIDGET_ORDER'), (0x174d, 'MOVE_FOCUS'), (0x18b0, 'FOCUS_DEFAULT'),
+            (0x1a43, 'RANDOM_WORD'), (0x1ef1, 'START_STREAM'), (0x2582, 'TRANSLATE_KEY'),
+        ]:
+            self.assertEqual(entries[offset], name)
+        # Two input hooks are stored in DGROUP. The stream timer is passed on the stack.
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        start = word(linked, 8) * 16 + self.image.segments[22].base
+        for offset, slot, name in [(0x1b5e, 0x806e, 'REPLAY_INPUT'),
+                                   (0x1d59, 0x8072, 'RECORD_INPUT')]:
+            ptr = start + offset
+            self.assertEqual(linked[ptr:ptr+10],
+                             pack('<5H', 0x06c7, slot+2, 0x36a0, 0x06c7, slot))
+            self.assertEqual(entries[word(linked, ptr+10)], name)
+        self.assertEqual(linked[start+0x20ac:start+0x20b0], b'\x68\xa0\x36\x68')
+        self.assertEqual(entries[word(linked, start+0x20b0)], 'STREAM_TICK')
+
+    def test_event_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('event data', 0x4f3ae, 0x4f3cb)])
+        base = word(linked, 8) * 16
+        ds = base + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x425e:ds+0x427b],
+                         b'rb\0\0wb\0ab\0' + bytes(4) + b'SX_0000.RAW\0rb\0')
+        self.assertEqual(self.map_entries(37), {
+            0: 'TAB_ORDER', 0x400: 'RANDOM_A', 0x402: 'RANDOM_B', 0x404: 'RANDOM_TABLE',
+        })
+        state = base + self.image.segments[37].base
+        self.assertEqual(linked[state:state+0x404], bytes(1024) + pack('<HH', 24, 55))
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
         for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
-                                 (20, 0x33d1), (21, 0x35e3), (35, 0x444a)]:
+                                 (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (35, 0x444a)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -483,10 +524,12 @@ class LayoutTests(unittest.TestCase):
             (19, '336B', 0x38ab7, 0x39115),
             (20, '33D1', 0x39116, 0x3b232),
             (21, '35E3', 0x3b233, 0x3be06),
+            (22, '36A0', 0x3be07, 0x3e489),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
             (35, '444A', 0x498a0, 0x49cab),
             (36, '448B', 0x49cb0, 0x49cbd),
+            (37, '448C', 0x49cc0, 0x4a133),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

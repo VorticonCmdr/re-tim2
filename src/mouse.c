@@ -19,7 +19,7 @@ unsigned long pixel_bytes(int, int);
 void far *allocate(unsigned long, int, int);
 void deallocate(void far *);
 void install_mouse(void (*)(void));
-void install_tick(void (*)(void), int);
+int install_tick(void (*)(void), int);
 Bitmap **read_frames(char *);
 void free_frames(Bitmap **);
 int count_frames(Bitmap **);

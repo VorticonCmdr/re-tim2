@@ -5,7 +5,7 @@ extern int polling_buttons, key_motion;
 extern WidgetPtr capture;
 int read_key(void);
 int key_pressed(int);
-unsigned char translate_key(int, int);
+unsigned char translate_key(unsigned char, int);
 void poll_mouse(int *, int *);
 void move_mouse(int, int);
 int mouse_button(int);

@@ -28,15 +28,12 @@ extern void far *music_driver, far *audio_driver;
 
 int start_drivers(int, int, int, char *);
 void stop_drivers(void);
-int start_stream(int);
-void close_stream(void);
 int open_bank(char *);
 void close_bank(int);
 int driver_stop(int);
 int driver_release(int);
 int driver_load(int, unsigned);
 int reclaim_memory(void);
-int stream_load(unsigned, int);
 char far *far_copy(char far *, const char far *);
 int far_icmp(const char far *, const char far *);
 int select_bank(char *);

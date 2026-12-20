@@ -10,10 +10,6 @@ int cd_play(unsigned);
 void cd_pause(void);
 void cd_015c(int);
 int cd_busy(void);
-void event_2141(void);
-int event_232d(int);
-int stream_play(unsigned, int, int);
-long stream_position(void);
 
 int play_sound(unsigned id, unsigned priority, int restart, int load)
 {
@@ -61,7 +57,7 @@ int play_sound(unsigned id, unsigned priority, int restart, int load)
         if (sample_id && (id != sample_id || restart)) release_sound(sample_id);
         if (secondary_id) release_sound(secondary_id);
         load_sound(id);
-        event_2141();
+        reset_stream();
         result = stream_play(id, 1, 0) || driver_play(id);
         if (result) {
             sample_id = id;
@@ -84,7 +80,7 @@ int halt_sound(unsigned id)
     case 3: case 4:
         result = driver_stop(id);
         if (id == sample_id) {
-            event_2141();
+            reset_stream();
             sample_id = 0;
             result = 1;
         }
@@ -102,7 +98,7 @@ int sound_enabled(unsigned id, int value)
         if (value != -1) effects_on = value;
         if (!value && sound_ready) {
             driver_stop(-2);
-            event_2141();
+            reset_stream();
         }
         break;
     case 1:
@@ -138,7 +134,7 @@ long sound_position(unsigned id)
         if (driver_position(id) == -1) return 0L;
         return -1L;
     case 3: case 4:
-        if ((!id || id == sample_id) && event_232d(0))
+        if ((!id || id == sample_id) && stream_active(0))
             return stream_position();
         if (driver_position(id) == -1) return 0L;
         return -1L;

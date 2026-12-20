@@ -172,6 +172,16 @@ UNITS = {
         ('textdraw', 0x3b047, 0x3b233),
     ]),
     21: ('ANIM', [('anim', 0x3b233, 0x3be07)]),
+    22: ('EVENT', [
+        ('tags', 0x3be07, 0x3c945),
+        ('widgets', 0x3c945, 0x3d3ec),
+        ('actions', 0x3d3ec, 0x3d843),
+        ('random', 0x3d843, 0x3d8eb),
+        ('replay', 0x3d8eb, 0x3dad4),
+        ('record', 0x3dad4, 0x3dcf1),
+        ('stream', 0x3dcf1, 0x3e243),
+        ('keymap', 0x3e243, 0x3e48a),
+    ]),
     33: ('MSTATE', [('mstate', 0x49810, 0x4988f)]),
     34: ('CHSTATE', [('chstate', 0x49890, 0x4989e)]),
     35: ('TSTATE', [
@@ -179,11 +189,16 @@ UNITS = {
         ('defstyle', 0x49c90, 0x49cac),
     ]),
     36: ('ANIMSIZE', [('animsize', 0x49cb0, 0x49cbe)]),
+    37: ('ESTATE', [('estate', 0x49cc0, 0x4a134)]),
 }
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
     0: {'_open_resources': 0x2a3, '_load_cd_data': 0x3ef, '_close_resources': 0x566,
+        '_locate_resource': 0x6d2, '_read_far': 0xde2, '_resource_eof': 0x1082,
+        '_set_sample_rate': 0x135d, '_pump_stream': 0x1364, '_prepare_stream': 0x136f,
+        '_prime_stream': 0x1376, '_play_stream': 0x137d, '_stop_stream': 0x138b,
+        '_sample_position': 0x13a4, '_time': 0x217f,
         '_open_output': 0xb20, '_close_output': 0xc9d, '_resource_read': 0xd10,
         '_resource_seek': 0xe6d, '_resource_tell': 0xf2a, '_read_byte': 0xfdc,
         '_resource_write': 0x10d5, '_write_byte': 0x1135, '_malloc': 0x127a,
@@ -205,7 +220,7 @@ CODE = {
         '_key_pressed': 0x4cfa,
         '_load_palette': 0x2137, '_set_palette': 0x233c, '_free_palette': 0x23a8,
         '_video_25b7': 0x25b7, '_fill_box': 0x384e, '_install_tick': 0x3ec0,
-        '_video_3f2d': 0x3f2d, '_video_48f6': 0x48f6, '_video_4e33': 0x4e33,
+        '_remove_tick': 0x3f0a, '_video_3f2d': 0x3f2d, '_video_48f6': 0x48f6, '_video_4e33': 0x4e33,
         '_video_4e8d': 0x4e8d, '_video_5196': 0x5196, '_draw_text': 0x51ad,
         '_pixel_bytes': 0x5392, '_alloc_pixels': 0x5396, '_free_pixels': 0x540f,
         '_video_line': 0x571c, '_far_fill': 0x5c3e, '_video_5cd2': 0x5cd2,
@@ -220,14 +235,6 @@ CODE = {
         '_lock_resource': 0x6bd, '_unlock_resource': 0x6f6, '_set_resource_data': 0x917,
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
-    22: {'_tag_name': 0x6db, '_clear_tags': 0x750, '_read_tags': 0x7cb, '_tag_names': 0x97b,
-        '_translate_key': 0x2582, '_init_events': 0x7, '_close_events': 0x121, '_add_widget': 0xb45,
-        '_remove_widget': 0xd52, '_find_widget': 0xf43, '_enable_widget': 0xf99,
-        '_event_101c': 0x101c, '_dispatch_events': 0x1093, '_draw_widgets': 0x1315,
-        '_find_group': 0x141f, '_position_caret': 0x14c5, '_widget_order': 0x15ec,
-        '_event_18b0': 0x18b0, '_event_1a43': 0x1a43, '_start_stream': 0x1ef1,
-        '_close_stream': 0x20d0, '_event_2141': 0x2141, '_stream_load': 0x215e,
-        '_stream_play': 0x22ad, '_event_232d': 0x232d, '_stream_position': 0x2382},
     23: {'_load_interface': 0xa, '_unload_interface': 0x3c5, '_widget_bounds': 0x4b7,
         '_set_widget_frame': 0x67c, '_bind_widget': 0x721, '_set_edit_text': 0x155d},
     24: {'_change_directory': 0xe, '_get_directory': 0x454, '_remove_file': 0x493},
@@ -235,7 +242,7 @@ CODE = {
          '_draw_tile': 0xa92},
     26: {'_driver_release': 0x32e3, '_driver_stop': 0x3421, '_driver_volume': 0x35c3,
         '_driver_position': 0x35df, '_driver_load': 0x3687, '_driver_play': 0x3a2e,
-        '_start_drivers': 0x3c20, '_stop_drivers': 0x3cdc},
+        '_start_drivers': 0x3c20, '_stop_drivers': 0x3cdc, '_resize_block': 0x3f6f},
     29: {'__OvrInitEms': 0x8e8},
     31: {'_cursor_points': 0x0, '_widget_types': 0xd2, '_shadow_style': 0x140,
         '_highlight_style': 0x15c},
@@ -279,7 +286,7 @@ DATA = {'_config_path': 0x2ac, '_temp_path': 0x2fc, '_cursor_frames': 0x34e,
         '_keyboard_ready': 0x5252, '_mouse_ready': 0x5824, '__argv': 0x612a,
         '_draw_page': 0x4568, '_video_mode': 0x456d, '_screen_width': 0x4c3a, '_screen_height': 0x4c3c,
         '_frame_bytes': 0x503a, '_cursor_ticks': 0x51b3, '_music_driver': 0x59d0,
-        '_audio_driver': 0x59d4, '__nfile': 0x5ba4, '__heaplen': 0x5bd2}
+        '_audio_driver': 0x59d4, '_sample_rate': 0x59ee, '__nfile': 0x5ba4, '__heaplen': 0x5bd2}
 BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_path_buffer': 0x66c6, '_state_6716': 0x6716, '_pool_base': 0x6718,
        '_base_path': 0x671a, '_line_depth': 0x67a0, '_regions': 0x67a2,
@@ -325,7 +332,7 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
        '_bitmap_error': 0x800a, '_bitmap_needed': 0x8014, '_split_rows': 0x8018, '_capture': 0x801a,
-       '_bitmap_limit': 0x8020, '_expand_in_ems': 0x8022, '_local_heap': 0x8024,
+       '_caret_limit': 0x801e, '_bitmap_limit': 0x8020, '_expand_in_ems': 0x8022, '_local_heap': 0x8024,
        '_local_block': 0x8028, '_saved_ems_page': 0x802c, '_saved_ems_available': 0x8030,
        '_saved_ems_version': 0x8031, '_saved_no_ems': 0x8032,
        '_cursor_priority': 0x8034, '_raw_x': 0x8036, '_raw_y': 0x8038,
@@ -337,7 +344,17 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_pointer_y': 0x8056, '_buttons': 0x8058, '_other_buttons': 0x805a, '_key_code': 0x805e,
        '_scan_code': 0x8060, '_key_down': 0x8062, '_modifiers': 0x8064,
        '_mouse_visible': 0x8066, '_restrict_mouse': 0x8068, '_two_player': 0x806a,
-       '_input_active': 0x806c, '_modal_a': 0x806e, '_modal_b': 0x8072}
+       '_input_active': 0x806c, '_modal_a': 0x806e, '_modal_b': 0x8072,
+       '_tag_buffer': 0x807a, '_short_count': 0x80cb, '_long_count': 0x80cd,
+       '_tag_groups': 0x80cf, '_short_tags': 0x80d3, '_long_tags': 0x80d7,
+       '_group_count': 0x80db, '_front_widget': 0x80de, '_back_widget': 0x80e2,
+       '_current_widget': 0x80e6, '_widget_removed': 0x80ea, '_widgets_added': 0x80ec,
+       '_focus_id': 0x80ee, '_replay_name': 0x80f0, '_replay_state': 0x8140,
+       '_replay_file': 0x8150, '_record_name': 0x8152, '_record_state': 0x81a2,
+       '_record_file': 0x81b2, '_first_record': 0x81b4, '_stream_ticks': 0x81b6,
+       '_streaming': 0x81ba, '_stream_id': 0x81bb, '_stream_size': 0x81bd,
+       '_stream_priority': 0x81bf, '_stream_timer': 0x81c1, '_keymap': 0x81c4,
+       '_key_sequence': 0x81c8, '_key_length': 0x81d2}
 
 
 def record(tag, body):
@@ -436,6 +453,6 @@ def generate(work, image):
         ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
     ])
     objects.insert(1, 'PREFIX')
-    specs.append(('_DATA', 'DATA', 0x61a6-0x425e, {}))
+    specs.append(('_DATA', 'DATA', 0x61a6-0x427c, {}))
     flush()
     return objects

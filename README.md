@@ -24,11 +24,11 @@ python3 -B tools/tim2.py --calls
 
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The tables in 211B and far data in
-4441, 4449, 444A and 448B use additional compiler options described below.
+4441, 4449, 444A, 448B and 448C use additional compiler options described below.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the thirteen complete code segments
-and four far data segments, it checks the entire byte range and
+locations of DOS relocation words. For the fourteen complete code segments
+and five far data segments, it checks the entire byte range and
 the encoding and order of each relocation record. A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
@@ -95,12 +95,21 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/anim.c | 3B233–3B6CC | 7 | 1,178 |
 | src/animdraw.c and switch table | 3B6CD–3B8FF | 1 | 563 |
 | src/animread.c | 3B900–3BE06 | 2 | 1,287 |
-| **Game code segments, including tables** | | **683** | **140,948** |
+| src/tags.c | 3BE07–3C944 | 13 | 2,878 |
+| src/widgets.c | 3C945–3D3EB | 12 | 2,727 |
+| src/actions.c | 3D3EC–3D842 | 6 | 1,111 |
+| src/random.c | 3D843–3D8EA | 2 | 168 |
+| src/replay.c | 3D8EB–3DAD3 | 2 | 489 |
+| src/record.c | 3DAD4–3DCF0 | 2 | 541 |
+| src/stream.c | 3DCF1–3E242 | 10 | 1,362 |
+| src/keymap.c | 3E243–3E489 | 3 | 583 |
+| **Game code segments, including tables** | | **733** | **150,807** |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
 | src/tstate.c | 498A0–49C8F | | 1,008 |
 | src/defstyle.c | 49C90–49CAB | | 28 |
 | src/animsize.c | 49CB0–49CBD | | 14 |
+| src/estate.c | 49CC0–4A133 | | 1,140 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
@@ -112,9 +121,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | Chunk placeholder, configuration defaults, driver tables and strings | 4F242–4F394 | | 339 |
 | String table and font file modes | 4F396–4F39C | | 7 |
 | Animation chunk tags | 4F39E–4F3AC | | 15 |
+| Recording, replay and keymap file modes, stream buffer pointer and name | 4F3AE–4F3CA | | 29 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,021 relocation sites in the partial link match. The Borland startup
+All 2,129 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -561,6 +571,48 @@ than once. The strings at DS:424E are `TAG:`, `ANM:` and `TAG:`.
 FBOV index 36 covers 14 bytes at 448B:0000 through 448B:000D.
 [animsize.c](src/animsize.c) supplies the seven command lengths in
 words, including each opcode. It uses `-zRANIMSIZE_TEXT -zTCODE -zS -a1`.
+
+### Segment 36A0 is complete
+
+FBOV index 22 spans 36A0:0007 through 36A0:2689 inclusive. All 50
+routines, 9,859 bytes and 108 ordered MZ relocation records match.
+The original and rebuilt segment have SHA-256
+`78eb58648e2ca996cfead4549768281a243a61d1a76be8891adff47cf6e061b9`.
+
+| Entry | Source | Behavior |
+| --- | --- | --- |
+| 36A0:0007 | [tags.c](src/tags.c) | Allocate tag groups and pools for names of up to 12 or 20 characters |
+| 36A0:0291 | tags.c | Insert by ID, look up names and read or write tag lists |
+| 36A0:0B45 | [widgets.c](src/widgets.c) | Insert, remove and find widgets in group and ID order |
+| 36A0:101C | widgets.c | Set redraw counts for one widget or a group |
+| 36A0:1093 | widgets.c | Dispatch input to the captured widget and then eligible widgets from front to back |
+| 36A0:1315 | widgets.c | Draw from back to front and decrement redraw counts |
+| 36A0:141F | widgets.c | Link matching widgets through the sibling field |
+| 36A0:14C5 | widgets.c | Release and request capture through the widget callbacks |
+| 36A0:15EC | [actions.c](src/actions.c) | Manage tab order, keyboard focus, default and cancel actions |
+| 36A0:1A43 | [random.c](src/random.c) | Update the circular random number table and advance its state |
+| 36A0:1AEB | [replay.c](src/replay.c) | Restore recorded mouse and keyboard state |
+| 36A0:1CD4 | [record.c](src/record.c) | Write a change mask followed by the changed input words |
+| 36A0:1EF1 | [stream.c](src/stream.c) | Allocate a buffer within a 64 KiB page and manage streamed samples |
+| 36A0:2443 | [keymap.c](src/keymap.c) | Load translation rules and match multi-key sequences |
+
+BCC compiles eight C modules under the shared name `EVENT.C`. Keeping
+recording and replay in separate objects reproduces the word alignment
+of their file modes and the relocation order of the two input hooks.
+
+The widget callback returns a bit mask. Bit 0 stops dispatch and bit 1
+requests notification by widget ID. If the callback removes its own
+widget, the dispatcher skips notification and resumes from the updated
+list. Newly inserted widgets become eligible on the next dispatch.
+
+Two edge cases in the original remain in the reconstruction. A redraw
+request for an empty group leaves the previous count undefined. If a
+stream buffer allocation fails, the cleanup loop can inspect an
+uninitialized pointer.
+
+FBOV index 37 covers 1,140 bytes at 448C:0000 through 448C:0473.
+[estate.c](src/estate.c) holds the 512 tab order slots, two indices and
+56 initial random words. It uses `-zRESTATE_TEXT -zTCODE -zS -a1`.
 
 ### Extending the build
 

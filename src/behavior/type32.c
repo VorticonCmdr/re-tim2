@@ -26,9 +26,9 @@ void update_32(PartPtr p)
             p->frame = 1;
         p->span_a[0]--;
         if (p->span_a[0] <= 0) {
-            p->span_a[0] = event_1a43() % 200 + 20;
-            p->velocity.x = (event_1a43() & 1023) - 512;
-            p->velocity.y = (event_1a43() & 1023) - 512;
+            p->span_a[0] = random_word() % 200 + 20;
+            p->velocity.x = (random_word() & 1023) - 512;
+            p->velocity.y = (random_word() & 1023) - 512;
         }
         reset_32(p);
     }

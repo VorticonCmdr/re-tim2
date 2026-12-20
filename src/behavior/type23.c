@@ -17,7 +17,7 @@ void update_23(PartPtr p)
         if (!p->frame) {
             delay_23--;
             if (delay_23 >= 0) return;
-            delay_23 = event_1a43() % 100 + 20;
+            delay_23 = random_word() % 100 + 20;
             p->frame = 1;
         } else {
             p->frame++;

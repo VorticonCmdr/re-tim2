@@ -14,7 +14,6 @@ int sprintf(char *, const char *, ...);
 void select_default_cursor(void);
 void set_edit_text(int, char far *, int);
 int bind_widget(int, int (*)(WidgetPtr, int), void far *);
-void enable_widget(int, int);
 void run_dialog(int *, void (*)(unsigned), int);
 void close_dialog(int, int, int, int);
 void match_event(unsigned);
@@ -142,8 +141,8 @@ more_b:
         draft_time_b = draft_time_b < 5400 ? draft_time_b : 5400;
     }
 done:
-    event_101c(20006, 0, 2);
-    event_101c(20007, 0, 2);
+    set_widget_dirty(20006, 0, 2);
+    set_widget_dirty(20007, 0, 2);
 }
 
 int setup_digit(WidgetPtr w, int event)

@@ -14,4 +14,12 @@ int sound_state(unsigned, int);
 int queue_enabled(int);
 void process_sounds(void);
 
+int start_stream(unsigned);
+void close_stream(void);
+void reset_stream(void);
+int stream_active(int);
+int stream_load(int, int);
+int stream_play(int, int, int);
+long stream_position(void);
+
 #endif

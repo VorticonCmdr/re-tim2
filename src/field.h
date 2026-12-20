@@ -13,10 +13,10 @@ typedef struct Widget {
     int id;
     unsigned type;
     unsigned group;
-    int unknown12;
+    int cursor;
     Rect bounds;
     void (*draw)(WidgetPtr);
-    void (*callback)(WidgetPtr, int);
+    int (*callback)(WidgetPtr, int);
     unsigned flags;
     int dirty;
 } Widget;

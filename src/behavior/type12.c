@@ -210,13 +210,13 @@ L147d:
     asm jng L148b
     asm jmp L151a
 L148b:
-    CALL(event_1a43);
+    CALL(random_word);
     asm mov bx,0x8c
     _DX ^= _DX;
     asm div bx
     asm add dx,0x50
     asm mov word ptr [delay_12],dx
-    CALL(event_1a43);
+    CALL(random_word);
     asm mov bx,0x3
     _DX ^= _DX;
     asm div bx

@@ -177,7 +177,7 @@ L450c:
     asm jg L4531
     asm les bx,dword ptr p
     asm inc word ptr es:[bx+P_FRAME]
-    CALL(event_1a43);
+    CALL(random_word);
     asm mov bx,0xc8
     _DX ^= _DX;
     asm div bx

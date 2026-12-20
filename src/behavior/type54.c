@@ -301,7 +301,7 @@ L6c03:
     asm mov ax,es:[bx+P_FRAME]
     asm cmp ax,word ptr [behavior_state+200]
     asm jnz L6c23
-    CALL(event_1a43);
+    CALL(random_word);
     asm test al,0x1
     asm jz L6c23
     asm les bx,dword ptr p
@@ -313,7 +313,7 @@ L6c23:
     asm jz L6c33
     asm jmp L6e72
 L6c33:
-    CALL(event_1a43);
+    CALL(random_word);
     asm test al,0x1
     asm jz L6c45
     asm les bx,dword ptr p
