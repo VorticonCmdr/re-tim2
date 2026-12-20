@@ -1,8 +1,6 @@
 /* 1562:08FB. Allocation and recycling of dirty rectangles. */
 #include "field.h"
-
-void *calloc(unsigned, unsigned);
-void free(void *);
+#include "gameheap.h"
 
 int init_regions(int count)
 {
@@ -10,7 +8,7 @@ int init_regions(int count)
     int i;
 
     if (!free_regions && count) {
-        region_pool = free_regions = r = calloc(sizeof(Region), count);
+        region_pool = free_regions = r = game_calloc(sizeof(Region), count);
         for (i = 0; i < count - 1; r++, i++)
             r->next = r + 1;
     }
@@ -20,7 +18,7 @@ int init_regions(int count)
 void close_regions(void)
 {
     if (region_pool) {
-        free(region_pool);
+        game_free(region_pool);
         region_pool = 0;
     }
 }

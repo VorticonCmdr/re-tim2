@@ -56,6 +56,7 @@ class LayoutTests(unittest.TestCase):
             (25, (0x3ad7, 0xf, 0x1897), (6280, 63)),
             (26, (0x3c60, 8, 0x3fa1), (16281, 85)),
             (29, (0x405a, 2, 0x1255), (4691, 29)),
+            (30, (0x417f, 5, 0xab2), (2733, 75)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
             (35, (0x444a, 0, 0x40c), (1036, 6)),
@@ -708,6 +709,35 @@ class LayoutTests(unittest.TestCase):
                          pack('<12sBBH', b'tim.exe', 8, 11, 1994))
         self.assertEqual(check_segment(self.image, linked, 42), (1184, 96))
 
+    def test_cpp_string_runtime(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        seg = self.image.segments[30]
+        code = linked[base+seg.base:base+seg.base+seg.end]
+        entries = [m.start() for m in re.finditer(b'\x55\x8b\xec', code)]
+        self.assertEqual(entries, [
+            0x005, 0x0d3, 0x2c2, 0x32c, 0x3ce, 0x470, 0x510, 0x5c5, 0x612,
+            0x671, 0x6ca, 0x718, 0x755, 0x8a7, 0x8c4, 0x8e1, 0x8fe, 0x91b, 0x945,
+        ])
+        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        public = {int(off, 16): name for off, name in
+                  re.findall(r'417F:([0-9A-F]{4}) +(\S+::[^ (]+)', symbols)}
+        self.assertEqual(sorted(public), entries)
+        self.assertEqual(public[0x510], 'tstringref::tstringref')
+        self.assertEqual(public[0x755], 'tstringref::splice')
+        # new.cpp and xmsg.cpp call the constructors and destructor.
+        # TLINK relaxes calls within _TEXTC.
+        calls = [(site, off) for site, seg, off in self.image.calls() if seg == 0x417f]
+        self.assertEqual(calls, [
+            (0x728d, 0xd3), (0x72a9, 0x2c2), (0xb00b, 5), (0xb0b1, 5),
+            (0xb119, 0x2c2), (0xb1e2, 0x2c2), (0xb205, 5),
+        ])
+        self.assertEqual(check_ordered_range(self.image, linked, 'string support',
+                                             0xf26a, 0xf532), (712, 31))
+        ds = base + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x6138:ds+0x619e],
+                         pack('<6H', 1, 0, 1, 63, 64, 63) + b'String reference out of range\0'*3)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
@@ -716,7 +746,7 @@ class LayoutTests(unittest.TestCase):
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
                                  (24, 0x3a7f), (25, 0x3ad7), (26, 0x3c60), (29, 0x405a),
-                                 (35, 0x444a), (42, 0x44d7)]:
+                                 (30, 0x417f), (35, 0x444a), (42, 0x44d7)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -748,6 +778,7 @@ class LayoutTests(unittest.TestCase):
             (25, '3AD7', 0x4017f, 0x41a06),
             (26, '3C60', 0x41a08, 0x459a0),
             (29, '405A', 0x459a2, 0x46bf4),
+            (30, '417F', 0x46bf5, 0x476a1),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
             (35, '444A', 0x498a0, 0x49cab),

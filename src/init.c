@@ -5,6 +5,7 @@
 #include "sound.h"
 #include "field.h"
 #include "text.h"
+#include "gameheap.h"
 
 typedef struct CursorPoint {
     int x, y;
@@ -52,7 +53,6 @@ void ov50_6b(void);
 void ov51_34(void);
 void init_holidays(void);
 void ov67_98(int);
-void *calloc(unsigned, unsigned);
 void *fopen(const char *, const char *);
 int fclose(void *);
 
@@ -128,7 +128,7 @@ void init_game(void)
     ov67_98(0);
 
     pool_active = 0;
-    pool_free = node = calloc(20, sizeof(Node));
+    pool_free = node = game_calloc(20, sizeof(Node));
     pool_base = node;
     for (i = 19; i; i--) {
         node->next = node + 1;
@@ -147,7 +147,6 @@ void ov54_39(void);
 void ov53_57(void);
 void clear_parts(void);
 void clear_all(void);
-void free(void *);
 int free_bitmap(int);
 void free_animation(int);
 void free_palette(void far *);
@@ -166,7 +165,7 @@ void cleanup_game(void)
     clear_all();
     close_regions();
     if (pool_base)
-        free(pool_base);
+        game_free(pool_base);
     ov53_2f(-1);
     free_bitmap(handles_bmp);
     free_animation(handles_anm);

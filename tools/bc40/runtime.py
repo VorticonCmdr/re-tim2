@@ -34,7 +34,7 @@ def records(path):
 
 
 def extract_members(path, members):
-    """Extract selected THEADR..MODEND records verbatim, including checksums."""
+    """Map THEADR names to DOS basenames, preserving all records through MODEND."""
     data = path.read_bytes()
     if not data or data[0] != 0xf0:
         raise ValueError(f'Expected OMF library: {path}')
@@ -45,7 +45,7 @@ def extract_members(path, members):
             start = pos
             name = data[pos+4:pos+4+data[pos+3]].decode('ascii')
         elif data[pos] == 0x8a and name in missing:
-            (path.parent / (name + '.OBJ')).write_bytes(data[start:end])
+            (path.parent / (members[name] + '.OBJ')).write_bytes(data[start:end])
             missing.remove(name)
             name = None
     if missing:

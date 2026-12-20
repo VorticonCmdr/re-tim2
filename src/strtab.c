@@ -1,13 +1,12 @@
 /* 33D1:0006. IDs are grouped by thousands, with one-based line numbers.
    Each registered file is loaded on demand and can be evicted separately. */
 #include "text.h"
+#include "gameheap.h"
 extern int far table_limit, far buffer_count, far buffer_slot;
 extern StringTable far * far tables;
 extern char * far near_buffers;
 void far *allocate(unsigned long, int, int);
 void deallocate(void far *);
-void *calloc(unsigned, unsigned);
-void free(void *);
 int far_icmp(const char far *, const char far *);
 int open_output(char *, char *);
 int close_output(int);
@@ -27,7 +26,7 @@ int init_strings(register int count, register int buffers)
         table_limit = count;
     }
     if (!buffer_count && buffers) {
-        near_buffers = calloc(buffers, 256);
+        near_buffers = game_calloc(buffers, 256);
         if (!near_buffers) return 0;
         buffer_count = buffers;
     }
@@ -40,7 +39,7 @@ void close_strings(void)
     if (table_limit) {
         for (i = 1; i <= table_limit; i++) release_strings(i);
         deallocate(tables);
-        if (near_buffers) free(near_buffers);
+        if (near_buffers) game_free(near_buffers);
         near_buffers = 0;
         tables = 0;
         table_limit = 0;

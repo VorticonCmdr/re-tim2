@@ -1,10 +1,9 @@
 /* 3AD7:0AFE. Full-screen VQT pictures and sequential frame streams. */
 #include "vqt.h"
+#include "gameheap.h"
 
 void compare_huge(void);
 int read_legacy_screen(int);
-void *malloc(unsigned);
-void free(void *);
 
 /* Return the screen status in AX without a jump to the next instruction. */
 #pragma warn -rvl
@@ -74,7 +73,7 @@ void near read_pixels(unsigned char huge *dest, long left, int file)
     register int size;
 
     size = 16384;
-    while (size && (buf = malloc(size)) == 0) {
+    while (size && (buf = game_malloc(size)) == 0) {
         if (size > 2048) size >>= 1;
         else size -= 256;
     }
@@ -108,5 +107,5 @@ copy_start:
         }
     }
 finished:
-    if (buf && buf != local) free(buf);
+    if (buf && buf != local) game_free(buf);
 }

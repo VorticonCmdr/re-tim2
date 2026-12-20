@@ -1,4 +1,5 @@
 #include "behave.h"
+#include "gameheap.h"
 
 Point hubs_5[] = {{16,8}, {23,9}, {32,9}, {41,8}, {47,9}};
 int radii_5[] = {7, 6, 6, 7, 6};
@@ -9,7 +10,7 @@ void reset_5(PartPtr p);
 int create_8(PartPtr p)
 {
     if (p) {
-        p->buffer = calloc(1, sizeof(Belt));
+        p->buffer = game_calloc(1, sizeof(Belt));
         if (!p->buffer) return 0;
         p->buffer->owner = p;
     }

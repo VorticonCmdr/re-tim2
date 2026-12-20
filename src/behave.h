@@ -24,7 +24,6 @@ void ov82_b6(PartPtr, int, int, int, int);
 void ov82_ca(void);
 void ov82_cf(void);
 void ov82_101(void);
-void *calloc(unsigned, unsigned);
 PartPtr create_part(int);
 PartPtr reuse_part(int);
 void mark_rope(PartPtr, int);

@@ -1,4 +1,5 @@
 #include "behave.h"
+#include "gameheap.h"
 
 /* 2354:A074 | Type 97 */
 int collide_97(PartPtr p)
@@ -57,7 +58,7 @@ void reset_97(PartPtr p)
     asm jnz La109
     asm push 0x6
     asm push word ptr es:[bx+P_VERTEX_COUNT]
-    CALL(calloc);
+    CALL(game_calloc);
     asm add sp,0x4
     asm les bx,dword ptr p
     asm mov es:[bx+P_STORAGE],ax

@@ -23,6 +23,15 @@ SOURCES = {
 OVERLAY_MEMBERS = {'OVRHALT', 'OVRHP', 'OVRMAN', 'OVRSWAP', 'OVRUSER',
                    'OVRDETEC', 'OVRDAT', 'OVRDATA'}
 
+# CM.LIB uses source filenames in THEADR. Avoid colliding with the
+# game's STRINGS.OBJ (33D1). All three members contribute to both
+# _TEXT and _TEXTC, with their DATA following the rest of the runtime.
+CM_MEMBERS = {'ctor2.cpp': 'CTOR2', 'ctor3.cpp': 'CTOR3', 'strings.cpp': 'CSTRINGS'}
+STRING_SUPPORT = [
+    ('ctor2', 0xf26a, 0xf2ba),
+    ('ctor3', 0xf2ba, 0xf369),
+    ('cstrings', 0xf369, 0xf532),
+]
 
 UNITS = {
     0: ('RUNTIME', [
@@ -245,6 +254,11 @@ UNITS = {
         ('ovrdetec', 0x4671f, 0x46bf3),
         ('ovrdata', 0x46bf3, 0x46bf5),
     ]),
+    30: ('STRING', [
+        ('ctor2', 0x46bf5, 0x46cc3),
+        ('ctor3', 0x46cc3, 0x46eb2),
+        ('cstrings', 0x46eb2, 0x476a2),
+    ]),
     31: ('CLASSES', [('classes', 0x47780, 0x477ee)]),
     33: ('MSTATE', [('mstate', 0x49810, 0x4988f)]),
     34: ('CHSTATE', [('chstate', 0x49890, 0x4989e)]),
@@ -268,8 +282,8 @@ CODE = {
         '_sample_position': 0x13a4, '_time': 0x217f,
         '_open_output': 0xb20, '_close_output': 0xc9d, '_resource_read': 0xd10,
         '_resource_seek': 0xe6d, '_resource_tell': 0xf2a, '_read_byte': 0xfdc,
-        '_resource_write': 0x10d5, '_write_byte': 0x1135, '_malloc': 0x127a,
-        '_calloc': 0x12bf, '_free': 0x130c, '__abort': 0x13f1, '_abort': 0x143a,
+        '_resource_write': 0x10d5, '_write_byte': 0x1135, '_game_malloc': 0x127a,
+        '_game_calloc': 0x12bf, '_game_free': 0x130c, '__abort': 0x13f1, '_abort': 0x143a,
         '___ErrorMessage': 0x173e,
         '_chdir': 0x147f, '_setdisk': 0x18a4, '_remove': 0x2036,
         '_findfirst': 0x3f20, '_findnext': 0x3f57, '__getdcwd': 0x4906, '_rename': 0x516a,
@@ -280,7 +294,13 @@ CODE = {
         '_compare_huge': 0x1821, 'F_PADD@': 0x1a88,
         '__ExceptInit': 0x2a3e, '_farmalloc': 0x2df5,
         '_fclose': 0x3d77, '_fgets': 0x3eac, '_fopen': 0x418e, '_printf': 0x4d37,
-        '_sprintf': 0x53c0, '_stricmp': 0x5494},
+        '_sprintf': 0x53c0, '_stricmp': 0x5494,
+        '@$bdele$qpv': 0x1499, '@$bnew$qui': 0x1dd2, '___InitExceptBlock': 0x27ad,
+        '_free': 0x3157, '_malloc': 0x3226, '_realloc': 0x337f,
+        '_memcpy': 0x49eb, '_memset': 0x4a32, '_memmove': 0x4a97, '_strlen': 0x54d4,
+        '@xalloc@raise$qv': 0x59e3, '@xmsg@$bctr$qrx6string': 0x5bc7,
+        '@xmsg@$bctr$qrx4xmsg': 0x5c6b, '@xmsg@$bdtr$qv': 0x5ced,
+        '@_ThrowException$qnvt1t1t1uiuiuipuc': 0x6d2e},
     1: {'_config_step': 0x6},
     2: {'_cd_0001': 0x1, '_stop_cd': 0xe, '_cd_drive': 0x18, '_cd_play': 0x22,
         '_cd_pause': 0x106, '_cd_state': 0x11d, '_cd_015c': 0x15c, '_cd_busy': 0x2cb},
@@ -437,7 +457,7 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
 
 def segment_name(index):
     name, _ = UNITS.get(index, (f'SEG{index}', []))
-    return {0: '_TEXT', 29: '_OVRTEXT_', 39: '_FARDATA'}.get(index, name + '_TEXT')
+    return {0: '_TEXT', 29: '_OVRTEXT_', 30: '_TEXTC', 39: '_FARDATA'}.get(index, name + '_TEXT')
 
 
 def record(tag, body):
@@ -504,6 +524,7 @@ def generate(work, image):
     # C0M defines the first 0x2a3 bytes of _TEXT and 0xa2 bytes of _DATA.
     objects = ['ORDER', 'C0M', 'PREFIX']
     specs = []
+
     def flush():
         name = f'PAD{len(objects)}'
         reserve(work / (name + '.OBJ'), specs)
@@ -523,6 +544,10 @@ def generate(work, image):
             if first != image.header + pos or before:
                 specs.append((segment, cls, first-image.header-pos,
                               relative(before, pos-seg.base)))
+            if obj == 'ctor2':
+                # __OvrSize ends at DS:5A36. CSTRINGS supplies the last
+                # 102 bytes of _DATA, including three range error messages.
+                specs.append(('_DATA', 'DATA', 0x6138-0x5a36, {'___xalloc': 0x5c3a-0x5a36}))
             if obj == 'ovrman':
                 # Declare OVRINFO segments in load order before the first
                 # library module. TLINK appends _EXEINFO_ with the directory.
@@ -551,8 +576,14 @@ def generate(work, image):
             objects.append(obj.upper())
             pos = last-image.header
             labels = {k: v for k, v in labels.items() if k not in before}
-        if pos != seg.base + seg.end or labels:
-            specs.append((segment, cls, seg.base+seg.end-pos, relative(labels, pos-seg.base)))
+        # Leave space for the exception helpers in the three _TEXTC
+        # objects. Their _TEXT contributions arrive together at index 30.
+        end = STRING_SUPPORT[0][1] - image.header if i == 0 else seg.base + seg.end
+        if pos != end or labels:
+            specs.append((segment, cls, end-pos, relative(labels, pos-seg.base)))
+        if i == 30:
+            tail = image.segments[0].end - (STRING_SUPPORT[-1][2] - image.header)
+            specs.append(('_TEXT', 'CODE', tail, {}))
     # MAIN starts at DS:034C with the overlay buffer override.
     reserve(work / 'PREFIX.OBJ', [
         ('_DATA', 'DATA', 0x34c-0xa2, relative(DATA, 0xa2)),
@@ -561,9 +592,7 @@ def generate(work, image):
     # OVRUSER supplies the first startup and shutdown callbacks.
     specs.append(('_INIT_', 'INITDATA', 0x30-6, {}))
     specs.append(('_EXIT_', 'EXITDATA', 0xc-6, {}))
-    # OVRDATA supplies __OvrSize at DS:5A32. Keep the final two runtime
-    # tables distinct so TLINK records the correct DGROUP boundaries.
-    specs.append(('_DATA', 'DATA', 0x619e-0x5a36, {}))
+    # Keep the final two runtime tables distinct for the FBOV directory.
     specs.append(('_CVTSEG', 'DATA', 2, {}))
     specs.append(('_SCNSEG', 'DATA', 6, {}))
     flush()

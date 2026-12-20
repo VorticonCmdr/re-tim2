@@ -27,15 +27,16 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The tables in 211B and far data in
 422B, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional compiler options
-described below. The build extracts the resident overlay manager from
-`OVERLAY.LIB` on disk 20. TLINK writes `tim.exe` using the DOS guest date
+described below. The build extracts the C++ string runtime from `CM.LIB`
+on disk 18 and the resident overlay manager from `OVERLAY.LIB` on disk 20.
+TLINK writes `tim.exe` using the DOS guest date
 November 8, 1994 to reproduce the embedded name and date. The batch file
 renames the output to `PARTIAL.EXE` inside the temporary directory.
 
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
-and order of each relocation record across nineteen complete code
+and order of each relocation record across twenty complete code
 segments, seven far data segments, the overlay information in 44D7,
 the frame data in DGROUP and the widget class table in 422B. A mismatch fails the build.
 
@@ -152,7 +153,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | **Game code segments, including tables** | | **893** | **180,781** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
-| **Code segments including overlay runtime** | | | **185,525** |
+| CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
+| CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
+| **Code segments including overlay and string runtimes** | | | **188,970** |
 | src/classes.c | 47780–477ED | | 110 |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
@@ -181,11 +184,12 @@ Offsets below are inclusive file offsets in the installed executable.
 | VQT callbacks, bitmap and screen chunk names, and padding | 50A48–50A92 | | 75 |
 | Audio driver tags, defaults and volume curve | 50A94–50B80 | | 237 |
 | Overlay size | 50B82–50B85 | | 4 |
+| CM.LIB string settings and range error messages | 51288–512ED | | 102 |
 | Overlay startup callback | 512F6–512FB | | 6 |
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,600 relocation sites in the partial link match. The Borland startup
+All 2,706 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. The totals count only fully linked matches. The preliminary
@@ -874,6 +878,32 @@ code sections into the resident runtime. Each of the 34 overlay stubs
 has a separate STUBSEG reservation. Their code, entry tables and
 overlay payloads remain unrecovered. The partial executable has an
 FBOV trailer with a zero-length payload.
+
+### Segment 417F is complete
+
+FBOV entry 30 spans 417F:0005 through 417F:0AB1 inclusive. All 2,733
+bytes and all 75 MZ relocation records match in order. The segment
+SHA-256 is `b5d20862eabef715753448bff5c37e8e4af6cab08666072911d6d093c9fbe331`.
+
+TLINK links three unmodified members of Borland's medium-model
+`CM.LIB` from `Disk18.img` → `MLIB.PAK`. Their `_TEXTC` contributions
+include 19 public routines and the associated type information.
+[The build](tools/rebuild.py) names the last object `CSTRINGS.OBJ`
+to keep it separate from the game's [strings.c](src/strings.c) in 33D1.
+
+| CS range | Library member | Bytes | Relocations | Role |
+| --- | --- | ---: | ---: | --- |
+| 0005–00D2 | ctor2.cpp | 206 | 6 | Copy a string and increment its shared reference count |
+| 00D3–02C1 | ctor3.cpp | 495 | 13 | Construct a string from a character pointer |
+| 02C2–0AB1 | strings.cpp | 2,032 | 56 | Destroy strings, check indices, manage storage, splice text and set defaults |
+
+The same members supply 712 bytes of exception helpers and tables at
+0000:9E6A through 0000:A131, with 31 ordered relocations. The 102 bytes
+at DS:6138 through DS:619D hold six settings and three copies of
+`String reference out of range`. The string runtime calls the standard
+`malloc` and `free` at 0000:3226 and 0000:3157. The game calls separate
+[near heap wrappers](src/gameheap.h) at 0000:127A, 12BF and 130C.
+These external routines still have address reservations in segment 0000.
 
 ### Extending the build
 

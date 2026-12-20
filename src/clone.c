@@ -1,8 +1,8 @@
 /* 1A31:2F17. Copy an inventory part, then calculate its drawing geometry. */
 #include "sim.h"
+#include "gameheap.h"
 
 PartPtr take_part(void);
-void *calloc(unsigned, unsigned);
 void size_part(PartPtr);
 
 PartPtr copy_part(PartPtr src)
@@ -30,7 +30,7 @@ PartPtr copy_part(PartPtr src)
     p->size = src->size;
     p->default_size = src->default_size;
     if (p->type == 8) {
-        p->buffer = calloc(1, sizeof(Belt));
+        p->buffer = game_calloc(1, sizeof(Belt));
         if (!p->buffer) {
             failed = 1;
             goto done;
@@ -40,7 +40,7 @@ PartPtr copy_part(PartPtr src)
     p->hub = src->hub;
     p->radius = src->radius;
     if (p->type == 10 || p->type == 7 || p->type == 76) {
-        p->ropes[0] = calloc(1, sizeof(Rope));
+        p->ropes[0] = game_calloc(1, sizeof(Rope));
         if (!p->ropes[0]) {
             failed = 1;
             goto done;
@@ -48,7 +48,7 @@ PartPtr copy_part(PartPtr src)
         p->ropes[0]->owner = p;
     }
     if (p->type == 87) {
-        data = calloc(1, 4 * sizeof(int));
+        data = game_calloc(1, 4 * sizeof(int));
         p->connection.links[0] = p->connection.paths.saved[0] = (PartPtr)data;
         if (!p->connection.links[0]) {
             failed = 1;
@@ -61,7 +61,7 @@ PartPtr copy_part(PartPtr src)
         data[3] = old[3];
     }
     if (p->type == 91 || p->type == 92 || p->type == 93 || p->type == 95) {
-        points = calloc(16, sizeof(Point));
+        points = game_calloc(16, sizeof(Point));
         p->connection.links[0] = p->connection.paths.saved[0] = (PartPtr)points;
         if (!p->connection.links[0]) {
             failed = 1;
@@ -74,7 +74,7 @@ PartPtr copy_part(PartPtr src)
     if ((p->vertex_count = part_types[src->type]->vertex_count) != 0 &&
             !part_types[src->type]->shared_storage) {
         from = src->storage;
-        dst = p->storage = calloc(p->vertex_count, sizeof(Vertex));
+        dst = p->storage = game_calloc(p->vertex_count, sizeof(Vertex));
         if (!dst) {
             failed = 1;
             goto done;

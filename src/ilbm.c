@@ -1,6 +1,7 @@
 /* 30FC:19D7. Save a screenshot as an uncompressed ILBM, including the
    lower portion of a split display. IFF integers are big-endian. */
 #include "mstate.h"
+#include "gameheap.h"
 extern unsigned char color_mask;
 int open_output(char *, char *);
 int close_output(int);
@@ -8,8 +9,6 @@ int write_byte(int, int);
 void read_dac(void far *, int, int);
 unsigned char get_pixel(int, int);
 void pixels_to_planes(void far *, void far *, int);
-void *malloc(unsigned);
-void free(void *);
 int ilbm_header(int);
 int ilbm_palette(int);
 int ilbm_body(int);
@@ -95,7 +94,7 @@ int ilbm_body(int file)
     size = (unsigned long)plane * ms_planes;
     iff_write(file, ms_body, 4);
     iff_long(file, size);
-    line = malloc(screen_width * 2);
+    line = game_malloc(screen_width * 2);
     if (!line) return 0;
     for (y = 0; y < ms_height; y++) {
         if (y == screen_height) work_page = draw_page = 0xa000;
@@ -105,7 +104,7 @@ int ilbm_body(int file)
         pixels_to_planes(line, p, screen_width);
         iff_write(file, p, stride);
     }
-    free(line);
+    game_free(line);
     return 1;
 }
 

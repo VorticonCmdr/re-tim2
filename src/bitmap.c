@@ -1,10 +1,10 @@
 /* 2F91:0002. Load into near memory, optionally expand or move the pixels
    to EMS, then pack the headers and their pointer table into one block. */
 #include "bitmap.h"
+#include "gameheap.h"
 
 int bitmap_flags = 7;
 extern signed char video_mode;
-void free(void *);
 void far *allocate(unsigned long, int, int);
 void deallocate(void far *);
 unsigned long pixel_bytes(int, int);
@@ -128,8 +128,8 @@ FrameList pack_frames(Bitmap **frames, int flags)
         list = allocate(size, 4, 1);
         *list = (Bitmap far *)(list + 2);
         **list = **frames;
-        free(*frames);
-        free(frames);
+        game_free(*frames);
+        game_free(frames);
         dispose_frames(list);
         return 0;
     }
@@ -141,8 +141,8 @@ FrameList pack_frames(Bitmap **frames, int flags)
         *dst++ = *src++;
     }
     *slot++ = 0;
-    free(*frames);
-    free(frames);
+    game_free(*frames);
+    game_free(frames);
     return list;
 }
 

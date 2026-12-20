@@ -1,7 +1,7 @@
 /* 1436:0DD9. Free list of 186-byte part records. */
 #include "parts.h"
+#include "gameheap.h"
 
-void free(void *);
 void release_list(PartPtr);
 void reset_view(int);
 void update_view(void);
@@ -52,16 +52,16 @@ void release_part(PartPtr p)
 {
     if (p) {
         if (p->storage && !part_types[p->type]->shared_storage)
-            free(p->storage);
+            game_free(p->storage);
         if (p->buffer && !(p->flags2 & 1))
-            free(p->buffer);
+            game_free(p->buffer);
         switch (p->type) {
         case 7: case 10: case 76:
             if (p->ropes[0])
-                free(p->ropes[0]);
+                game_free(p->ropes[0]);
             break;
         case 87: case 91: case 92: case 93: case 95:
-            free(p->connection.aux);
+            game_free(p->connection.aux);
             break;
         }
         p->next = free_parts;

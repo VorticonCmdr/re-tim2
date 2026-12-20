@@ -7,7 +7,7 @@ import tempfile
 
 from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
-from layout import generate, OVERLAY_MEMBERS, segment_name, SOURCES, UNITS
+from layout import CM_MEMBERS, generate, OVERLAY_MEMBERS, segment_name, SOURCES, STRING_SUPPORT, UNITS
 from tim2 import Image, ROOT, word, relocation_records, relocations
 import trigtab
 
@@ -17,9 +17,10 @@ def dos_text(path, text):
 
 
 def prepare(work, image, tasm):
-    extract(work, 18, 'MLIB', 'C0M.OBJ')
+    extract(work, 18, 'MLIB', 'C0M.OBJ CM.LIB')
+    extract_members(work / 'CM.LIB', CM_MEMBERS)
     extract(work, 20, 'XLIB16', 'OVERLAY.LIB')
-    extract_members(work / 'OVERLAY.LIB', OVERLAY_MEMBERS)
+    extract_members(work / 'OVERLAY.LIB', {name: name for name in OVERLAY_MEMBERS})
     install_compiler(work)
     shutil.copyfile(tasm, work / 'TASM.EXE')
     objects = generate(work, image)
@@ -30,7 +31,7 @@ def prepare(work, image, tasm):
     # BCC derives the shared CODE segment name from the input filename.
     for index, (name, units) in UNITS.items():
         for obj, _, _ in units:
-            if obj.upper() in OVERLAY_MEMBERS:
+            if obj.upper() in OVERLAY_MEMBERS or obj.upper() in CM_MEMBERS.values():
                 continue
             assembly = ROOT / 'src' / (obj + '.asm')
             if assembly.is_file():
@@ -131,6 +132,8 @@ def check(work, image):
     ranges = [('C0M', 0x5400, 0x56a3)]
     total = 0
     for index, (_, units) in UNITS.items():
+        if index == 0:
+            units = units + STRING_SUPPORT
         for obj, first, last in units:
             blocks = list(segments(work / (obj.upper() + '.OBJ')))
             code, = [d for name, _, d, _, _ in blocks if name == segment_name(index)]
@@ -140,6 +143,7 @@ def check(work, image):
                 total += len(code)
             ranges.append((obj, first, last))
     ranges.extend([
+        ('string data', 0x51288, 0x512ee),
         ('ovr state', 0x4a170, 0x4a610),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),
@@ -174,11 +178,11 @@ def check(work, image):
     # The two initialized VQT callbacks live in DGROUP.
     check_ordered_range(image, linked, *frame_data)
     # Partial code and far data segments also retain fixup order.
-    for unit in UNITS[0][1] + UNITS[31][1]:
+    for unit in UNITS[0][1] + STRING_SUPPORT + UNITS[31][1]:
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
     for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-                  29, 33, 34, 35, 36, 37, 38, 39, 42):
+                  29, 30, 33, 34, 35, 36, 37, 38, 39, 42):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
