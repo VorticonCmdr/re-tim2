@@ -556,12 +556,9 @@ disable EMS. The 339 bytes at DS:40F2 through DS:4244 include the chunk
 placeholder, defaults, nine key names, eight sound and four audio driver
 names, their near pointer tables and the parser's string literals.
 
-[The chunk state](src/chstate.c) occupies all 14 bytes of FBOV index 34
-at 4449:0000 through 4449:000D. It holds the depth, two child flags and
-two 32-bit payload positions. BCC places it outside DGROUP with
-`-zRCHSTATE_TEXT -zTFAR_DATA -zS -a1`. The scalar I/O entry pairs generate
-identical instructions, so their signed and unsigned names are inferred
-from callers and entry order.
+The chunk writer uses [far data in 4449](#segment-4449-is-complete).
+The scalar I/O entry pairs generate identical instructions, so their
+signed and unsigned names are inferred from callers and entry order.
 
 ### Segment 33D1 is complete
 
@@ -979,6 +976,28 @@ check the offsets of all 27 symbols in the link map. Segment 30FC has
 The [ILBM writer](src/ilbm.c) passes four bytes of each tag to
 `iff_write`. Byte alignment keeps the final three words at 0079, 007B
 and 007D without padding after the last terminator.
+
+### Segment 4449 is complete
+
+FBOV entry 34 spans 4449:0000 through 4449:000D inclusive. All 14
+bytes match and the segment contains no MZ relocation records. Its SHA-256
+is `e7ecebbc590bc88b3761fa6cd03d749f87463dabb67021a5c6768c25ec68b3f2`.
+
+BCC compiles [chstate.c](src/chstate.c) with
+`-zC_TEXT -zRCHSTATE_TEXT -zTFAR_DATA -zS -a1`. The three objects start
+at zero. The [writer](src/chunk.c) and the arrays share a
+[two-level nesting limit](src/chstate.h).
+
+| Offset | Bytes | Contents |
+| --- | ---: | --- |
+| 0000 | 2 | Number of open chunks |
+| 0002 | 4 | One 16-bit child flag per level |
+| 0006 | 8 | One 32-bit payload start position per level |
+
+The [tests](tools/test_rebuild.py) check the linker map and the indexing
+instructions at the 18 references from 336B. Ten occur in `begin_chunk`,
+which marks the parent when a nested chunk opens. Eight occur in
+`end_chunk`, which uses the flag to set bit 31 of the stored length.
 
 ### Extending the build
 

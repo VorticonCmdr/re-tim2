@@ -1,8 +1,6 @@
 /* 336B:0007. A four-character tag and a 32-bit length precede each
    payload. Bit 31 of the length marks a chunk containing other chunks. */
-extern unsigned far chunk_depth;
-extern int far has_children[2];
-extern long far payload_start[2];
+#include "chstate.h"
 
 unsigned far_length(const char far *);
 long resource_tell(int);
@@ -12,7 +10,7 @@ int write_u32(int, unsigned long);
 
 int begin_chunk(register int file, register char *tag)
 {
-    if (file && tag && far_length(tag) == 4 && chunk_depth < 2 &&
+    if (file && tag && far_length(tag) == 4 && chunk_depth < CHUNK_LEVELS &&
         (payload_start[chunk_depth] = resource_tell(file)) != -1L &&
         write_string(file, tag, 4) == 4 && write_string(file, "####", 4) == 4) {
         if (chunk_depth) has_children[chunk_depth - 1] = 1;

@@ -443,7 +443,32 @@ class LayoutTests(unittest.TestCase):
             for i, name in enumerate(names.split()):
                 start = ds + word(linked, ds + offset + 2*i)
                 self.assertEqual(linked[start:start+len(name)+1], name + b'\0')
-        self.assertEqual(self.map_entries(34), {0: 'CHUNK_DEPTH', 2: 'HAS_CHILDREN', 6: 'PAYLOAD_START'})
+
+    def test_chunk_state(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        state = self.image.segments[34]
+        start = base + state.base
+        self.assertEqual(self.map_entries(34), {
+            0: 'CHUNK_DEPTH', 2: 'HAS_CHILDREN', 6: 'PAYLOAD_START',
+        })
+        self.assertEqual(linked[start:start+state.end], pack('<H2h2l', 0, 0, 0, 0, 0))
+
+        # The zero-filled state alone cannot establish the array strides.
+        # 336B doubles BX for a child flag and shifts it by two for a position.
+        writer = self.image.segments[19]
+        code = linked[base+writer.base:base+writer.base+writer.end]
+        refs = [off for off, para in relocation_records(linked)
+                if para == writer.paragraph and word(code, off) == state.paragraph]
+        self.assertEqual(len(refs), 18)
+        for first, last, count, flags, positions in [
+            (0x007, 0x108, 10, 2, 2),  # begin_chunk
+            (0x108, 0x206, 8, 1, 2),   # end_chunk
+        ]:
+            sites = [off for off in refs if first <= off < last]
+            self.assertEqual(len(sites), count)
+            self.assertEqual(sum(code[i-3:i-1] == b'\x03\xdb' for i in sites), flags)
+            self.assertEqual(sum(code[i-4:i-1] == b'\xc1\xe3\x02' for i in sites), positions)
 
     def test_string_functions(self):
         entries = self.check_function_map(20, 52)
