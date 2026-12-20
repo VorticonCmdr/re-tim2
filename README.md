@@ -9,9 +9,9 @@ The copy on the local CD differs in 35 bytes at file offsets
 
 Use Python 3, bsdtar with LHa support, DOSBox-X and the February 15, 1994
 Borland C++ 4.0 images in `Borland C++ 4.0/DiskNN.img`. The planar bitmap
-decoder, EMS and VGA modules also need DOS Turbo Assembler, tested with
-version 3.1. The VQT frame decoder uses TASM as well. Set `TASM` to
-its executable, pass `--tasm /path/to/TASM.EXE`,
+decoder, VQT frame decoder, EMS, VGA and audio drivers also need DOS
+Turbo Assembler, tested with version 3.1. Set `TASM` to its executable,
+pass `--tasm /path/to/TASM.EXE`,
 or place a copy or symlink at `build/TASM.EXE`. The tools, disks and game
 stay local.
 Set `DOSBOX_X` to the emulator executable if `dosbox-x` is outside PATH.
@@ -24,14 +24,14 @@ python3 -B tools/tim2.py --calls
 ```
 
 The build mounts a temporary directory and uses BCC 4.00 with
-`-c -mm -2 -O -G -Z` and TLINK 6.00. Segment 3AD7 uses 8086 code
-generation. The tables in 211B and far data in
+`-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
+use 8086 code generation. The tables in 211B and far data in
 422B, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional compiler options
 described below.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
-and order of each relocation record across seventeen complete code
+and order of each relocation record across eighteen complete code
 segments, seven complete far data segments, the frame data in DGROUP
 and the widget class table in 422B. A mismatch fails the build.
 
@@ -125,7 +125,27 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/vqtfile.c | 40C6E–40EB5 | 2 | 584 |
 | src/vqtexp.c | 40EB6–411CD | 1 | 792 |
 | src/vqtfast.asm | 411CE–41A06 | 6 | 2,105 |
-| **Game code segments, including tables** | | **783** | **164,500** |
+| src/seq.asm | 41A08–43E02 | 69 | 9,211 |
+| src/patch.c | 43E03–43ED7 | 1 | 213 |
+| src/drivers.c | 43ED8–4402F | 1 | 344 |
+| src/voices.c | 44030–441AB | 4 | 380 |
+| src/drvchunk.c | 441AC–4423F | 1 | 148 |
+| src/voice.c | 44240–4430D | 3 | 206 |
+| src/score.c | 4430E–44895 | 6 | 1,416 |
+| src/sndblock.c | 44896–44955 | 1 | 192 |
+| src/drvfx.c | 44956–44BA7 | 6 | 594 |
+| src/dac.asm | 44BA8–44C15 | 3 | 110 |
+| src/drvfree.c | 44C16–44CE2 | 3 | 205 |
+| src/release.c | 44CE3–44E20 | 1 | 318 |
+| src/drvstop.c | 44E21–44FC2 | 1 | 418 |
+| src/drvlevel.c | 44FC3–45086 | 3 | 196 |
+| src/drvload.c | 45087–4534A | 1 | 708 |
+| src/drvplay.c | 4534B–4561F | 2 | 725 |
+| src/drvstart.c | 45620–456DB | 1 | 188 |
+| src/drvend.c | 456DC–45785 | 1 | 170 |
+| src/sndentry.c | 45786–4596E | 1 | 489 |
+| src/resize.asm | 4596F–459A0 | 1 | 50 |
+| **Game code segments, including tables** | | **893** | **180,781** |
 | src/classes.c | 47780–477ED | | 110 |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
@@ -150,9 +170,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | Interface chunk tag and default edit text | 4F3CC–4F3D7 | | 12 |
 | Drive, directory and wildcard strings | 4F3D8–4F3EF | | 24 |
 | VQT callbacks, bitmap and screen chunk names, and padding | 50A48–50A92 | | 75 |
+| Audio driver tags, defaults and volume curve | 50A94–50B80 | | 237 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,387 relocation sites in the partial link match. The Borland startup
+All 2,472 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -297,8 +318,8 @@ rebuilt ranges both contain 5,859 bytes with SHA-256
 The initial call from init_game registers text styles 2 and 3. Their
 records in the installed executable at 422B:0140 and 422B:015C point to
 the drawing functions at 1FAD:0028 and 1FAD:0092. Those records remain
-outside the partial build. The sound driver routines still use address
-reservations. The geometry routines now link to the rebuilt 211B segment.
+outside the partial build. The sound calls link to the rebuilt 3C60 drivers,
+and the geometry routines link to the rebuilt 211B segment.
 
 The SOUND object combines sound.c, playback.c and queue.c. Its 182 bytes
 of initialized data at DS:30D6..318B include two nine-entry music ID tables,
@@ -748,6 +769,55 @@ chunks with 3,054 frames using SCN and OFF. Standalone DOS tests used
 the eight frames in `PART0.BMP` for the offset path and synthetic VQT
 input for the recursive decoder, transparency, flips and expansion.
 The underlying bank and video driver routines in 0ADD remain external.
+
+### Segment 3C60 is complete
+
+FBOV index 26 spans 3C60:0008 through 3C60:3FA0 inclusive. All 110
+routines, embedded data and tables match across 16,281 bytes, with SHA-256
+`96be7a4a100f4df32092561e4c80bddf582629c95509c9147690cc052d8a77cd`.
+The link preserves the encoding and order of all 85 MZ relocation
+records. The installed and CD versions differ inside the channel
+allocator at 3C60:1573–1595. This reconstruction targets the installed one.
+
+| Entry | Source | Role |
+| --- | --- | --- |
+| 3C60:020D | [seq.asm](src/seq.asm) | Dispatch commands using the resident queue and channel maps at CS:0008 |
+| 3C60:0D9A | seq.asm | Allocate physical channels by priority and restore controller state |
+| 3C60:193E | seq.asm | Advance fades, samples and MIDI tracks on timer ticks |
+| 3C60:2175 | seq.asm | Replace the device directory with track offsets and mark the prepared header |
+| 3C60:224F | seq.asm | Marshal C arguments for the register-based sequencer |
+| 3C60:2403 | [patch.c](src/patch.c), [drivers.c](src/drivers.c) | Load SSM patches and initialize music and sample devices |
+| 3C60:2630 | [voices.c](src/voices.c), [voice.c](src/voice.c) | Match sounds to playback records and allocate seven reusable effect voices |
+| 3C60:290E | [score.c](src/score.c) | Select the device, sort track descriptors and copy a filtered score |
+| 3C60:2F56 | [drvfx.c](src/drvfx.c) | Start and stop linked voices and pooled effects |
+| 3C60:31AE | [dac.asm](src/dac.asm) | Bind the sample driver and handle normal and timer-side calls |
+| 3C60:32E3 | [release.c](src/release.c), [drvstop.c](src/drvstop.c) | Stop playback and unlink matching sound entries |
+| 3C60:35C3 | [drvlevel.c](src/drvlevel.c) | Control volume and query the signed sequence signal |
+| 3C60:3687 | [drvload.c](src/drvload.c), [sndentry.c](src/sndentry.c) | Read the bank index and load one or all sounds |
+| 3C60:394B | [drvplay.c](src/drvplay.c) | Iterate by ID or type and start or defer playback |
+| 3C60:3C20 | [drvstart.c](src/drvstart.c), [drvend.c](src/drvend.c) | Install and remove timer callbacks and release owned resources |
+| 3C60:3F6F | [resize.asm](src/resize.asm) | Round the allocation to paragraphs for DOS function 4Ah |
+
+The 17 C modules share the filename `DRIVER.C` and use Borland register
+variables and inline assembly with `-mm -2- -Od -G -Z`. The playback
+module also uses `-B` for the short immediate form of OR. The sequencer
+uses TASM's `nosmart` locally for full-width channel masks. The four
+score dispatch words at 2ACF share a public with the track-list cleanup
+code at 2AD7. Keeping both in the same object preserves the original
+ordering of fixups across the score reader.
+
+[driver.h](src/driver.h) describes the 378-byte voice and 20-byte bank
+entry. The 237 initialized bytes at DS:5944–5A30 include the SSM templates,
+14 tag pointers and strings, a default rate of 11,025 Hz and 65 volume
+levels. The level routine clamps the index to 63, so it reaches 125 even
+though the table ends with 127.
+
+A standalone DOS test used simulated music and sample drivers to check
+dispatch, volume clamping, timer ticks and both DAC entry points. A
+synthetic score with out-of-order tracks exercised device selection,
+sorting, copying, cleanup and rejection of unsupported devices. The
+resource, timer and stream services in 0000 and 0ADD remain external.
+The partial executable is still for comparison only.
 
 ### Extending the build
 

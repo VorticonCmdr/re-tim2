@@ -54,6 +54,7 @@ class LayoutTests(unittest.TestCase):
             (23, (0x3908, 10, 0x177e), (6004, 133)),
             (24, (0x3a7f, 0xe, 0x58f), (1409, 42)),
             (25, (0x3ad7, 0xf, 0x1897), (6280, 63)),
+            (26, (0x3c60, 8, 0x3fa1), (16281, 85)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
             (35, (0x444a, 0, 0x40c), (1036, 6)),
@@ -607,6 +608,64 @@ class LayoutTests(unittest.TestCase):
                          b'BMP:SCN:\0BMP:OFF:\0BMP:VQT:\0BMP:OFF:\0BMP:RLE:\0BMP:SCL:\0'
                          b'\0\0SCR:VQT:\0')
 
+    def test_driver_functions(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        seg = self.image.segments[26]
+        base = word(linked, 8) * 16 + seg.base
+        code = linked[base:base+seg.end]
+        entries = self.map_entries(26)
+        # One public marks the switch table and its following destructor.
+        self.assertEqual(entries.pop(0x2acf), 'SCORE_CASES')
+        entries[0x2ad7] = 'FREE_TRACK_LIST'
+        self.assertEqual(len(entries), 110)
+        prologues = {m.start() for m in re.finditer(b'\x55\x8b\xec', code)}
+        self.assertEqual(len(prologues), 62)
+        self.assertTrue(prologues <= entries.keys())
+        # The 48 register-based sequencer entries have no C stack frame.
+        internal = entries.keys() - prologues
+        self.assertTrue(all(0x26f <= off < 0x224f for off in internal))
+        targets = {(i + 3 + word(code, i+1)) & 0xffff
+                   for i in range(0x20d, 0x2403) if code[i] == 0xe8}
+        self.assertTrue(internal <= targets | {0x193e})
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x3c60]
+        self.assertEqual(len(calls), 31)
+        self.assertEqual({off: entries[off] for off in calls}, {
+            0x32e3: 'DRIVER_RELEASE', 0x3421: 'DRIVER_STOP', 0x35c3: 'DRIVER_VOLUME',
+            0x35df: 'DRIVER_POSITION', 0x360e: 'DRIVER_LEVEL', 0x3687: 'DRIVER_LOAD',
+            0x3a2e: 'DRIVER_PLAY', 0x3c20: 'START_DRIVERS', 0x3cdc: 'STOP_DRIVERS',
+            0x3f6f: 'RESIZE_BLOCK',
+        })
+        # install_tick takes a far pointer pushed as two immediates.
+        for site, name in [(0x32b2, 'DRIVER_TICK'), (0x3c94, 'MUSIC_TICK')]:
+            self.assertEqual(word(code, site), 0x3c60)
+            self.assertEqual(entries[word(code, site+4)], name)
+        self.assertEqual((word(code, 0x3cb8), word(code, 0x3cbc)), (0, 0x1364))
+
+    def test_driver_tables(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        region = ('driver data', 0x50a94, 0x50b81)
+        self.assertEqual(check_ordered_range(self.image, linked, *region), (237, 0))
+        base = word(linked, 8) * 16
+        ds = base + self.image.segments[83].base
+        tags = b'STD TAN ADL M32 SBP PS1 PRO GMD NLD ASB APS ATD APA ADS'.split()
+        for i, tag in enumerate(tags):
+            offset = word(linked, ds + 0x5958 + 2*i)
+            self.assertEqual(linked[ds+offset:ds+offset+5], tag + b':\0')
+        self.assertEqual(word(linked, ds+0x59ee), 11025)
+        curve = linked[ds+0x59f0:ds+0x5a31]
+        self.assertEqual((curve[0], curve[63], curve[64]), (0, 125, 127))
+        self.assertTrue(all(a < b for a, b in zip(curve, curve[1:])))
+
+        cs = base + self.image.segments[26].base
+        code = linked[cs:cs+0x3fa1]
+        self.assertEqual(word(code, 0x293f), 0x2acf)
+        for i, device in enumerate((18, 19, 0, 12)):
+            case = word(code, 0x2acf + 2*i)
+            self.assertEqual(code[case:case+4], b'\xc6\x46\xfb' + bytes([device]))
+        for site in (0x2a77, 0x2abf, 0x2cf2):
+            self.assertEqual(code[site], 0xe8)
+            self.assertEqual((site + 3 + word(code, site+1)) & 0xffff, 0x2ad7)
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
@@ -614,7 +673,7 @@ class LayoutTests(unittest.TestCase):
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
-                                 (24, 0x3a7f), (25, 0x3ad7), (35, 0x444a)]:
+                                 (24, 0x3a7f), (25, 0x3ad7), (26, 0x3c60), (35, 0x444a)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -644,6 +703,7 @@ class LayoutTests(unittest.TestCase):
             (23, '3908', 0x3e48a, 0x3fbfd),
             (24, '3A7F', 0x3fbfe, 0x4017e),
             (25, '3AD7', 0x4017f, 0x41a06),
+            (26, '3C60', 0x41a08, 0x459a0),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
             (35, '444A', 0x498a0, 0x49cab),

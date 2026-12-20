@@ -35,11 +35,11 @@ def prepare(work, image, tasm):
                                  'if errorlevel 1 goto done'])
                 continue
             flags = '-c -mm -2 -O -G -Z'
-            if name == 'FRAMES':
-                # This graphics library uses 8086 instructions. The VQT
-                # reader's fixups follow TASM's ascending emission order.
+            if name in ('FRAMES', 'DRIVER'):
+                # Both libraries use 8086 C code. TASM preserves the VQT
+                # fixup order and the short OR immediate in driver_play.
                 flags = '-c -mm -2- -Od -G -Z'
-                if obj in ('vqt', 'vqtleaf', 'vqtdraw'):
+                if obj in ('vqt', 'vqtleaf', 'vqtdraw', 'drvplay'):
                     flags += ' -B'
             filename = name
             if obj == 'trigtab':
@@ -148,6 +148,7 @@ def check(work, image):
     ranges.append(('file data', 0x4f3d8, 0x4f3f0))
     frame_data = ('frame data', 0x50a48, 0x50a93)
     ranges.append(frame_data)
+    ranges.append(('driver data', 0x50a94, 0x50b81))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
@@ -162,7 +163,7 @@ def check(work, image):
     for unit in UNITS[31][1]:
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
-    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
                   33, 34, 35, 36, 37, 38, 39):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph

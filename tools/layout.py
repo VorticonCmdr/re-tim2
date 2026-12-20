@@ -206,6 +206,28 @@ UNITS = {
         ('vqtexp', 0x40eb6, 0x411ce),
         ('vqtfast', 0x411ce, 0x41a07),
     ]),
+    26: ('DRIVER', [
+        ('seq', 0x41a08, 0x43e03),
+        ('patch', 0x43e03, 0x43ed8),
+        ('drivers', 0x43ed8, 0x44030),
+        ('voices', 0x44030, 0x441ac),
+        ('drvchunk', 0x441ac, 0x44240),
+        ('voice', 0x44240, 0x4430e),
+        ('score', 0x4430e, 0x44896),
+        ('sndblock', 0x44896, 0x44956),
+        ('drvfx', 0x44956, 0x44ba8),
+        ('dac', 0x44ba8, 0x44c16),
+        ('drvfree', 0x44c16, 0x44ce3),
+        ('release', 0x44ce3, 0x44e21),
+        ('drvstop', 0x44e21, 0x44fc3),
+        ('drvlevel', 0x44fc3, 0x45087),
+        ('drvload', 0x45087, 0x4534b),
+        ('drvplay', 0x4534b, 0x45620),
+        ('drvstart', 0x45620, 0x456dc),
+        ('drvend', 0x456dc, 0x45786),
+        ('sndentry', 0x45786, 0x4596f),
+        ('resize', 0x4596f, 0x459a1),
+    ]),
     31: ('CLASSES', [('classes', 0x47780, 0x477ee)]),
     33: ('MSTATE', [('mstate', 0x49810, 0x4988f)]),
     34: ('CHSTATE', [('chstate', 0x49890, 0x4989e)]),
@@ -223,6 +245,7 @@ UNITS = {
 CODE = {
     0: {'_open_resources': 0x2a3, '_load_cd_data': 0x3ef, '_close_resources': 0x566,
         '_locate_resource': 0x6d2, '_read_far': 0xde2, '_resource_eof': 0x1082,
+        '_copy_tag': 0x132f, '_init_dac': 0x1356, '_stop_dac': 0x1384,
         '_set_sample_rate': 0x135d, '_pump_stream': 0x1364, '_prepare_stream': 0x136f,
         '_prime_stream': 0x1376, '_play_stream': 0x137d, '_stop_stream': 0x138b,
         '_sample_position': 0x13a4, '_time': 0x217f,
@@ -243,7 +266,9 @@ CODE = {
     1: {'_config_step': 0x6},
     2: {'_cd_0001': 0x1, '_stop_cd': 0xe, '_cd_drive': 0x18, '_cd_play': 0x22,
         '_cd_pause': 0x106, '_cd_state': 0x11d, '_cd_015c': 0x15c, '_cd_busy': 0x2cb},
-    4: {'_setup_vga': 0x211c, '_capture_box': 0x538e, '_restore_box': 0x5dbe,
+    4: {'_open_sound_stream': 0xc43, '_close_sound_stream': 0xea5, '_read_sound_stream': 0xf77,
+        '_sound_stream_size': 0x1073, '_seek_sound_stream': 0x1097, '_stop_timer': 0x3f9a,
+        '_setup_vga': 0x211c, '_capture_box': 0x538e, '_restore_box': 0x5dbe,
         '_copy_box': 0x48ea, '_present_page': 0x4d23, '_get_pixel': 0x5d5a,
         '_start_mouse': 0x5809, '_install_mouse': 0x58c2, '_poll_mouse': 0x5a10,
         '_move_mouse': 0x5a3a, '_mouse_button': 0x5a7c, '_read_key': 0x4cb1,
@@ -272,9 +297,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa},
-    26: {'_driver_release': 0x32e3, '_driver_stop': 0x3421, '_driver_volume': 0x35c3,
-        '_driver_position': 0x35df, '_driver_load': 0x3687, '_driver_play': 0x3a2e,
-        '_start_drivers': 0x3c20, '_stop_drivers': 0x3cdc, '_resize_block': 0x3f6f},
     29: {'__OvrInitEms': 0x8e8},
     31: {'_cursor_points': 0x0, '_shadow_style': 0x140,
         '_highlight_style': 0x15c},
@@ -318,8 +340,8 @@ DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc, '_c
         '_keyboard_ready': 0x5252, '_mouse_ready': 0x5824, '__argv': 0x612a,
         '_draw_page': 0x4568, '_video_mode': 0x456d, '_screen_width': 0x4c3a, '_screen_height': 0x4c3c,
         '_screen_rows': 0x4c42, '_solid_span': 0x502e, '_fast_pixel': 0x505e,
-        '_frame_bytes': 0x503a, '_cursor_ticks': 0x51b3, '_music_driver': 0x59d0,
-        '_audio_driver': 0x59d4, '_sample_rate': 0x59ee, '__nfile': 0x5ba4, '__heaplen': 0x5bd2}
+        '_frame_bytes': 0x503a, '_cursor_ticks': 0x51b3,
+        '__nfile': 0x5ba4, '__heaplen': 0x5bd2}
 BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_path_buffer': 0x66c6, '_state_6716': 0x6716, '_pool_base': 0x6718,
        '_base_path': 0x671a, '_line_depth': 0x67a0, '_regions': 0x67a2,
@@ -392,7 +414,8 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_reverse_y': 0x8d12, '_reverse_x': 0x8d14, '_index_bits': 0x8d18,
        '_vqt_palette': 0x8d1a, '_vqt_busy': 0x8d1c, '_vqt_input': 0x8d1e,
        '_vqt_flip': 0x8d26, '_vqt_stream': 0x8d28, '_next_color': 0x8d2a,
-       '_flipped_block': 0x8d2c, '_draw_zero': 0x8d2e}
+       '_flipped_block': 0x8d2c, '_draw_zero': 0x8d2e, '_effect_voices': 0x8d30,
+       '_driver_ticks': 0x8d4c, '_current_sound_entry': 0x8d4e, '_entry_filter': 0x8d52}
 
 
 def record(tag, body):
@@ -500,6 +523,7 @@ def generate(work, image):
         ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
     ])
     objects.insert(1, 'PREFIX')
-    specs.append(('_DATA', 'DATA', 0x61a6-0x5944, {}))
+    # The driver level curve ends at DS:5A30, followed by word alignment.
+    specs.append(('_DATA', 'DATA', 0x61a6-0x5a32, {}))
     flush()
     return objects
