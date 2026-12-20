@@ -58,7 +58,7 @@ void parse_args(int argc, char **argv)
 extern unsigned elapsed_ticks, level_number;
 extern int extra_tick, idle_ticks;
 extern int timer_paused, timer_active, timed_ticks;
-extern int timer_67eb, timer_67fd, timer_73b0, input_active;
+extern int timer_67eb, timer_67fd, tip_ticks, input_active;
 extern volatile int delay_ticks;
 extern int cursor_frame, cursor_wait;
 extern char cursor_frames[];
@@ -82,7 +82,7 @@ void timer_tick(void)
             timed_ticks--;
         if (timer_67eb) timer_67eb--;
         if (timer_67fd) timer_67fd--;
-        if (timer_73b0) timer_73b0--;
+        if (tip_ticks) tip_ticks--;
         if (delay_ticks) delay_ticks--;
         if (input_active)
             idle_ticks = 3600;

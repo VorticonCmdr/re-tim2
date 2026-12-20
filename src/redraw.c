@@ -4,10 +4,10 @@
 
 extern int page_base, work_page, widget_group, frame_number, level_state;
 void mouse_rect(int, int, int, int);
-void ov51_2f(int, int, int);
+int update_tooltip(WidgetPtr, int);
 void ov65_48(void);
 void select_default_cursor(void);
-void ov51_2a(void);
+void reset_tooltip(void);
 void ov54_2f(int);
 void clear_widget_damage(void);
 
@@ -113,7 +113,7 @@ void present_frame(void)
 {
     PartPtr saved;
 
-    ov51_2f(0, 0, 0);
+    update_tooltip(0, 0);
     update_scoreboard();
     saved = current_part;
     if (level_number > 5000)
@@ -159,7 +159,7 @@ void draw_field(int partial)
         bounds.h = screen_height;
         redraw_rect(&bounds, 1);
     }
-    ov51_2a();
+    reset_tooltip();
     if (level_state)
         ov54_2f(0);
     clear_widget_damage();

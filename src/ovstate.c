@@ -5,8 +5,8 @@
 /* Overlays 50, 51 and 52. */
 TextBox control_box = {0};
 char control_padding[8] = {0};
-Widget widget_51 = {0};
-char widget_51_padding[8] = {0};
+Widget tip_widget = {0};
+char tip_widget_padding[8] = {0};
 TextBox menu_box = {0};
 char menu_padding[8] = {0};
 

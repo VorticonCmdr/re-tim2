@@ -31,9 +31,16 @@ def prepare(work, image, tasm):
         dos_text(work / header.name.upper(), header.read_text())
     commands = ['@echo off']
     for obj in OVERLAYS.values():
-        dos_text(work / f'{obj}.ASM', (ROOT / 'src' / f'{obj.lower()}.asm').read_text())
-        commands.extend([f'tasm /m3 {obj}.asm > {obj}.log', 'if errorlevel 1 goto done'])
-    for obj in ('RUNSTATE', 'DLGDATA'):
+        source = ROOT / 'src' / f'{obj.lower()}.c'
+        if source.is_file():
+            dos_text(work / f'{obj}.C', source.read_text())
+            # -Y directs function pointers through the resident overlay stub.
+            command = f'bcc -c -mm -2 -O -G -Z -Y {obj}.c'
+        else:
+            dos_text(work / f'{obj}.ASM', source.with_suffix('.asm').read_text())
+            command = f'tasm /m3 {obj}.asm'
+        commands.extend([f'{command} > {obj}.log', 'if errorlevel 1 goto done'])
+    for obj in ('RUNSTATE', 'DLGDATA', 'TIPDATA'):
         dos_text(work / f'{obj}.C', (ROOT / 'src' / f'{obj.lower()}.c').read_text())
         commands.extend([f'bcc -c -mm -2 -O -G -Z -zC_TEXT {obj}.c > {obj}.log',
                          'if errorlevel 1 goto done'])
@@ -84,7 +91,9 @@ def prepare(work, image, tasm):
 
 def link(work, emulator):
     for obj in OVERLAYS.values():
-        order_overlay_object(work / f'{obj}.OBJ', (work / f'{obj}.ASM').read_text())
+        assembly = work / f'{obj}.ASM'
+        if assembly.exists():
+            order_overlay_object(work / f'{obj}.OBJ', assembly.read_text())
     # TLINK embeds the output name and the DOS date in _EXEINFO_.
     # Set only the temporary guest clock, then rename the comparison file.
     commands = ['@echo off', 'date 11/08/1994 > date.log', 'tlink /m @link.rsp > link.log',
@@ -229,6 +238,8 @@ def check(work, image):
         ('motion stub', 0x4a610, 0x4a69e),
         ('dialog stub', 0x4a6a0, 0x4a71a),
         ('dialog data', 0x4e336, 0x4e3a4),
+        ('tooltip stub', 0x4a720, 0x4a75e),
+        ('tooltip data', 0x4e3a4, 0x4e3de),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

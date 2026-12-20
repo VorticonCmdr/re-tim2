@@ -42,8 +42,8 @@ extrn _mark_screen:far
 extrn _move_interface:far
 extrn _multiply_long:far
 extrn _near_string:far
-extrn _ov51_34:far
-extrn _ov51_39:far
+extrn _release_tooltips:far
+extrn _load_tooltips:far
 extrn _ov53_48:far
 extrn _ov54_34:far
 extrn _ov55_6b:far
@@ -208,7 +208,7 @@ _load_dialog_resources proc far
     push bp
     mov bp,sp
     push si
-    call _ov51_39
+    call _load_tooltips
     inc word ptr ds:[dialog_refs]
     xor si,si
     jmp short L0035
@@ -262,7 +262,7 @@ _release_dialog_resources proc far
     push bp
     mov bp,sp
     push si
-    call _ov51_34
+    call _release_tooltips
     cmp word ptr ds:[dialog_refs],0
     jz L00d1
     dec word ptr ds:[dialog_refs]

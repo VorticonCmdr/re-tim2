@@ -278,7 +278,7 @@ UNITS = {
     39: ('FSTATE', [('fstate', 0x4a160, 0x4a164)]),
 }
 
-OVERLAYS = {49: 'MOTION', 50: 'DIALOG'}
+OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -344,7 +344,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa},
-    51: {'_ov51_2a': 0x2a, '_ov51_2f': 0x2f, '_ov51_34': 0x34, '_ov51_39': 0x39},
     52: {'_show_menu': 0x34},
     53: {'_ov53_2a': 0x2a, '_ov53_2f': 0x2f, '_ov53_34': 0x34, '_reset_view': 0x4d,
         '_ov53_48': 0x48, '_ov53_57': 0x57, '_ov53_5c': 0x5c},
@@ -427,7 +426,13 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_effect_owner': 0x6fb1, '_editor': 0x6fb4, '_editing_goal': 0x7006,
        '_widget_group': 0x7008, '_level_dirty': 0x700a, '_edit_damage': 0x700c,
        '_bar_hidden': 0x701c, '_draft_a': 0x701e, '_draft_b': 0x7029, '_dialog_result': 0x7034,
-       '_result_message': 0x7036, '_timer_73b0': 0x73b0, '_widget': 0x7a7f,
+       '_result_message': 0x7036,
+       '_tip_box': 0x7380, '_tip_sample': 0x7398, '_tip_ticks': 0x73b0,
+       '_tip_refs': 0x73b2, '_tip_count': 0x73b4, '_tip_skip': 0x73b6,
+       '_tip_font': 0x73b8, '_tip_bitmap': 0x73ba, '_tip_target': 0x73bc,
+       '_tip_index': 0x73c0, '_tip_x': 0x73c2, '_tip_y': 0x73c6,
+       '_tip_w': 0x73ca, '_tip_h': 0x73ce, '_tip_restore': 0x73d2,
+       '_tip_pixels': 0x73d4, '_widget': 0x7a7f,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
        '_bitmap_error': 0x800a, '_bitmap_needed': 0x8014, '_split_rows': 0x8018, '_capture': 0x801a,
@@ -572,9 +577,10 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # Per-type animation, anchor and geometry tables start at DS:3C72.
-                objects.append('DLGDATA')
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3254, {}))
+                # TIPDATA ends at DS:328C. TLINK word-aligns the next
+                # contribution before the part tables at DS:3C72.
+                objects.extend(['DLGDATA', 'TIPDATA'])
+                specs.append(('_DATA', 'DATA', 0x3c72-0x328e, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

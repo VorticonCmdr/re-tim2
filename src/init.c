@@ -43,10 +43,10 @@ void cd_0001(int, int);
 int calibrate(void);
 int load_bitmap(char *, int);
 int load_animation(char *);
-void ov51_39(void);
+void load_tooltips(void);
 void config_step(int);
 int load_dialog_resources(void);
-void ov51_34(void);
+void release_tooltips(void);
 void init_holidays(void);
 void ov67_98(int);
 void *fopen(const char *, const char *);
@@ -115,10 +115,10 @@ void init_game(void)
     }
     handles_bmp = load_bitmap("handles.bmp", bitmap_flags);
     handles_anm = load_animation("handles.anm");
-    ov51_39();
+    load_tooltips();
     config_step(0);
     load_dialog_resources();
-    ov51_34();
+    release_tooltips();
     init_holidays();
     init_regions(180);
     ov67_98(0);

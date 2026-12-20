@@ -25,7 +25,8 @@ python3 -B tools/tim2.py --calls
 
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
-use 8086 code generation. The tables in 211B and far data in
+use 8086 code generation. The tooltip overlay in 4532 adds `-Y` for
+overlay callbacks. The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
 on disk 18 and the resident overlay manager from `OVERLAY.LIB` on disk 20.
@@ -38,7 +39,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For 4521 and 452A it checks the resident
+and the frame data in DGROUP. For 4521, 452A and 4532 it checks the resident
 stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -154,12 +155,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/resize.asm | 4596F–459A0 | 1 | 50 |
 | src/motion.asm (overlay 49) | 54250–56AF1 | 29 | 10,402 |
 | src/dialog.asm (overlay 50) | 56C20–587CC | 18 | 7,085 |
-| **Game code segments, including tables** | | **940** | **198,268** |
+| src/tooltip.c (overlay 51) | 58910–59170 | 6 | 2,145 |
+| **Game code segments, including tables** | | **946** | **200,413** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **206,457** |
+| **Code segments including overlay and string runtimes** | | | **208,602** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -180,6 +182,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 50 resident stub and entry table | 4A6A0–4A719 | | 122 |
 | Overlay 50 ordered fixups | 587CD–58904 | | 312 |
 | Overlay 50 alignment padding | 58905–5890F | | 11 |
+| Overlay 51 resident stub and entry table | 4A720–4A75D | | 62 |
+| Overlay 51 ordered fixups | 59171–591D0 | | 96 |
+| Overlay 51 alignment padding | 591D1–591DF | | 15 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -187,6 +192,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
 | Goal bar and two-player setup data | 4E2DC–4E335 | | 90 |
 | src/dlgdata.c | 4E336–4E3A3 | | 110 |
+| src/tipdata.c and word alignment | 4E3A4–4E3DD | | 58 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -205,7 +211,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 281 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 329 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -909,7 +915,9 @@ two style relocations. Only the draw methods are set in these styles.
 | 0000 | 50 [cursor hotspots](src/cursors.c) populated from CURSOR.RES | 1436 and 0A1F |
 | 00D0 | Class count and six 18-byte records | 226E and 3908 |
 | 0140 | Shadow and highlight styles | 1FAD |
-| 0180 | Two text boxes and a widget | Overlays 50–52 |
+| 0180 | Control text box | Overlay 50 |
+| 01A0 | Tooltip widget | Overlay 51 |
+| 01D0 | Menu text box | Overlay 52 |
 | 01F0 | Inventory order and ten visible slots | Overlay 53 |
 | 04A0 | File indices and DOS path | Overlay 55 |
 | 05F0 | Text box and 16 part choices | Overlay 61 |
@@ -1141,8 +1149,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 18,112 bytes of payload for overlays
-49 and 50. Overlays 51 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 20,368 bytes of payload for overlays
+49 through 51. Overlays 52 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1403,6 +1411,43 @@ fixups and 11 padding bytes. Its SHA-256 is
 An isolated DOSBox-X probe used synthetic widgets and substitutes for
 four resident calls. It checked button and cancel results, square root
 rounding, sibling flags, default selection and clearing dirty widgets.
+
+### Segment 4532 is complete
+
+FBOV row 51 describes a 62-byte resident stub at 4532:0000–003D. All six
+routines in [tooltip.c](src/tooltip.c) compile directly from C with
+`bcc -c -mm -2 -O -G -Z -Y`. The prototype order controls the stub slots.
+TLINK links the BCC object unchanged, including its fixup order.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0039 | `load_tooltips` |
+| 0144 | 0034 | `release_tooltips` |
+| 01DE | 002F | `update_tooltip` |
+| 03CD | 0025 | `draw_tooltip` |
+| 069A | 002A | `reset_tooltip` |
+| 06BF | 0020 | `show_tooltips` |
+
+The loader registers widget 65123 at 422B:01A0. With `-Y`, the draw and
+event pointers use resident entries 0025 and 002F. These two references,
+four references to the widget segment and 42 far calls account for all
+48 fixups. [tipdata.c](src/tipdata.c) supplies the DESCRIPT resource
+names and two separate page labels at DS:3254–328C. TLINK adds a zero
+byte at DS:328D.
+
+The frame update searches enabled widgets in the current group for a
+matching description in the string table starting at 5001. A new target
+starts a 30-tick delay. The renderer keeps a separate background buffer
+for each page. After the seven-byte string prefix, `!` reverses the side
+and `@` moves the anchor to the widget edge.
+
+The 2,256-byte payload at 58910–591DF includes 2,145 bytes of code,
+96 bytes of ordered fixups and 15 padding bytes. Its SHA-256 is
+`59c25879932406f6d663a3e34c8cd353657cbf92e9fe9c8cb6e1606732e35c70`.
+An isolated DOSBox-X probe exercised all six routines with synthetic
+widgets and substitutes for resident calls. It checked resource reference
+counts, the hover delay, edge placement, capture and restoration on both
+pages, and the grid of descriptions.
 
 ### Extending the build
 

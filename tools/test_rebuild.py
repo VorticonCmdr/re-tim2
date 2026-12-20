@@ -789,7 +789,7 @@ class LayoutTests(unittest.TestCase):
         for offset, label in [
             (0, 'CURSOR_POINTS'), (0xd0, 'WIDGET_TYPE_COUNT'), (0xd2, 'WIDGET_TYPES'),
             (0x140, 'SHADOW_STYLE'), (0x15c, 'HIGHLIGHT_STYLE'),
-            (0x180, 'CONTROL_BOX'), (0x1a0, 'WIDGET_51'), (0x1d0, 'MENU_BOX'),
+            (0x180, 'CONTROL_BOX'), (0x1a0, 'TIP_WIDGET'), (0x1d0, 'MENU_BOX'),
             (0x1f0, 'INVENTORY_ORDER'), (0x422, 'INVENTORY_SLOTS'),
             (0x4a0, 'FILE_INDICES'), (0x5a0, 'FILE_PATH'),
             (0x5f0, 'CHOICE_BOX'), (0x608, 'PART_CHOICES'),
@@ -1304,6 +1304,57 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 50)
                 linked[start+offset] ^= 1
 
+    def test_tooltip_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(51, CODE)
+        self.assertEqual(check_segment(self.image, linked, 51), (62, 0))
+        self.assertEqual(check_overlay(self.image, linked, 51), (2145, 48, 15))
+        stub = word(linked, 8) * 16 + 0x45320
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (18112, 2145, 96, 6))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(sorted(entries), [m.start() for m in re.finditer(b'\x55\x8b\xec', code)])
+        names = self.map_entries(51)
+        self.assertEqual([names[pos] for pos in entries], [
+            'SHOW_TOOLTIPS', 'DRAW_TOOLTIP', 'RESET_TOOLTIP',
+            'UPDATE_TOOLTIP', 'RELEASE_TOOLTIPS', 'LOAD_TOOLTIPS'])
+        # -Y makes BCC store the two stub pointers in the far widget.
+        # Each pair of stores writes the segment before the offset.
+        for site, field, slot in [(0xd8, 0x1bc, 0x25), (0xe8, 0x1c0, 0x2f)]:
+            self.assertEqual(unpack_from('<HH', code, site-2), (field+2, 51*8))
+            self.assertEqual(unpack_from('<HH', code, site+5), (field, slot))
+        fixups = unpack_from('<48H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[51].fixups)
+        self.assertEqual({p: word(code, p)//8 for p in fixups if code[p-3] != 0x9a},
+                         {0xc6: 31, 0xd8: 51, 0xe8: 51, 0x106: 31, 0x114: 31, 0x15d: 31})
+        # Failed allocation calls the local release routine directly.
+        self.assertEqual(code[0x66:0x69], b'\x90\x0e\xe8')
+        self.assertEqual(0x6b + unpack_from('<h', code, 0x69)[0], entries[4])
+
+    def test_tooltip_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('tooltip data', 0x4e3a4, 0x4e3de)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x3254:ds+0x328e],
+                         b'DESCRIPT.FNT\0DESCRIPT.BMP\0DESCRIPT.RES\0DESCRIPT\0DESCRIPT\0\0')
+        symbols = self.map_entries(83)
+        for pos, name in [(0x7380, 'TIP_BOX'), (0x7398, 'TIP_SAMPLE'), (0x73b0, 'TIP_TICKS'),
+                          (0x73bc, 'TIP_TARGET'), (0x73d4, 'TIP_PIXELS')]:
+            self.assertEqual(symbols[pos], name)
+
+    def test_tooltip_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 18112
+        for region, offset in [('code', 0xdf), ('code', 0xef), ('code', 2144),
+                               ('fixups', 2145), ('padding', 2255)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 51 ' + region):
+                    check_overlay(self.image, linked, 51)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1392,6 +1443,7 @@ class LayoutTests(unittest.TestCase):
             (47, '44F1', 0x4a310, 0x4a60f),
             (49, '4521', 0x4a610, 0x4a69d),
             (50, '452A', 0x4a6a0, 0x4a719),
+            (51, '4532', 0x4a720, 0x4a75d),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):
