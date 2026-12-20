@@ -5,6 +5,11 @@
 #include "ems.h"
 
 typedef Bitmap far * far *FrameList;
+typedef struct BitmapSlot {
+    FrameList list;
+    int flags;
+    unsigned count;
+} BitmapSlot;
 
 #define BANK_COUNT 50
 #define CACHE_COUNT 500
@@ -17,8 +22,12 @@ typedef Bitmap far * far *FrameList;
 #define LINEAR(b, field) (((unsigned long)(b)->segment << 4) + (b)->field)
 
 typedef char check_bitmap_size[sizeof(Bitmap) == 10 ? 1 : -1];
+typedef char check_slot_size[sizeof(BitmapSlot) == 8 ? 1 : -1];
 
+#ifndef DEFINE_BITMAP_STATE
 extern int far bitmap_banks[BANK_COUNT];
+extern BitmapSlot far bitmap_cache[CACHE_COUNT];
+#endif
 extern int bitmap_error;
 extern unsigned long bitmap_needed;
 extern long (*frame_bytes)(Bitmap **, int *);

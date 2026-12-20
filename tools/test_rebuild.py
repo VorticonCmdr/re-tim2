@@ -58,6 +58,7 @@ class LayoutTests(unittest.TestCase):
             (29, (0x405a, 2, 0x1255), (4691, 29)),
             (30, (0x417f, 5, 0xab2), (2733, 75)),
             (31, (0x422b, 0, 0x1148), (4424, 20)),
+            (32, (0x4340, 0, 0x1010), (4112, 0)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
             (35, (0x444a, 0, 0x40c), (1036, 6)),
@@ -283,6 +284,27 @@ class LayoutTests(unittest.TestCase):
             for mode in range(2, 16):
                 target = word(linked, start + table + 2 * (mode - 2))
                 self.assertEqual(target, expand if mode in (2, 11, 12, 13, 14) else error)
+
+    def test_bitmap_state(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        state = self.image.segments[32]
+        start = base + state.base
+        self.assertEqual(self.map_entries(32), {
+            0: 'BITMAP_BANKS', 0x64: 'BITMAP_BANK_PADDING', 0x70: 'BITMAP_CACHE',
+        })
+        self.assertEqual(linked[start:start+state.end], bytes(50*2 + 12 + 500*8))
+
+        # All slots start empty. Check how 2F91 indexes each array,
+        # since the zero bytes alone cannot distinguish their layouts.
+        bitmap = self.image.segments[16]
+        code = linked[base+bitmap.base:base+bitmap.base+bitmap.end]
+        refs = [off for off, para in relocation_records(linked)
+                if para == bitmap.paragraph and word(code, off) == state.paragraph]
+        self.assertEqual(len(refs), 36)
+        # ADD BX,BX for word handles, SHL BX,3 for eight-byte slots.
+        self.assertEqual(sum(code[i-3:i-1] == b'\x03\xdb' for i in refs), 17)
+        self.assertEqual(sum(code[i-4:i-1] == b'\xc1\xe3\x03' for i in refs), 19)
 
     def test_ems_functions(self):
         # Nine heap routines omit the BP frame. Check those by their actual
@@ -802,6 +824,7 @@ class LayoutTests(unittest.TestCase):
             (29, '405A', 0x459a2, 0x46bf4),
             (30, '417F', 0x46bf5, 0x476a1),
             (31, '422B', 0x476b0, 0x487f7),
+            (32, '4340', 0x48800, 0x4980f),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
             (35, '444A', 0x498a0, 0x49cab),

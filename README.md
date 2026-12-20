@@ -26,8 +26,8 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The tables in 211B and far data in
-422B, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional compiler options
-described below. The build extracts the C++ string runtime from `CM.LIB`
+422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
+compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
 on disk 18 and the resident overlay manager from `OVERLAY.LIB` on disk 20.
 TLINK writes `tim.exe` using the DOS guest date
 November 8, 1994 to reproduce the embedded name and date. The batch file
@@ -37,7 +37,7 @@ The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
-segments, eight far data segments, the overlay information in 44D7
+segments, nine far data segments, the overlay information in 44D7
 and the frame data in DGROUP. A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
@@ -160,6 +160,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
 | src/ovstate.c | 47830–487F7 | | 4,040 |
+| src/bmpstate.c | 48800–4980F | | 4,112 |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
 | src/tstate.c | 498A0–49C8F | | 1,008 |
@@ -459,9 +460,9 @@ The original and rebuilt segment have SHA-256
 BCC compiles 18 routines entirely from C. TASM assembles the decoder
 and its eight pixel masks at 2F91:0D2A. The decoder writes four color
 planes and a transparency mask. A packed frame has 0xFFFE in the mask
-field of its ten-byte header. The far arrays at 4340:0000 and 4340:0070
-hold the EMS handles and 500 cache slots. Their addresses are reserved
-in the partial link. Drawing calls now resolve to the routines in 3AD7.
+field of its ten-byte header. The [far arrays](src/bmpstate.c) at
+4340:0000 and 4340:0070 hold the EMS handles and 500 cache slots.
+Drawing calls resolve to the routines in 3AD7.
 
 ### Segment 3087 is complete
 
@@ -939,6 +940,24 @@ scans a list of 280 part IDs terminated by `-1`. IDs 63, 203, 205, 271
 and 280 each appear twice. The code keeps the original order. Overlay
 67 reads the last two words of the packed progress record at offsets
 111B and 111D. The overlay routines themselves remain unrecovered.
+
+### Segment 4340 is complete
+
+FBOV entry 32 spans 4340:0000 through 4340:100F inclusive. All 4,112
+bytes match and the segment contains no MZ relocation records. Its SHA-256
+is `d7af8f8bddfd8b18ae03171150ad5c100f8c114c81cff5031c581e1164f18593`.
+
+[Bitmap state](src/bmpstate.c) starts with 50 two-byte EMS handles.
+Bank zero is unused. Twelve zero bytes separate the handles from the
+500 [bitmap cache slots](src/bitmap.h) at offset 0070. Each slot contains
+a four-byte far pointer to a frame list, a flags word and a frame count.
+BCC places the arrays in `BMPSTATE_TEXT` with
+`-zC_TEXT -zRBMPSTATE_TEXT -zTFAR_DATA -zS -a1`.
+
+Both arrays start at zero. The [tests](tools/test_rebuild.py) also check
+the symbol offsets in the link map and the 36 segment references from
+2F91. Seventeen use a two-byte index stride for handles and nineteen
+use an eight-byte stride for cache slots.
 
 ### Extending the build
 

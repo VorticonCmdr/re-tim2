@@ -2,15 +2,7 @@
    A slot can stay registered while its pixel storage is evicted. */
 #include "bitmap.h"
 
-typedef struct BitmapSlot {
-    FrameList list;
-    int flags;
-    unsigned count;
-} BitmapSlot;
-
 #define REGISTERED 8
-typedef char check_slot_size[sizeof(BitmapSlot) == 8 ? 1 : -1];
-extern BitmapSlot far bitmap_cache[CACHE_COUNT];
 extern unsigned bitmap_limit;
 
 int find_resource(char far *);

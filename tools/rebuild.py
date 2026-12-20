@@ -182,7 +182,7 @@ def check(work, image):
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
     for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-                  29, 30, 31, 33, 34, 35, 36, 37, 38, 39, 42):
+                  29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
