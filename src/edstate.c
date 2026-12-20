@@ -1,3 +1,4 @@
-/* 44D4:0000. Only the captured edit widget owns this state. */
+/* 44D4:0000. One shared record, initially empty before capture. */
+#define DEFINE_EDIT_STATE
 #include "iface.h"
 EditState edit_state = {0};

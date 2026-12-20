@@ -31,13 +31,18 @@ typedef struct EditWidget {
     int active_style, active_color, active_font;
 } EditWidget;
 
-/* Shared by the active editor and the goal bar's redraw code. */
+/* 44D4:0000. The captured editor saves the inactive appearance and
+   both text positions. The goal bar also checks the redraw counters. */
 typedef struct EditState {
     int saved_font, saved_style, saved_color;
     Text pos, old_pos;
-    int update[2], caret_update;
+    int focus_update, text_update, caret_update;
     int caret_x, caret_y, caret_height;
 } EditState;
+
+#ifndef DEFINE_EDIT_STATE
+extern EditState far edit_state;
+#endif
 
 typedef char check_widget_size[sizeof(Widget) == 40 ? 1 : -1];
 typedef char check_edit_state_size[sizeof(EditState) == 26 ? 1 : -1];

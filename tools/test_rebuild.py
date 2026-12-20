@@ -713,9 +713,42 @@ class LayoutTests(unittest.TestCase):
         compare(self.image, linked, [('iface data', 0x4f3cc, 0x4f3d8)])
         ds = base + self.image.segments[83].base
         self.assertEqual(linked[ds+0x427c:ds+0x4288], b'ITF:\0\0' + b'00000\0')
+
+    def test_edit_state(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        state = self.image.segments[38]
         self.assertEqual(self.map_entries(38), {0: 'EDIT_STATE'})
-        state = base + self.image.segments[38].base
-        self.assertEqual(linked[state:state+26], bytes(26))
+        start = base + state.base
+        self.assertEqual(linked[start:start+state.end], bytes(26))
+
+        # All fields start at zero. Verify the offsets used by the code
+        # that restores the appearance, copies the two far text pointers
+        # and saves the caret rectangle.
+        editor = self.image.segments[23]
+        code = linked[base+editor.base:base+editor.base+editor.end]
+        refs = [off for off, para in relocation_records(linked)
+                if para == editor.paragraph and word(code, off) == state.paragraph]
+        self.assertEqual(len(refs), 36)
+        self.assertEqual(sum(0xa8f <= off < 0x1375 for off in refs), 30)
+        self.assertEqual(sum(0x1375 <= off < 0x1524 for off in refs), 6)
+        self.assertEqual([word(code, i) for i in (0xae5, 0xb05, 0xaf7)], [0, 2, 4])
+        self.assertEqual([word(code, i) for i in (0xbe8, 0xbe4, 0xbf6, 0xbf2)], [6, 8, 10, 12])
+        self.assertEqual([word(code, i) for i in (0xca7, 0xcb1, 0xcbb)], [20, 22, 24])
+        # Capture, deletion, insertion and caret movement request two redraws.
+        for site, field in [(0xbb9, 14), (0xf57, 16), (0x1129, 16), (0xcc2, 18)]:
+            self.assertEqual(unpack_from('<HH', code, site), (field, 2))
+
+        goal = base + self.image.segments[13].base
+        self.assertEqual(word(linked, goal+0x605), state.paragraph)
+        self.assertEqual([word(linked, goal+i) for i in (0x60c, 0x616)], [14, 16])
+
+        # The original paint_editor overlay uses FBOV byte indices in
+        # place of resident paragraphs. Check the first field per fixup.
+        overlay = self.image.overlays[50]
+        source = self.image.data[overlay.offset:overlay.offset+overlay.size]
+        sites = sorted(i for i in overlay.fixups if word(source, i) == 38*8)
+        self.assertEqual([word(source, i+7) for i in sites], [14, 14, 16, 16, 8, 18, 18])
 
     def test_widget_classes(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()

@@ -701,9 +701,7 @@ switch. The installed `RESOURCE.001` contains 40 interface chunks with
 
 BCC compiles the five modules as C under the shared name `IFACE.C`.
 The edit handler uses a seven-entry scan code table at 3908:1367.
-[edstate.c](src/edstate.c) holds the 26 bytes of shared editor state at
-44D4:0000 through 44D4:0019. Grouping the fields lets BCC reuse segment
-register loads. The compiler options are `-zREDSTATE_TEXT -zTFAR_DATA -zS -a1`.
+The edit handler and the goal bar share the [editor state in 44D4](#segment-44d4-is-complete).
 
 [classes.c](src/classes.c) rebuilds the count and six 18-byte class
 records at 422B:00D0 through 422B:013D with `-zRCLASSES_TEXT -zTFAR_DATA -zS -a1`.
@@ -1071,6 +1069,30 @@ entry A to entry B modulo 65,536, returns the updated word and advances
 both indices modulo 56. The first call returns `0xEA0B` and wraps B to
 zero. The [tests](tools/test_rebuild.py) check the table against outputs
 from a standalone Borland DOS build over two passes through the array.
+
+### Segment 44D4 is complete
+
+FBOV entry 38 spans 44D4:0000 through 44D4:0019 inclusive. All 26
+bytes match and the segment contains no MZ relocation records. Its SHA-256
+is `659d36ca563ba4622daabb36a71dafaf6060cdcbf89bb12e75426198496d272c`.
+
+BCC compiles [edstate.c](src/edstate.c) with
+`-zC_TEXT -zREDSTATE_TEXT -zTFAR_DATA -zS -a1`. The active editor uses
+one zero-initialized [EditState](src/iface.h) record. Grouping the fields
+lets BCC reuse segment register loads.
+
+| Offset | Bytes | Contents |
+| --- | ---: | --- |
+| 0000 | 6 | Saved font, style and color, restored when capture ends |
+| 0006 | 8 | Current and previous caret positions as far pointers into the text |
+| 000E | 6 | Redraw counters for focus changes, text edits and caret movement |
+| 0014 | 6 | Caret X, Y and height |
+
+The [tests](tools/test_rebuild.py) check 30 references from `edit_event`
+and six from `draw_edit` in [editbox.c](src/editbox.c). At 226E:0605,
+[edit_goal](src/goalbar.c) loads 44D4 once to check both the focus and
+text counters. The tests also check seven fixups in the original
+`paint_editor` routine in overlay 50. That overlay remains unrecovered.
 
 ### Extending the build
 

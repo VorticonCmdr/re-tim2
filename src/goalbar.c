@@ -130,7 +130,6 @@ typedef char check_editor_size[sizeof(GoalEditor) == 82 ? 1 : -1];
 extern GoalEditor editor;
 extern Rect edit_damage[2];
 extern char level_goal[400];
-extern EditState far edit_state;
 extern int editing_goal, state_6716, turn, level_state, mode_flag;
 extern int work_page, page_base, system_font, mouse_visible, restrict_mouse;
 
@@ -216,7 +215,7 @@ int edit_goal(int force)
             level_state = 1;
         draw_page = game_page;
         w->draw(w);
-        if (edit_state.update[0] || edit_state.update[1]) {
+        if (edit_state.focus_update || edit_state.text_update) {
             work_page = game_page;
             draw_page = 0xa000;
             if (mouse_visible)

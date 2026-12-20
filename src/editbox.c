@@ -3,7 +3,6 @@
 
 /* This module accesses the loader's DGROUP variable through ES. */
 extern unsigned far interface_version;
-extern EditState far edit_state;
 int read_i16(int);
 unsigned far_length(const char far *);
 int insert_char(Text, char);
@@ -82,7 +81,7 @@ int edit_event(WidgetPtr w, int event)
             box->color = edit->active_color;
             box->style = edit->active_style;
             edit_state.pos = 0;
-            edit_state.update[0] = 2;
+            edit_state.focus_update = 2;
             layout_text(box, 0, 1);
             capture = w;
         }
@@ -162,7 +161,7 @@ vertical:
         delete_char(pos);
 deleted:
         layout_text(box, 0, 1);
-        edit_state.update[1] = 2;
+        edit_state.text_update = 2;
         w->dirty = 2;
         changed = 1;
         break;
@@ -183,7 +182,7 @@ deleted:
             if (!key_code) break;
             insert_char(pos, key_code);
             pos++;
-            edit_state.update[1] = 2;
+            edit_state.text_update = 2;
             w->dirty = 2;
             move = 1;
             changed = 1;
@@ -247,15 +246,15 @@ void draw_edit(WidgetPtr w)
         DRAW_FRAME(start);
         draw_text_box(&edit->box);
     } else {
-        if (edit_state.update[0]) {
+        if (edit_state.focus_update) {
             DRAW_FRAME(start + 1);
             draw_text_box(&edit->box);
-            edit_state.update[0]--;
-            if (edit_state.update[1]) edit_state.update[1]--;
-        } else if (edit_state.update[1]) {
+            edit_state.focus_update--;
+            if (edit_state.text_update) edit_state.text_update--;
+        } else if (edit_state.text_update) {
             DRAW_FRAME(start + 2);
             draw_text_box(&edit->box);
-            edit_state.update[1]--;
+            edit_state.text_update--;
         }
         if (edit->anim.frame > 3) DRAW_FRAME(edit->anim.frame + start);
         if (edit_state.caret_update) draw_caret(box, edit_state.old_pos, 2);
