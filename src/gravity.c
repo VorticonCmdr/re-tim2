@@ -1,5 +1,6 @@
 /* Overlay 58. Gravity, air density and drawing color. */
 #include "iface.h"
+#include "help.h"
 
 #define GRAVITY_BOX 18000
 #define DENSITY_TRACK 18003
@@ -17,7 +18,6 @@ extern int slider_offset, gravity_done, new_gravity, new_density;
 
 void select_default_cursor(void);
 void update_mouse_bounds(int);
-void ov60_57(int);
 void run_dialog(int *, void (*)(unsigned), int);
 void close_dialog(int, int, WidgetPtr);
 
@@ -70,7 +70,7 @@ void gravity_event(unsigned id)
         break;
     case HELP:
         update_mouse_bounds(GRAVITY_BOX);
-        ov60_57(GRAVITY_BOX);
+        show_help(GRAVITY_BOX);
         draw_field(GRAVITY_BOX);
         break;
     case PREV_COLOR:

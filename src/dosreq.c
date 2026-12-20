@@ -3,6 +3,7 @@
 #include "iface.h"
 #include "panel.h"
 #include "sound.h"
+#include "help.h"
 
 #define FILE_BOX 13001
 #define CANCEL 13002
@@ -58,7 +59,6 @@ void draw_text_box(Box);
 int text_width(Box, Text);
 int text_height(Box, Text);
 Text control_text(int, int, int, int, int);
-void ov60_57(int);
 char *ov67_5c(int, int);
 int ov67_75(void);
 int ov67_7a(void);
@@ -283,7 +283,7 @@ void file_event(int id)
         goto resize;
     case 26011:
         do { update_mouse_bounds(BIN_BOX); } while (0);
-        ov60_57(BIN_BOX);
+        show_help(BIN_BOX);
         draw_field(BIN_BOX);
         break;
     case BROWSE_LIST:
@@ -335,7 +335,7 @@ dirty_browser:
         break;
     case 27001:
         do { update_mouse_bounds(BROWSE_BOX); } while (0);
-        ov60_57(BROWSE_BOX);
+        show_help(BROWSE_BOX);
         goto redraw_browser;
     case 13028:
         if (saving && !allow_builtin) {
@@ -408,8 +408,8 @@ complete:
         break;
     case 13026:
         update_mouse_bounds(FILE_BOX);
-        if (saving) ov60_57(FILE_BOX);
-        else ov60_57(13000);
+        if (saving) show_help(FILE_BOX);
+        else show_help(13000);
 redraw:
         draw_field(FILE_BOX);
         break;

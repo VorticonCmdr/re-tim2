@@ -2,6 +2,7 @@
 #include "panel.h"
 #include "partbin.h"
 #include "iface.h"
+#include "help.h"
 
 #define PANEL_ID 10000
 #define FIRST_BUTTON 10002
@@ -23,8 +24,6 @@ void set_delay(int);
 int file_dialog(int);
 void show_music_box(void);
 void show_gravity_box(void);
-void ov60_52(int);
-void ov60_57(int);
 void ov62_25(void);
 int ov65_4d(void);
 void ov65_52(void);
@@ -206,7 +205,7 @@ void panel_event(int id)
         break;
     case 10006 - FIRST_BUTTON:
         update_mouse_bounds(0);
-        ov60_57(23100);
+        show_help(23100);
         break;
     case 10008 - FIRST_BUTTON:
         PREPARE_DIALOG();
@@ -249,7 +248,7 @@ void panel_event(int id)
         break;
     case 10009 - FIRST_BUTTON:
         mark_screen(1);
-        ov60_57(0);
+        show_help(0);
         break;
     case 10012 - FIRST_BUTTON:
         if (show_dialog(0, 31125, 31114, 31115, 0)) {
@@ -289,7 +288,7 @@ void lock_parts(int notify)
        Both passes through the lists start with head_b. */
     for (list = 0; list < 2; list++) {
         p = (PartPtr)(list ? &head_a : &head_b);
-        ov60_52(0x80);
+        mark_tutorial_step(STEP_LOCK);
         while ((p = p->next) != 0) {
             if (p->flags3 & (LOCKED | BACKGROUND)) continue;
             level_state = 1;
@@ -322,7 +321,7 @@ void unlock_parts(int notify)
         current_part = (PartPtr)(list ? &head_a : &head_b);
         while ((current_part = current_part->next) != 0) {
             if (!(current_part->flags3 & LOCKED)) continue;
-            ov60_52(0x100);
+            mark_tutorial_step(STEP_UNLOCK);
             level_state = 1;
             for (frame = 0; frame < 2; frame++) {
                 if (frame) current_part->flags3 &= ~LOCKED;

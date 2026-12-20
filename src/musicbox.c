@@ -1,6 +1,7 @@
 /* Overlay 56. Music and sound effect selection, previews and volume. */
 #include "iface.h"
 #include "sound.h"
+#include "help.h"
 
 #define MUSIC_BOX 15000
 #define MUSIC_NAME 15006
@@ -30,8 +31,6 @@ int far_number(Text);
 void set_delay(int);
 void close_dialog(int, int, WidgetPtr);
 void overlay_shutdown(int);
-void ov60_52(int);
-void ov60_57(int);
 void update_mouse_bounds(int);
 void draw_text_box(Box);
 
@@ -166,7 +165,7 @@ high:
         sound_enabled(1000, enabled);
     case 0: /* 15002 */
         last_track = -1;
-        ov60_52(4);
+        mark_tutorial_step(STEP_SOUND);
         break;
     case 2: case 3: /* 15004, 15005 */
         track_index += button == 15004 ? -1 : 1;
@@ -175,7 +174,7 @@ high:
         halt_sound(track_id);
         track_id = far_number(get_string(MUSIC_STRINGS + track_index));
         set_widget_dirty(MUSIC_NAME, 0, 2);
-        ov60_52(4);
+        mark_tutorial_step(STEP_SOUND);
         break;
     case 7: /* 15009 */
         enabled = !TOGGLE(find_widget(button))->off;
@@ -211,7 +210,7 @@ done:
         break;
 help:
         update_mouse_bounds(MUSIC_BOX);
-        ov60_57(MUSIC_BOX);
+        show_help(MUSIC_BOX);
         draw_field(MUSIC_BOX);
         break;
     }

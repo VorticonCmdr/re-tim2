@@ -26,9 +26,9 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E, 4552, 4555 and 4559 add `-Y` for overlay callbacks. The parts
-bin, file dialog and music box also use `-a1` for byte alignment. The
-tables in 211B and far data in
+4546, 454E, 4552, 4555, 4559 and 455D add `-Y` for overlay callbacks.
+The parts bin, file dialog and music box also use `-a1` for byte alignment.
+The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
 on disk 18 and the resident overlay manager from `OVERLAY.LIB` on disk 20.
@@ -41,7 +41,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 59 it checks the
+and the frame data in DGROUP. For overlays 49 through 60 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -166,12 +166,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/solved.c (overlay 57) | 5E1D0–5E324 | 2 | 341 |
 | src/gravity.c (overlay 58) | 5E350–5E7DA | 4 | 1,163 |
 | src/info.c (overlay 59) | 5E830–5EBF4 | 4 | 965 |
-| **Game code segments, including tables** | | **1,003** | **221,757** |
+| src/help.c (overlay 60) | 5EC50–5FED6 | 12 | 4,743 |
+| **Game code segments, including tables** | | **1,015** | **226,500** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **229,946** |
+| **Code segments including overlay and string runtimes** | | | **234,689** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -219,6 +220,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 59 resident stub and entry table | 4A990–4A9C3 | | 52 |
 | Overlay 59 ordered fixups | 5EBF5–5EC46 | | 82 |
 | Overlay 59 alignment padding | 5EC47–5EC4F | | 9 |
+| Overlay 60 resident stub and entry table | 4A9D0–4AA2B | | 92 |
+| Overlay 60 ordered fixups | 5FED7–6003E | | 360 |
+| Overlay 60 alignment padding | 6003F–6005F | | 33 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -235,6 +239,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/solved.c tab order, filename and alignment | 4E66A–4E67F | | 22 |
 | src/gravity.c color, tab order and filename | 4E680–4E69B | | 28 |
 | src/info.c tab order, filenames and alignment | 4E69C–4E6C1 | | 38 |
+| src/help.c tutorial state, tab order and literals | 4E6C2–4E721 | | 96 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -253,7 +258,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 1,150 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 1,330 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1191,8 +1196,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 43,520 bytes of payload for overlays
-49 through 59. Overlays 60 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 48,656 bytes of payload for overlays
+49 through 60. Overlays 61 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1809,6 +1814,56 @@ An isolated DOSBox-X probe exercised all four routines with the rebuilt
 `far_find` and `far_copy_n`, synthetic widgets and simulated resource
 and drawing calls. It checked the missing part and load failure paths,
 title extraction, paging, preview bounds, frame wraparound and cleanup.
+
+### Segment 455D is complete
+
+FBOV row 60 describes a 92-byte resident stub at 455D:0000–005B.
+All twelve routines in [help.c](src/help.c) match with
+`bcc -c -mm -2 -O -G -Z -Y`. The two tutorial step scans use Borland's
+`_AX` extension. In `help_event`, five inline instructions keep a setup
+call and two retry paths separate. A register self-assignment preserves
+the fifth slot in the widget jump table at 0A0B without emitting code.
+TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 004D | `reset_tutorial` |
+| 0017 | 0052 | `mark_tutorial_step` |
+| 0023 | 0057 | `show_help` |
+| 0294 | 0048 | `help_event` |
+| 0A15 | 0043 | `setup_help` |
+| 0B3F | 0039 | `pick_help_topic` |
+| 0CAE | 003E | `set_help_topic` |
+| 0D15 | 0034 | `find_help_topic` |
+| 0D95 | 002F | `check_help_target` |
+| 0F56 | 002A | `tutorial_text` |
+| 11A7 | 0025 | `count_help_parts` |
+| 11F7 | 0020 | `save_tutorial` |
+
+Topic zero opens the puzzle tutorial. Three masks track actions performed,
+steps passed and steps attempted. The first clear bit in the passed mask
+selects the current step. The parts step counts both part lists and
+requires at least five parts. The save step probes numbered filenames
+starting with `PUZB0001.TIM`.
+
+Context help scans strings starting at 8001 and skips the seven-byte
+prefix of a matching entry. Widget 15019 shares topic 13026. Clicking
+a foreground part opens the part information dialog in overlay 59.
+Nested help reuses the loaded interface, moves its widgets to a temporary
+group and restores the previous group when the dialog closes.
+
+The 96 bytes at DS:3572–35D1 contain eleven zero-initialized words,
+the nine-word tab order, `HELP.ITF`, `PROFESOR.RES`, two copies of
+`HELP.RES`, `PUZB%04d.TIM` and `rb`. The 5,136-byte payload at
+5EC50–6005F contains 4,743 bytes of code, 180 ordered fixups for
+179 far calls and the event callback, and 33 alignment bytes.
+Its SHA-256 is
+`9728319e971c28179046c79c8a7da9262de9e0ad7e223006a9a9293ecbe3f8d2`.
+
+An isolated DOSBox-X probe exercised all twelve routines with the rebuilt
+`far_number` and `far_copy`, synthetic widgets and simulated external
+calls. It checked nesting, paging, topic lookup, part selection, tutorial
+progress, retry and exit handling, filename selection and disk errors.
 
 ### Extending the build
 

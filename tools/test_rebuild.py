@@ -1786,6 +1786,73 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 59)
                 linked[start+offset] ^= 1
 
+    def test_help_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(60, CODE)
+        self.assertEqual(check_segment(self.image, linked, 60), (92, 0))
+        self.assertEqual(check_overlay(self.image, linked, 60), (4743, 180, 33))
+        stub = word(linked, 8) * 16 + 0x455d0
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (43520, 4743, 360, 12))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(entries, [
+            0x11f7, 0x11a7, 0xf56, 0xd95, 0xd15, 0xb3f, 0xcae, 0xa15, 0x294, 0, 0x17, 0x23])
+        names = self.map_entries(60)
+        self.assertEqual([names[pos] for pos in entries], [
+            'SAVE_TUTORIAL', 'COUNT_HELP_PARTS', 'TUTORIAL_TEXT', 'CHECK_HELP_TARGET',
+            'FIND_HELP_TOPIC', 'PICK_HELP_TOPIC', 'SET_HELP_TOPIC', 'SETUP_HELP',
+            'HELP_EVENT', 'RESET_TUTORIAL', 'MARK_TUTORIAL_STEP', 'SHOW_HELP'])
+        fixups = unpack_from('<180H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[60].fixups)
+        self.assertEqual({p: unpack_from('<HBH', code, p) for p in fixups if code[p-3] != 0x9a},
+                         {0x152: (60*8, 0x68, 0x48)})
+        # Forward calls to setup_help have a leading NOP. The nested call back
+        # to show_help uses the shorter PUSH CS / CALL NEAR sequence.
+        for pos in (0xf7, 0x33b, 0x407, 0x624, 0x8f3):
+            self.assertEqual(code[pos:pos+3], b'\x90\x0e\xe8')
+            self.assertEqual(pos + 5 + unpack_from('<h', code, pos+3)[0], entries[7])
+        self.assertEqual(code[0xc52:0xc54], b'\x0e\xe8')
+        self.assertEqual(0xc56 + unpack_from('<h', code, 0xc54)[0], entries[11])
+        # The fifth control does nothing. Its slot still points to the epilogue.
+        self.assertEqual(unpack_from('<5H', code, 0xa0b), (0x8fe, 0x396, 0x6cd, 0x2fa, 0x9e7))
+        for table, default, targets in [
+                (0x9eb, 0x9e7, (0x3dd, 0x3f0, 0x426, 0x479, 0x4dd)),
+                (0x1187, 0x1146, (0x1092, 0x109b, 0x10a1, 0x10b8, 0x10c7))]:
+            steps = dict(zip((1, 2, 4, 8, 16), targets))
+            self.assertEqual(unpack_from('<16H', code, table),
+                             tuple(steps.get(i, default) for i in range(1, 17)))
+
+    def test_help_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('help data', 0x4e6c2, 0x4e722)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual([symbols[p] for p in range(0x3572, 0x3588, 2)], [
+            'TUTORIAL_ACTIONS', 'TUTORIAL_PASSED', 'TUTORIAL_TRIED', 'HELP_RESULT',
+            'HELP_ACTION', 'HELP_DONE', 'HELP_TOPIC', 'SAVED_GROUP', 'HELP_GROUP',
+            'HELP_DEPTH', 'TUTORIAL_STARTED'])
+        self.assertEqual([symbols[p] for p in (0x754e, 0x7550, 0x756e, 0x780c, 0x780e, 0x7810)],
+                         ['HELP_STEP', 'HELP_NAME', 'HELP_TEXT', 'HELP_DONE_X',
+                          'HELP_PICK_X', 'HELP_VOICE'])
+        self.assertEqual(linked[ds+0x3572:ds+0x3588], bytes(22))
+        self.assertEqual(unpack_from('<9H', linked, ds+0x3588),
+                         (23121, 23112, 23115, 23113, 23119, 23120, 23118, 23111, 0))
+        self.assertEqual(linked[ds+0x359a:ds+0x35d2],
+                         b'HELP.ITF\0PROFESOR.RES\0HELP.RES\0HELP.RES\0PUZB%04d.TIM\0rb\0')
+
+    def test_help_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 43520
+        for region, offset in [('code', 0x152), ('code', 0xa13), ('code', 4742),
+                               ('fixups', 4743), ('padding', 5135)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 60 ' + region):
+                    check_overlay(self.image, linked, 60)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1883,6 +1950,7 @@ class LayoutTests(unittest.TestCase):
             (57, '4552', 0x4a920, 0x4a949),
             (58, '4555', 0x4a950, 0x4a983),
             (59, '4559', 0x4a990, 0x4a9c3),
+            (60, '455D', 0x4a9d0, 0x4aa2b),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

@@ -2,6 +2,7 @@
 #include "turns.h"
 #include "partbin.h"
 #include "panel.h"
+#include "help.h"
 
 #define MENU_GROUP 16000
 #define MENU_HELP 16017
@@ -34,7 +35,6 @@ int setup_match(void);
 int far_number(Text);
 unsigned far_length(const char far *);
 void draw_text_box(Box);
-void ov60_57(int);
 unsigned ov67_52(int);
 int ov67_57(int);
 int ov67_8e(int);
@@ -94,7 +94,7 @@ void show_menu(void)
            the result at zero, selecting the intro sequence. */
         menu_event(menu_result + CHOICE_OFFSET);
         configure_bin();
-        if (mode == 6) ov60_57(0);
+        if (mode == 6) show_help(0);
     }
 }
 
@@ -108,7 +108,7 @@ void menu_event(register unsigned id)
     case 16008:
         update_mouse_bounds(MENU_GROUP);
         set_default_widget(id);
-        ov60_57(16001);
+        show_help(16001);
         draw_field(MENU_GROUP);
         break;
     case 16016:

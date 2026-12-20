@@ -3,6 +3,7 @@
 #include "turns.h"
 #include "sound.h"
 #include "panel.h"
+#include "help.h"
 
 #define BIN_ID 11015
 #define BIN_SLOTS 10
@@ -41,7 +42,6 @@ int video_4e8d(char *);
 void video_5196(char *, int, int);
 int toupper(int);
 void show_puzzle_solved(void);
-void ov60_4d(void);
 unsigned ov67_52(int);
 int ov67_89(void);
 int ov67_8e(int);
@@ -315,7 +315,7 @@ resume_timer:
     case 11012:
         if (tool == 9 || (tool & 0x8000)) break;
         if (show_dialog(0, 31136, 31114, 31115, 0)) {
-            ov60_4d();
+            reset_tutorial();
 return_to_menu:
             mode = 7;
         } else
