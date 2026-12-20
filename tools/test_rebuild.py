@@ -562,9 +562,66 @@ class LayoutTests(unittest.TestCase):
         base = word(linked, 8) * 16
         ds = base + self.image.segments[83].base
         self.assertEqual(linked[ds+0x424e:ds+0x425d], b'TAG:\0ANM:\0TAG:\0')
-        sizes = base + self.image.segments[36].base
+        table = self.image.segments[36]
+        sizes = base + table.base
         self.assertEqual(self.map_entries(36), {0: 'COMMAND_WORDS'})
         self.assertEqual(linked[sizes:sizes+14], pack('<7H', 1, 1, 6, 7, 6, 2, 2))
+        anim = self.image.segments[21]
+        code = linked[base+anim.base:base+anim.base+anim.end]
+        refs = sorted(off for off, para in relocation_records(linked)
+                      if para == anim.paragraph and word(code, off) == table.paragraph)
+        # One lookup in draw_commands, three in animation_data and one
+        # in animation_bitmaps. All five double the opcode to index words.
+        self.assertEqual(refs, [0x69d, 0x9d3, 0x9ff, 0xabb, 0xbb4])
+        for off in refs:
+            self.assertEqual(code[off-3:off], b'\x03\xdb\xb8')
+            self.assertEqual(code[off+2:off+9], b'\x8e\xc0\x26\x8b\x87\0\0')
+        # Opcode 6 is absent from RESOURCE.001. Its handler pushes the
+        # word following the opcode and calls halt_sound.
+        self.assertEqual(code[0x689:0x68e], b'\x26\xff\x77\x02\x9a')
+        target, segment = unpack_from('<HH', code, 0x68e)
+        self.assertEqual(segment, 0x1fad)
+        self.assertEqual(self.map_entries(11)[target], 'HALT_SOUND')
+
+    def test_animation_command_streams(self):
+        path = ROOT / 'game' / 'RESOURCE.001'
+        if not path.is_file():
+            self.skipTest('Installed animation resources unavailable')
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        table = word(linked, 8) * 16 + self.image.segments[36].base
+        lengths = unpack_from('<7H', linked, table)
+        self.assertTrue(all(lengths))
+        archive = path.read_bytes()
+        cursor = animations = frames = 0
+        while cursor < len(archive):
+            name, size = unpack_from('<13sI', archive, cursor)
+            start = cursor + 17
+            cursor = start + size
+            if archive[start:start+4] != b'ANM:':
+                continue
+            with self.subTest(resource=name.split(b'\0')[0]):
+                animations += 1
+                length, magic, version, orders, count, tags, nbytes = unpack_from(
+                    '<I2s5H', archive, start+4)
+                self.assertEqual(magic, b'TB')
+                self.assertIn(version, (1000, 1001))
+                # On disk each ten-byte frame ends in a word offset into
+                # the command stream, after the optional order and tag lists.
+                first = start + 24 + orders*2
+                commands = first + count*10 + tags*4
+                self.assertEqual(commands + nbytes, start + 8 + length)
+                stream = unpack_from(f'<{nbytes//2}H', archive, commands)
+                pos = 0
+                for i in range(count):
+                    self.assertEqual(pos, word(archive, first + i*10 + 8))
+                    while stream[pos] != 0:
+                        self.assertIn(stream[pos], range(2, 7))
+                        pos += lengths[stream[pos]]
+                    pos += lengths[0]
+                self.assertEqual(stream[pos:], (1,))
+                frames += count
+        self.assertEqual(cursor, len(archive))
+        self.assertEqual((animations, frames), (433, 5583))
 
     def test_event_functions(self):
         entries = self.check_function_map(22, 50)

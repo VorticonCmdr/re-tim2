@@ -2,16 +2,12 @@
    request for a frame loads the ANM: data and resolves its bitmap IDs. */
 #include "bitmap.h"
 #include "sound.h"
+#include "animcmd.h"
 
 #define ANIM_TAGS 0x5fc1
 #define MAX_BITMAPS 64
 #define FLIP_X 2
 #define FLIP_Y 1
-
-enum {
-    END_FRAME, END_ANIMATION, ANIM_BITMAP, ANIM_BOX, ANIM_LINE,
-    ANIM_PLAY, ANIM_STOP
-};
 
 typedef struct AnimFrame {
     int x, y, w, h;
@@ -34,7 +30,7 @@ typedef char check_animation_size[sizeof(Animation) == 18 ? 1 : -1];
 typedef char check_frame_size[sizeof(AnimFrame) == 12 ? 1 : -1];
 typedef char check_tag_size[sizeof(AnimTag) == 4 ? 1 : -1];
 
-extern unsigned far command_words[7];
+extern unsigned far command_words[ANIM_COMMAND_COUNT];
 extern int bitmap_flags, anim_retry;
 int find_resource(char far *);
 int add_resource(char far *, void far *, unsigned, int (*)(int));

@@ -626,9 +626,8 @@ One allocation holds the header, optional frame order, frame descriptors,
 markers and command words. The order can refer to the same frame more
 than once. The strings at DS:424E are `TAG:`, `ANM:` and `TAG:`.
 
-FBOV index 36 covers 14 bytes at 448B:0000 through 448B:000D.
-[animsize.c](src/animsize.c) supplies the seven command lengths in
-words, including each opcode. It uses `-zRANIMSIZE_TEXT -zTFAR_DATA -zS -a1`.
+The loader, renderer and bitmap scan share the
+[command length table in 448B](#segment-448b-is-complete).
 
 ### Segment 36A0 is complete
 
@@ -1021,6 +1020,34 @@ back to 33D1 for drawing, caret rendering, character width and height,
 and string width and height. Compiling the default style separately
 keeps its six fixups in one OMF record. TLINK emits the relocation
 words in descending order from 0406 to 03F2.
+
+### Segment 448B is complete
+
+FBOV entry 36 spans 448B:0000 through 448B:000D inclusive. All 14
+bytes match and the segment contains no MZ relocation records. Its SHA-256
+is `96e85f0c47b243d259cdffc7fd294fca0e6796fae1a8562302b4e4daee4b0887`.
+
+[animcmd.h](src/animcmd.h) defines both the opcode order and the
+lengths used by [animsize.c](src/animsize.c). BCC places the table
+outside DGROUP with `-zC_TEXT -zRANIMSIZE_TEXT -zTFAR_DATA -zS -a1`.
+Each length includes the opcode word itself.
+
+| Opcode | Command | Words |
+| ---: | --- | ---: |
+| 0 | End frame | 1 |
+| 1 | End animation | 1 |
+| 2 | Draw bitmap | 6 |
+| 3 | Draw box | 7 |
+| 4 | Draw line | 6 |
+| 5 | Play sound | 2 |
+| 6 | Stop sound | 2 |
+
+The [tests](tools/test_rebuild.py) check all five table references
+in 35E3. When the installed `game/RESOURCE.001` is available, they
+walk its 433 animation streams using the rebuilt table and check all
+5,583 frame offsets and the final animation markers. The archive uses
+opcodes 0 through 5. The handler at 35E3:0686 confirms that opcode 6
+passes one sound ID to `halt_sound`.
 
 ### Extending the build
 
