@@ -147,9 +147,9 @@ def check(work, image):
     linked = (work / 'PARTIAL.EXE').read_bytes()
     ranges = [('C0M', 0x5400, 0x56a3)]
     total = 0
-    # Both records start zeroed in OVERLAY.LIB. TLINK supplies the
-    # INT 3Fh instruction in _STUB_ and leaves _EXTSEG_ unchanged.
-    for index, member in [(43, 'OVRDATA'), (44, 'OVRDAT')]:
+    # TLINK supplies the INT 3Fh instruction in _STUB_ and leaves the
+    # extended and expanded memory records zeroed as in OVERLAY.LIB.
+    for index, member in [(43, 'OVRDATA'), (44, 'OVRDAT'), (45, 'OVRDAT')]:
         name, size = OVRINFO_PARTS[index]
         blocks = segments(work / (member + '.OBJ'))
         data, = [d for n, cls, d, _, _ in blocks if (n, cls) == (name, 'OVRINFO')]

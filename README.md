@@ -1114,7 +1114,7 @@ The ranges below include trailing alignment bytes.
 | 0030–007F | OVRDAT | EMS and XMS state, six descriptor table entries |
 | 0080–010F | OVRDATA | Swap and exit callbacks, hook, backlink and 128-byte filename buffer |
 | 0110–012F | OVRDATA | [44E8 overlay state](#segment-44e8-is-complete) and two alignment bytes |
-| 0130–014F | OVRDAT | [Extended memory](#segment-44ea-is-complete) and expanded memory records, 16 bytes each |
+| 0130–014F | OVRDAT | [Extended memory](#segment-44ea-is-complete) and [expanded memory](#segment-44eb-is-complete) records, 16 bytes each |
 | 0150–019F | OVRDAT | `VDISK FAKE` record and boot handler |
 | 01A0–048F | TLINK | 94 eight-byte segment records at 44F1:0000 |
 | 0490–049F | TLINK | `tim.exe` in a 12-byte field followed by November 8, 1994 |
@@ -1191,6 +1191,34 @@ the allocator at 405A:0C2B. The directory row starts at 44F1:0160.
 An isolated DOSBox-X test with a simulated overlay confirmed that a
 seven-byte allocation advances the cursor from `0x0010FFFC` to
 `0x00110004` and links the overlay into the list.
+
+### Segment 44EB is complete
+
+FBOV entry 45 identifies `_EMSSEG_`, the expanded memory record from
+the OVRDAT member of Borland's `OVERLAY.LIB`. TLINK places `__EmsRec`
+at 44D7:0140, the same address as 44EB:0000. All 16 bytes at file
+offsets 4A2B0–4A2BF match. The record starts zeroed and contains no
+MZ relocation records. Its SHA-256 is
+`374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb`.
+
+At 405A:0977, `__OvrInitEms` selects the record by its group offset.
+It converts the first logical EMS page and page count to byte offsets
+using 16 KiB per page.
+
+| Offset | Bytes | Contents after initialization |
+| --- | ---: | --- |
+| 0000 | 4 | First page number multiplied by 16,384 |
+| 0004 | 4 | Exclusive limit, equal to the start plus the page count times 16,384 |
+| 0008 | 4 | Next allocation offset, initially the start |
+| 000C | 2 | Offset of the EMS read routine at 405A:0A48 |
+| 000E | 2 | First cached overlay's segment, initially zero |
+
+The [tests](tools/test_rebuild.py) check both references to 44EB.
+The swap routine passes the paragraph at 405A:09C9 to the allocator
+at 405A:0C2B. The directory row starts at 44F1:0168.
+An isolated DOSBox-X test wrote and read back 16,391 bytes of synthetic
+overlay data across EMS pages 3 and 4. The allocator rounded the length
+up to an even number and advanced the cursor from `0xC000` to `0x10008`.
 
 ### Extending the build
 

@@ -14,6 +14,7 @@ SHA256 = '028237bc6cd24026b9ea61c08b451992fce30ee82e157ecf90be4ed02bf5a071'
 OVRINFO_PARTS = {
     43: ('_STUB_', 0x1e),
     44: ('_EXTSEG_', 0x10),
+    45: ('_EMSSEG_', 0x10),
 }
 
 

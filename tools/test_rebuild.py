@@ -1035,34 +1035,51 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '44E8 FBOV row'):
             check_segment(self.image, linked, 43)
 
-    def test_extended_overlay_record(self):
+    def check_overlay_memory_record(self, index, paragraph, name, public, reference):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
-        record = self.image.segments[44]
-        self.assertEqual(record, (0x44ea, 0xffff, 4, 0))
-        self.assertEqual(check_segment(self.image, linked, 44), (16, 0))
+        record = self.image.segments[index]
+        self.assertEqual(record, (paragraph, 0xffff, 4, 0))
+        self.assertEqual(check_segment(self.image, linked, index), (16, 0))
         symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
-        self.assertRegex(symbols, r'44EA0H\s+44EAFH\s+00010H\s+_EXTSEG_\s+OVRINFO')
+        self.assertRegex(symbols, rf'{paragraph:04X}0H\s+{paragraph:04X}FH\s+00010H\s+{name}\s+OVRINFO')
         offset = record.base - self.image.segments[42].base
-        self.assertEqual(self.map_entries(42)[offset], '_EXTREC')
+        self.assertEqual(self.map_entries(42)[offset], public)
         self.assertEqual(unpack_from('<IIIHH', linked, base+record.base), (0, 0, 0, 0, 0))
 
-        # __OvrInitExt writes the start, limit and cursor with six STOSWs
-        # through the group, then installs the read routine and clears the list.
+        # Both swap paths pass the member paragraph to the same allocator.
+        refs = [(off, para) for off, para in relocation_records(linked)
+                if word(linked, base + 16*para + off) == record.paragraph]
+        self.assertEqual(refs, [(reference, 0x405a), (8*index, 0x44f1)])
         manager = base + self.image.segments[29].base
         code = linked[manager:manager+0x1255]
+        self.assertEqual(reference + 5 + word(code, reference+3), 0xc2b)
+        self.assertEqual(code[0xca6:0xcae], bytes.fromhex('01360800 113e0a00'))
+        return code, offset
+
+    def test_extended_overlay_record(self):
+        code, offset = self.check_overlay_memory_record(44, 0x44ea, '_EXTSEG_', '_EXTREC', 0xbcd)
+        # __OvrInitExt writes the start, limit and cursor with six STOSWs
+        # through the group, then installs the read routine and clears the list.
         self.assertEqual(word(code, 0xb70), offset)
         self.assertEqual(code[0xb76:0xb8b], bytes.fromhex(
             '8bc3 ab 8bc1 ab 58 03c3 13d1 ab 8bc2 ab 8bc3 ab 8bc1 ab'))
         self.assertEqual(unpack_from('<HH', code, 0xba2), (offset+12, 0xbfb))
         self.assertEqual(unpack_from('<HH', code, 0xba8), (offset+14, 0))
 
-        # The swap path passes the member paragraph to the shared allocator.
-        refs = [(off, para) for off, para in relocation_records(linked)
-                if word(linked, base + 16*para + off) == record.paragraph]
-        self.assertEqual(refs, [(0xbcd, 0x405a), (0x160, 0x44f1)])
-        self.assertEqual(0xbd2 + word(code, 0xbd0), 0xc2b)
-        self.assertEqual(code[0xca6:0xcae], bytes.fromhex('01360800 113e0a00'))
+    def test_expanded_overlay_record(self):
+        code, offset = self.check_overlay_memory_record(45, 0x44eb, '_EMSSEG_', '_EMSREC', 0x9c9)
+        # __OvrInitEms converts the first page and page count to byte
+        # offsets, then stores the limit and resets the cursor to the start.
+        self.assertEqual(word(code, 0x978), offset)
+        self.assertEqual(code[0x97d:0x99f], bytes.fromhex(
+            'b80040 f76608 8bd8 ab 8bca 8bc2 ab b80040 f7660a '
+            '03c3 13d1 ab 8bc2 ab 8bc3 ab 8bc1 ab'))
+        self.assertEqual(unpack_from('<HH', code, 0x9a1), (offset+12, 0xa48))
+        self.assertEqual(unpack_from('<HH', code, 0x9a7), (offset+14, 0))
+        # The write and read routines divide by the same 16 KiB page size.
+        for site in (0x9e5, 0xa5d):
+            self.assertEqual(code[site:site+5], bytes.fromhex('bb0040 f7f3'))
 
     def test_linked_overlay_directory(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
@@ -1174,6 +1191,7 @@ class LayoutTests(unittest.TestCase):
             (42, '44D7', 0x4a170, 0x4a60f),
             (43, '44E8', 0x4a280, 0x4a29d),
             (44, '44EA', 0x4a2a0, 0x4a2af),
+            (45, '44EB', 0x4a2b0, 0x4a2bf),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):
