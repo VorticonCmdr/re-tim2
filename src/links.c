@@ -7,12 +7,9 @@
 #define ROPE_ALT 76
 
 extern int skip_marks;
-extern Region *cleared_regions;
 void mark_belt(PartPtr, int);
 void mark_rope(PartPtr, int);
-int rope_slack(PartPtr, Rope *, int);
 void mark_rope_span(Point *, Point *, int, int);
-void fill_box(int, int, int, int);
 
 void mark_connections(PartPtr p, int flags)
 {
@@ -183,7 +180,7 @@ void mark_part(PartPtr p, int flags)
     }
 }
 
-void draw_changes(void)
+void clear_dirty_regions(void)
 {
     Region *r;
     int x, y, w, h;

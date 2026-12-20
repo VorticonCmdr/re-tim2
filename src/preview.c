@@ -1,14 +1,6 @@
 /* 1562:209D. Center the selected bitmap on the pointer. */
 #include "field.h"
 
-typedef struct Bitmap {
-    char unknown00[6];
-    int width, height;
-} Bitmap;
-
-Bitmap far *ov53_2f(int);
-void blit_bitmap(Bitmap far *, int, int, int);
-
 void draw_preview(void)
 {
     int x, y, type;

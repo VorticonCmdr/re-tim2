@@ -44,6 +44,7 @@ typedef struct Part {
     int index_a, index_b;
     char unknowna8[4];
     unsigned saved_flags2;
+    /* Tile types store their two junction codes at AE and B4. */
     int span_a[3], span_b[3];
 } Part;
 

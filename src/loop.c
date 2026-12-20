@@ -28,19 +28,14 @@ void mouse_palette(void far *);
 void ov70_2a(void);
 void ov73_39(void);
 void show_menu(void);
-void draw_field(int);
 void ov53_34(void);
 int in_playfield(void);
 void ov50_61(void);
 void dispatch_events(int, void (*)(void));
 void ov70_25(void);
-void mark_connections(PartPtr, int);
-void mark_part(PartPtr, int);
 void ov70_20(void);
-int part_3678(PartPtr);
 void ov70_84(void);
 void update_turn(void);
-void draw_preview(void);
 void set_delay(int);
 void frame_482a(void);
 
@@ -128,9 +123,9 @@ void game_loop(void)
         }
         if ((previous && (previous->flags3 & 0x2000)) ||
             (current_part && (current_part->flags3 & 0x2000))) {
-            part_3678(0);
+            update_joints(0);
             if (current_part)
-                part_3678(current_part);
+                update_joints(current_part);
         }
         mark_part(current_part, 0);
         ov70_84();

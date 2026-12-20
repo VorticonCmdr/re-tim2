@@ -3,10 +3,7 @@
 
 extern int page_base, work_page, widget_group, frame_number, level_state;
 void mouse_rect(int, int, int, int);
-void mouse_bounds(int, int, int, int, int);
-WidgetPtr find_group(WidgetPtr, int, int);
 void widget_bounds(int, int, Rect far *);
-void fill_box(int, int, int, int);
 void ov51_2f(int, int, int);
 void turn_0240(void);
 void ov65_48(void);
@@ -18,6 +15,7 @@ void ov50_70(void);
 void event_101c(int, int, int);
 void event_18b0(int, int);
 
+/* This caller supplies the far edges in the last two fields. */
 void paint_clipped(Rect far *r)
 {
     int left, right, top, bottom;
@@ -125,8 +123,8 @@ void present_frame(void)
     if (level_number > 5000)
         current_part = 0;
     if (mode != 7)
-        draw_selection();
-    draw_changes();
+        flag_damaged_parts();
+    clear_dirty_regions();
     if (mode != 7)
         draw_parts(0);
     draw_layer(0);
@@ -145,12 +143,12 @@ void present_frame(void)
         mark_line(&line_start, &line_end, 2);
     }
     if (level_number > 5000) {
-        frame_19ec();
+        refresh_cleared_regions();
         draw_layer(1);
     }
     reset_clip();
     draw_widgets(0);
-    frame_16cf();
+    release_cleared_regions();
     current_part = saved;
 }
 

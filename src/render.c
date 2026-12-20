@@ -10,8 +10,6 @@ void video_line(int, int, int, int);
 void draw_border(Rect far *, int);
 int part_handles(PartPtr);
 void draw_handles(int, Rect far *);
-void part_3740(PartPtr);
-void part_3703(PartPtr);
 PartPtr front_part(PartPtr, PartPtr);
 void draw_clipped(PartPtr, int);
 void draw_part(PartPtr, int);
@@ -24,6 +22,7 @@ void draw_parts(int all)
 
     if (current_part)
         current_part->flags3 &= ~0x20;
+    /* The head variables act as sentinels. Part.next is at offset zero. */
     for (i = 0; i < 2; i++) {
         p = (PartPtr)(i ? &head_a : &head_b);
         while ((p = p->next) != 0) {
@@ -63,7 +62,7 @@ void draw_outline(PartPtr p, int style, int handles)
         draw_handles(mask, &r);
     }
     if (p->flags3 & 0x2000)
-        part_3740(p);
+        mark_selected_joints(p);
     redraw_rect(&r, 2);
 }
 
@@ -155,7 +154,7 @@ void render_layers(void)
                 p = p->in_layer[1];
         }
         while (first) {
-            part_3703(first);
+            draw_joints(first);
             first = first->effect_next;
         }
         first = last = 0;

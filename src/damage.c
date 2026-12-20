@@ -4,11 +4,10 @@
 extern int regions_changed;
 int belt_active(Belt *);
 int in_playfield(void);
-int part_377d(PartPtr, Region *);
 void flag_part(PartPtr, int);
 void check_rope(PartPtr);
 
-void draw_selection(void)
+void flag_damaged_parts(void)
 {
     Region *r;
     Belt *belt;
@@ -70,7 +69,7 @@ void draw_selection(void)
                     if (r->delay == 1 &&
                         ((r->left < right && r->right >= left &&
                           r->top < bottom && r->bottom >= top) ||
-                         ((second || first) && part_377d(p, r)))) {
+                         ((second || first) && joints_hit_region(p, r)))) {
                         flag_part(p, 0x81);
                         break;
                     }

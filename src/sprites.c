@@ -1,14 +1,8 @@
 /* 1562:263B. Curve rasterization, connections and sprite callbacks. */
 #include "field.h"
 
-extern Region *cleared_regions;
 extern unsigned render_flags;
-extern int part_anims[];
 void stroke_line(int, int, int, int);
-int rope_slack(PartPtr, Rope *, int);
-void draw_anim(int, int, int, int, int);
-int frame_end(int, int);
-void anim_bounds(int, int, Rect far *);
 int __abs__(int);
 #define abs __abs__
 

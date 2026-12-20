@@ -1,7 +1,7 @@
-/* 1562:4106. Part types sharing the first set of interaction handlers. */
+/* 1562:4106. Part types using the 16-pixel junction frames. */
 #include "parts.h"
 
-int is_group_part(PartPtr p)
+int uses_tile_joints(PartPtr p)
 {
     switch (p->type) {
     case 1: case 46: case 48: case 56: case 60:

@@ -1,4 +1,5 @@
 """Regression checks for the installed target and the partial link verifier."""
+import re
 import unittest
 
 from layout import CODE, UNITS
@@ -31,27 +32,60 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             image.destination(0x45a0, 0x21)
 
-    def test_complete_main_segment(self):
-        seg = self.image.segments[8]
-        self.assertEqual((seg.paragraph, seg.start, seg.end), (0x1436, 6, 0x12c2))
-        self.assertNotIn(8, CODE)
-        cursor = self.image.header + seg.base + seg.start
-        for _, first, last in UNITS[8][1]:
-            self.assertEqual(first, cursor)
-            cursor = last
-        self.assertEqual(cursor, self.image.header + seg.base + seg.end)
+    def test_complete_segments(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertEqual(check_segment(self.image, linked, 8), (4796, 182))
+        for index, bounds, expected in [
+            (8, (0x1436, 6, 0x12c2), (4796, 182)),
+            (9, (0x1562, 2, 0x4cf7), (19701, 181)),
+        ]:
+            with self.subTest(index=index):
+                seg = self.image.segments[index]
+                self.assertEqual((seg.paragraph, seg.start, seg.end), bounds)
+                self.assertNotIn(index, CODE)
+                cursor = self.image.header + seg.base + seg.start
+                for _, first, last in UNITS[index][1]:
+                    self.assertEqual(first, cursor)
+                    cursor = last
+                self.assertEqual(cursor, self.image.header + seg.base + seg.end)
+                self.assertEqual(check_segment(self.image, linked, index), expected)
+
+    def test_field_functions(self):
+        # TLINK lists each public twice, by name and by address.
+        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        entries = {int(off, 16): name for off, name in
+                   re.findall(r'1562:([0-9A-F]{4}) +_(\w+)', symbols)}
+        # Every function here has the Borland push bp / mov bp,sp prologue.
+        field = self.image.data[0x1aa20:0x1f717]
+        prologues = {m.start() for m in re.finditer(b'\x55\x8b\xec', field)}
+        self.assertEqual(len(entries), 74)
+        self.assertEqual(entries.keys(), prologues)
+        for offset, name in [
+            (0x0002, 'POLL_INPUT'), (0x03bb, 'PRESENT_FRAME'),
+            (0x0503, 'DRAW_FIELD'), (0x0767, 'FINISH_FRAME'),
+            (0x08fb, 'INIT_REGIONS'), (0x0949, 'CLOSE_REGIONS'),
+            (0x0994, 'MARK_CONNECTIONS'), (0x1013, 'MARK_PART'),
+            (0x209d, 'DRAW_PREVIEW'), (0x3678, 'UPDATE_JOINTS'),
+        ]:
+            self.assertEqual(entries[offset], name)
 
     def test_reordered_relocations(self):
+        original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        table = word(original, 24)
+        for index, paragraph in [(8, 0x1436), (9, 0x1562)]:
+            with self.subTest(index=index):
+                linked = bytearray(original)
+                sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
+                         if para == paragraph]
+                a, b = sites[-2:]
+                linked[a:a+4], linked[b:b+4] = linked[b:b+4], linked[a:a+4]
+                with self.assertRaisesRegex(ValueError, 'relocation encoding or order'):
+                    check_segment(self.image, linked, index)
+
+    def test_field_last_byte(self):
         linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
-        table = word(linked, 24)
-        sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
-                 if para == 0x1436]
-        a, b = sites[:2]
-        linked[a:a+4], linked[b:b+4] = linked[b:b+4], linked[a:a+4]
-        with self.assertRaisesRegex(ValueError, 'relocation encoding or order'):
-            check_segment(self.image, linked, 8)
+        linked[word(linked, 8)*16 + 0x1f716 - self.image.header] ^= 1
+        with self.assertRaisesRegex(ValueError, '1562 at 0x1f716'):
+            check_segment(self.image, linked, 9)
 
     def test_compare(self):
         linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())

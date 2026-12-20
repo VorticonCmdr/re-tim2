@@ -10,14 +10,21 @@ typedef struct Rect {
 typedef struct Widget far *WidgetPtr;
 typedef struct Widget {
     WidgetPtr prev, next, sibling;
-    int id, unknown0e;
+    int id;
+    unsigned orientation;
     unsigned group;
     int unknown12;
     Rect bounds;
     void (*draw)(WidgetPtr);
     void (*callback)(WidgetPtr, int);
-    int unknown24, dirty;
+    unsigned flags;
+    int dirty;
 } Widget;
+
+typedef struct Bitmap {
+    char unknown00[6];
+    int width, height;
+} Bitmap;
 
 typedef struct Region {
     struct Region *next;
@@ -25,6 +32,9 @@ typedef struct Region {
     unsigned area;
     int delay;
 } Region;
+
+typedef char check_point_size[sizeof(Point) == 4 ? 1 : -1];
+typedef char check_region_size[sizeof(Region) == 14 ? 1 : -1];
 
 extern int screen_width, screen_height, game_page, draw_page;
 extern int clip_left, clip_right, clip_top, clip_bottom;
@@ -35,7 +45,8 @@ extern int pointer_x, pointer_y, mode, action, sound_id;
 extern unsigned level_number, tool;
 extern int outline_style, line_color;
 extern Point line_start, line_end;
-extern Region *regions, *free_regions, *region_pool;
+extern Region *regions, *free_regions, *region_pool, *cleared_regions;
+extern int part_anims[];
 
 extern int buttons, other_buttons, key_code, scan_code, key_down, modifiers;
 extern WidgetPtr modal_a, modal_b;
@@ -45,6 +56,19 @@ WidgetPtr find_widget(int);
 void mouse_update(int, int);
 void sound_0ac9(void);
 void turn_074c(void);
+WidgetPtr find_group(WidgetPtr, int, int);
+Bitmap far *ov53_2f(int);
+Bitmap far *get_bitmap(int, int);
+void blit_bitmap(Bitmap far *, int, int, int);
+void fill_box(int, int, int, int);
+void mouse_bounds(int, int, int, int, int);
+void draw_anim(int, int, int, int, int);
+int anim_start(int, int);
+int frame_end(int, int);
+void anim_bounds(int, int, Rect far *);
+int rope_slack(PartPtr, Rope *, int);
+
+void refresh_mouse(void);
 void wait_release(void);
 void poll_input(void);
 void use_clip(void);
@@ -53,17 +77,29 @@ void reset_clip(void);
 void paint_field(void);
 void present_frame(void);
 void finish_frame(int);
+void draw_field(int);
+void draw_preview(void);
+
+int init_regions(int);
+void close_regions(void);
 void recycle_regions(void);
-void draw_selection(void);
-void draw_changes(void);
+void flag_damaged_parts(void);
+void clear_dirty_regions(void);
 void draw_parts(int);
 void draw_layer(int);
 void draw_outline(PartPtr, int, int);
 void draw_line(int, int, int, int, int);
+void mark_connections(PartPtr, int);
+void mark_part(PartPtr, int);
 void mark_area(Point *, Point *, int);
 void mark_line(Point *, Point *, int);
-void frame_19ec(void);
-void frame_16cf(void);
+void refresh_cleared_regions(void);
+void release_cleared_regions(void);
 void redraw_rect(Rect far *, int);
+
+int update_joints(PartPtr);
+void draw_joints(PartPtr);
+void mark_selected_joints(PartPtr);
+int joints_hit_region(PartPtr, Region *);
 
 #endif

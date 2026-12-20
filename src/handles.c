@@ -2,14 +2,10 @@
 #include "field.h"
 
 extern int frame_number, field_left, field_right, field_top, field_bottom;
-extern int handles_bmp, handles_anm, handle_ids[], handle_base[], handle_frame[];
+extern int handles_bmp, handles_anm, handle_base[], handle_frame[];
 extern int active_handle, last_handle, handle_x, handle_y, video_rows;
 
-Bitmap far *get_bitmap(int, int);
 void tile_bitmap(Bitmap far *, int, int, int, int, int);
-int anim_start(int, int);
-void mouse_bounds(int, int, int, int, int);
-void refresh_mouse(void);
 
 void draw_border(Rect far *r, int style)
 {
@@ -66,6 +62,8 @@ void draw_border(Rect far *r, int style)
     }
     use_clip();
 }
+
+static int handle_ids[] = {25, 24, 23, 22, 20, 14, 13, 2, 16, 18, 21, 26, 27};
 
 #define HANDLE(index, x, y) draw_anim(handles_anm, handle_frame[index], x, y, 0)
 

@@ -4,12 +4,13 @@ from struct import pack
 # Segment IDs are indices into the FBOV table. Offsets are relative to the
 # segment paragraph. Compile fragments under a common name to share one CS.
 # TLINK emits relocations in reverse order per OMF data record. Their
-# boundaries in the original identify four compilation units in 1436.
+# boundaries help identify compilation units in 1436 and 1562.
 SOURCES = {
     'main': ('main', 'init', 'startup'),
     'input': ('input', 'redraw', 'frame'),
-    'render': ('preview', 'render', 'sprites', 'handles'),
     'links': ('regions', 'links', 'damage', 'layers', 'bounds'),
+    'render': ('preview', 'render', 'sprites', 'handles'),
+    'interact': ('interact', 'joints', 'types', 'corners', 'nearby'),
 }
 UNITS = {
     8: ('MAIN', [
@@ -22,8 +23,8 @@ UNITS = {
         ('input', 0x1aa22, 0x1b31b),
         ('links', 0x1b31b, 0x1cabd),
         ('render', 0x1cabd, 0x1e098),
-        ('interact', 0x1e098, 0x1e229),
-        ('types', 0x1eb26, 0x1eb77),
+        ('interact', 0x1e098, 0x1f66f),
+        ('widget', 0x1f66f, 0x1f717),
     ]),
     20: ('STRINGS', [('strings', 0x39b2a, 0x39eb5)]),
 }
@@ -44,13 +45,11 @@ CODE = {
         '_open_video': 0x5dc2, '_stop_video': 0x5ef7, '_restore_video': 0x5f0c},
     5: {'_init_memory': 0x4, '_allocate': 0x137},
     6: {'_init_1358': 0x4, '_close_1358': 0x121},
-    9: {'_part_3809': 0x3809, '_part_3aea': 0x3aea, '_part_3c89': 0x3c89, '_part_3dde': 0x3dde,
-        '_part_3f3b': 0x3f3b, '_part_4157': 0x4157, '_part_453a': 0x453a, '_part_46f7': 0x46f7,
-        '_part_481b': 0x481b, '_part_494d': 0x494d},
     10: {'_front_part': 0x727, '_init_1233': 0x1233, '_part_handles': 0x12a2,
         '_part_bounds': 0x1598, '_belt_active': 0x1c07, '_detach_part': 0x2a22,
-        '_flag_part': 0x2d81, '_finish_part': 0x3327, '_rope_slack': 0x3b35,
-        '_frame_482a': 0x482a, '_in_playfield': 0x4d93, '_init_4de9': 0x4de9},
+        '_flag_part': 0x2d81, '_first_candidate': 0x3286, '_next_candidate': 0x32d7,
+        '_finish_part': 0x3327, '_rope_slack': 0x3b35, '_frame_482a': 0x482a,
+        '_in_playfield': 0x4d93, '_init_4de9': 0x4de9},
     11: {'_init_sound': 0x6, '_open_sound': 0xfc, '_stop_sound': 0x1de, '_sound_02b4': 0x2b4,
         '_play_sound': 0x464, '_sound_mute': 0x75d, '_sound_state': 0x8c2,
         '_sound_enable': 0x973, '_sound_0ac9': 0xac9},
@@ -99,7 +98,7 @@ CODE = {
     81: {'_ov81_20': 0x20},
 }
 DATA = {'_config_path': 0x2ac, '_temp_path': 0x2fc, '_cursor_frames': 0x34e,
-        '_extra_tick': 0x352, '_last_turn': 0x456, '_tim_name': 0x47c, '_handle_ids': 0x480,
+        '_extra_tick': 0x352, '_last_turn': 0x456,
         '_idle_ticks': 0x49a, '_level_state': 0x49e, '_speed_rating': 0x4a0, '__stklen': 0x4a2,
         '_outline_style': 0x4a6, '_line_color': 0x4a8, '_time_a': 0x4ae, '_time_b': 0x4b0,
         '_mode': 0x4b4, '_mode_flag': 0x4b8, '_part_types': 0x4ba, '_level_number': 0x30d4,
@@ -215,6 +214,10 @@ def generate(work, image):
         labels = relative(CODE.get(i, {}), pos-seg.base)
         for obj, first, last in units:
             specs.append((segment, 'CODE', first-image.header-pos, labels))
+            if obj == 'input':
+                # Leave room between MAIN literals and the TIM string.
+                # RENDER contributes the 13 handle IDs immediately after it.
+                specs.append(('_DATA', 'DATA', 0x47c-0x456, {}))
             flush()
             objects.append(obj.upper())
             pos = last-image.header
@@ -230,6 +233,6 @@ def generate(work, image):
         ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
     ])
     objects.insert(1, 'PREFIX')
-    specs.append(('_DATA', 'DATA', 0x61a6-0x456, {}))
+    specs.append(('_DATA', 'DATA', 0x61a6-0x49a, {}))
     flush()
     return objects

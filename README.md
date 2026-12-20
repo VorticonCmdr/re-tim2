@@ -23,7 +23,9 @@ The build mounts a temporary directory, compiles with BCC 4.00
 `-c -mm -2 -O -G -Z`, and links with TLINK 6.00. The verifier compares
 the resulting code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. A mismatch fails the build.
+locations of DOS relocation words. For the two complete segments it checks
+the entire byte range and the encoding and order of each relocation record.
+A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
 reservations for missing code and data. Its companion PARTIAL.MAP lists
@@ -43,12 +45,18 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/loop.c | 1A00B–1A43D | 3 | 1,075 |
 | src/table.c | 1A43E–1A538 | 5 | 251 |
 | src/parts.c | 1A539–1AA21 | 11 | 1,257 |
+| INPUT | 1AA22–1B31A | 14 | 2,297 |
+| LINKS | 1B31B–1CABC | 21 | 6,050 |
+| RENDER | 1CABD–1E097 | 19 | 5,595 |
+| INTERACT | 1E098–1F66E | 19 | 5,591 |
+| src/widget.c | 1F66F–1F716 | 1 | 168 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code** | | **40** | **5,703** |
+| **Game code** | | **114** | **25,404** |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
+| TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 190 relocation sites in the partial link match. The Borland startup
+All 371 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -94,6 +102,50 @@ Some external calls still use their overlay or routine offsets as names.
 The original loop keeps the playfield transition flag in SI and does
 not initialize it in the prologue. The C reconstruction preserves that
 behavior. Its first read depends on the path through the event loop.
+
+### Segment 1562 is complete
+
+FBOV index 9 covers 1562:0002 through 1562:4CF6 inclusive. All 74 functions
+match across 19,701 consecutive bytes, including the switch tables. The
+SHA-256 of both the original and linked range is
+`fe4ff33c79c4bec0731152b3777c69207ec15c2c5c37c51617138335617c8ccc`.
+
+The five Borland objects share FIELD_TEXT. The grouping below reproduces
+all 181 MZ relocation records in order. Linking widget.c separately places
+the final two records after the ones for collect_neighbors. The order was
+the only difference when those routines shared an object.
+
+| Object | C sources in compilation order | Responsibility |
+| --- | --- | --- |
+| INPUT | input, redraw, frame | Poll input, paint widgets and present frames |
+| LINKS | regions, links, damage, layers, bounds | Schedule and merge dirty rectangles, including belt and rope spans |
+| RENDER | preview, render, sprites, handles | Queue parts in nine layers and draw sprites, previews and edit handles |
+| INTERACT | interact, joints, types, corners, nearby | Find neighbors, select junction frames and update their bounds |
+| WIDGET | widget | Clip and draw the widget handle |
+
+The ten entry points called directly from segment 1436 are listed below.
+The names describe the inferred behavior. The remaining entry points are
+in `build/PARTIAL.MAP`.
+
+| Entry | Routine | File offset | Bytes |
+| --- | --- | --- | ---: |
+| 1562:0002 | poll_input | 1AA22 | 422 |
+| 1562:03BB | present_frame | 1ADDB | 328 |
+| 1562:0503 | draw_field | 1AF23 | 166 |
+| 1562:0767 | finish_frame | 1B187 | 404 |
+| 1562:08FB | init_regions | 1B31B | 78 |
+| 1562:0949 | close_regions | 1B369 | 30 |
+| 1562:0994 | mark_connections | 1B3B4 | 173 |
+| 1562:1013 | mark_part | 1BA33 | 95 |
+| 1562:209D | draw_preview | 1CABD | 141 |
+| 1562:3678 | update_joints | 1E098 | 139 |
+
+The code preserves the original 16-bit layout and control flow. For
+example, the drawing loops use the address of a list head as a sentinel
+with a far pointer at offset zero. In draw_group the group slot remains
+uninitialized when the caller passes a zero ID. The string at DS:047C
+and the 13 handle animation IDs at DS:0480 are compiled from frame.c and
+handles.c and checked separately from the code.
 
 ### Extending the build
 

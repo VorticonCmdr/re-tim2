@@ -96,16 +96,19 @@ def check(work, image):
             total += len(code)
             ranges.append((obj, first, last))
     ranges.append(('literals', 0x4b4a4, 0x4b5a5))
+    ranges.append(('field data', 0x4b5cc, 0x4b5ea))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
                   for r in image.relocs)
     if count != checked:
         raise ValueError('Unexpected relocation outside the recovered regions')
-    size, records = check_segment(image, linked, 8)
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    print(f'Segment 1436: {size} bytes and {records} ordered relocation records exact')
+    for index in (8, 9):
+        size, records = check_segment(image, linked, index)
+        paragraph = image.segments[index].paragraph
+        print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
     print(f'{total} game code bytes, {count} MZ relocation sites verified')
 
 

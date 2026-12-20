@@ -1,8 +1,7 @@
-/* 1562:0767. End-of-frame audio, keyboard pause and region pool. */
+/* 1562:0767. End-of-frame audio, keyboard pause and cursor restore. */
 #include "field.h"
 
 extern int quit_requested, timer_paused;
-extern char tim_name[];
 void shutdown(int);
 void ov66_20(char *);
 int sound_state(int, int);
@@ -21,7 +20,7 @@ void finish_frame(int update)
     if (quit_requested)
         shutdown(1);
     if (scan_code == 0x1f && (modifiers & 2))
-        ov66_20(tim_name);
+        ov66_20("TIM");
     mouse_update(update, 0);
     if (level_number <= 5000 && ((buttons | other_buttons) & 2) &&
         sound_state(3000, -2))

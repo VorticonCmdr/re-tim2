@@ -1,64 +1,64 @@
 /* 1562:3678. Two families of callbacks for parts with flag 0x2000. */
 #include "field.h"
 
-int is_group_part(PartPtr);
-int part_3809(PartPtr);
-int part_4157(PartPtr);
-void part_3aea(PartPtr);
-void part_453a(PartPtr);
-void part_3c89(PartPtr);
-void part_46f7(PartPtr);
-int part_3dde(PartPtr, Region *);
-int part_481b(PartPtr, Region *);
-void part_3f3b(PartPtr, int);
-void part_494d(PartPtr, int);
+int uses_tile_joints(PartPtr);
+int update_tile_joints(PartPtr);
+int update_corners(PartPtr);
+void draw_tile_joints(PartPtr);
+void draw_corners(PartPtr);
+void mark_selected_tiles(PartPtr);
+void mark_selected_corners(PartPtr);
+int tile_joints_hit(PartPtr, Region *);
+int corners_hit(PartPtr, Region *);
+void mark_tile_joints(PartPtr, int);
+void mark_corners(PartPtr, int);
 
-int part_3678(PartPtr p)
+int update_joints(PartPtr p)
 {
     if (!p) {
         for (p = head_a; p; p = p->next)
             if (p->flags3 & 0x2000)
-                part_3678(p);
+                update_joints(p);
     } else {
         if (!(p->flags3 & 0x2000))
             return 0;
-        if (is_group_part(p))
-            return part_3809(p);
+        if (uses_tile_joints(p))
+            return update_tile_joints(p);
         if (p->type == 118)
-            return part_4157(p);
+            return update_corners(p);
     }
     return 0;
 }
 
-void part_3703(PartPtr p)
+void draw_joints(PartPtr p)
 {
-    if (is_group_part(p))
-        part_3aea(p);
+    if (uses_tile_joints(p))
+        draw_tile_joints(p);
     else if (p->type == 118)
-        part_453a(p);
+        draw_corners(p);
 }
 
-void part_3740(PartPtr p)
+void mark_selected_joints(PartPtr p)
 {
-    if (is_group_part(p))
-        part_3c89(p);
+    if (uses_tile_joints(p))
+        mark_selected_tiles(p);
     else if (p->type == 118)
-        part_46f7(p);
+        mark_selected_corners(p);
 }
 
-int part_377d(PartPtr p, Region *arg)
+int joints_hit_region(PartPtr p, Region *region)
 {
-    if (is_group_part(p))
-        return part_3dde(p, arg);
+    if (uses_tile_joints(p))
+        return tile_joints_hit(p, region);
     if (p->type == 118)
-        return part_481b(p, arg);
+        return corners_hit(p, region);
     return 0;
 }
 
-void part_37c5(PartPtr p, int arg)
+void mark_joints(PartPtr p, int delay)
 {
-    if (is_group_part(p))
-        part_3f3b(p, arg);
+    if (uses_tile_joints(p))
+        mark_tile_joints(p, delay);
     else if (p->type == 118)
-        part_494d(p, arg);
+        mark_corners(p, delay);
 }

@@ -2,10 +2,8 @@
 #include "field.h"
 
 extern int widget_group;
-WidgetPtr find_group(WidgetPtr, int, int);
-void mouse_bounds(int, int, int, int, int);
 
-void frame_16cf(void)
+void release_cleared_regions(void)
 {
     Region *r;
     for (r = cleared_regions; r && r->next; r = r->next) {
@@ -102,7 +100,7 @@ void draw_layer(int overlay)
     use_full_clip();
 }
 
-void frame_19ec(void)
+void refresh_cleared_regions(void)
 {
     Region *r;
     int left, top, right, bottom;

@@ -1,4 +1,6 @@
 /* 1436:00AF and 1436:03DA. Near handles and far resource pointers. */
+#include "field.h"
+
 typedef struct CursorPoint {
     int x, y;
 } CursorPoint;
@@ -10,7 +12,7 @@ typedef struct Node {
 
 extern CursorPoint far cursor_points[];
 extern void far *game_palette, far *logo_palette, far *black_palette;
-extern int screen_width, screen_height, audio_a, audio_b;
+extern int audio_a, audio_b;
 extern char cd_letter;
 extern int speed_rating, small_font, system_font;
 extern int bitmap_flags, no_ems, ems_pages, handles_bmp, handles_anm;
@@ -61,7 +63,6 @@ void config_step(int);
 void ov50_6b(void);
 void ov51_34(void);
 void init_4de9(void);
-int init_regions(int);
 void ov67_98(int);
 void *calloc(unsigned, unsigned);
 char far *far_copy(char far *, const char far *);
@@ -160,9 +161,7 @@ void ov53_57(void);
 void close_00d8(void);
 void clear_parts(void);
 void clear_all(void);
-void close_regions(void);
 void free(void *);
-void ov53_2f(int);
 void free_bitmap(int);
 void free_animation(int);
 void free_font(int);
