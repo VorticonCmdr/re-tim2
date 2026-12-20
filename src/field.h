@@ -49,7 +49,7 @@ extern Region *regions, *free_regions, *region_pool, *cleared_regions;
 extern int part_anims[];
 
 extern int buttons, other_buttons, key_code, scan_code, key_down, modifiers;
-extern WidgetPtr modal_a, modal_b;
+extern void (*modal_a)(void), (*modal_b)(void);
 
 int cursor_mode(int, int);
 WidgetPtr find_widget(int);
@@ -59,7 +59,7 @@ Bitmap far *ov53_2f(int);
 Bitmap far *get_bitmap(int, int);
 void blit_bitmap(Bitmap far *, int, int, int);
 void fill_box(int, int, int, int);
-void mouse_bounds(int, int, int, int, int);
+void stipple_rect(int, int, int, int, int);
 void draw_anim(int, int, int, int, int);
 int anim_start(int, int);
 int frame_end(int, int);

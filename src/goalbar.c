@@ -158,8 +158,8 @@ void remove_widget(int, int);
 void position_caret(int, int, int, int);
 void dispatch_events(int, void (*)(void));
 void mouse_rect(int, int, int, int);
-void mouse_053a(void);
-void mouse_04d8(int);
+void hide_cursor(void);
+int show_cursor(int);
 void set_delay(int);
 void draw_alt_goal(int);
 
@@ -192,9 +192,9 @@ int edit_goal(int force)
 
     draw_page = game_page;
     work_page = 0xa000;
-    mouse_053a();
+    hide_cursor();
     mouse_rect(0, 0, screen_width, video_rows);
-    mouse_04d8(0);
+    show_cursor(0);
     work_page = page_base;
 
     editor.w.prev = 0;
@@ -242,22 +242,22 @@ int edit_goal(int force)
             work_page = game_page;
             draw_page = 0xa000;
             if (mouse_visible)
-                mouse_053a();
+                hide_cursor();
             mouse_rect(w->bounds.x, w->bounds.y, w->bounds.w, w->bounds.h);
-            mouse_04d8(0);
+            show_cursor(0);
         } else {
             work_page = game_page;
             draw_page = 0xa000;
             for (i = 0; i < 2; i++) {
                 if (edit_damage[i].h) {
                     if (mouse_visible)
-                        mouse_053a();
+                        hide_cursor();
                     mouse_rect(edit_damage[i].x - 2, edit_damage[i].y - 1,
                                edit_damage[i].w + 4, edit_damage[i].h + 2);
                     edit_damage[i].h = 0;
                 }
             }
-            mouse_04d8(-1);
+            show_cursor(-1);
         }
         work_page = page_base;
         set_delay(3);
@@ -293,12 +293,12 @@ void paint_goal_bar(void)
         if (!level_dirty && bar_hidden) {
             cursor = mouse_visible;
             if (cursor)
-                mouse_053a();
+                hide_cursor();
             draw_page = 0xa000;
-            mouse_bounds(0, 0, screen_width, video_rows, 0);
+            stipple_rect(0, 0, screen_width, video_rows, 0);
             draw_page = game_page;
             if (cursor)
-                mouse_04d8(0);
+                show_cursor(0);
             return;
         }
         level_dirty = 1;
@@ -327,13 +327,13 @@ void paint_goal_bar(void)
                 widget_types[w->type].draw(w);
     }
     if (hidden)
-        mouse_bounds(0, 0, screen_width, video_rows, 0);
+        stipple_rect(0, 0, screen_width, video_rows, 0);
     work_page = game_page;
     draw_page = 0xa000;
     if (mouse_visible)
-        mouse_053a();
+        hide_cursor();
     mouse_rect(0, 0, screen_width, video_rows);
-    mouse_04d8(0);
+    show_cursor(0);
     work_page = page_base;
     draw_page = game_page;
     r.x = r.y = 0;

@@ -46,6 +46,8 @@ class LayoutTests(unittest.TestCase):
             (14, (0x2354, 3, 0xc3d1), (50126, 708)),
             (16, (0x2f91, 2, 0xf55), (3923, 106)),
             (17, (0x3087, 0, 0x75c), (1884, 3)),
+            (18, (0x30fc, 0xc, 0x26f7), (9963, 308)),
+            (33, (0x4441, 0, 0x7f), (127, 0)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -301,12 +303,44 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'EMS data at 0x4f230'):
             compare(self.image, linked, ranges)
 
+    def test_mouse_functions(self):
+        entries = self.check_function_map(18, 39)
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x30fc]
+        self.assertEqual(len(calls), 95)
+        self.assertEqual({off: entries[off] for off in calls}, {
+            0x000c: 'STIPPLE_RECT', 0x0198: 'INIT_MOUSE', 0x029f: 'CLOSE_MOUSE',
+            0x02f2: 'LOAD_CURSORS', 0x03cb: 'CURSOR_MODE', 0x04d8: 'SHOW_CURSOR',
+            0x053a: 'HIDE_CURSOR', 0x055f: 'MOUSE_PALETTE', 0x0579: 'MOUSE_UPDATE',
+            0x0880: 'MOUSE_RECT', 0x0a39: 'READ_INPUT', 0x0c62: 'MOUSE_POSITION',
+            0x0d13: 'SET_MOUSE_FLAGS', 0x0d37: 'SELECT_CURSOR', 0x0e04: 'MOUSE_SPEED',
+            0x1e72: 'SPLIT_SCREEN', 0x2111: 'SNAPSHOT', 0x2376: 'DRAW_PANEL',
+        })
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        start = word(linked, 8) * 16 + self.image.segments[18].base
+        # init_mouse passes far pointers to the mouse driver and timer.
+        for site, handler in [(0x270, 'MOUSE_CALLBACK'), (0x27d, 'POLL_BUTTONS')]:
+            self.assertEqual(linked[start+site:start+site+4], b'\x68\xfc\x30\x68')
+            self.assertEqual(entries[word(linked, start+site+4)], handler)
+        # The four unused modes branch through a shared jump to the error exit.
+        self.assertEqual(linked[start+0x2089:start+0x209b],
+                         pack('<9H', 0x1e95, *[0x1ed1]*4, 0x1ea1, 0x1ead, 0x1eb9, 0x1ec5))
+
+    def test_mouse_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('mouse data', 0x4f232, 0x4f242)])
+        base = word(linked, 8) * 16
+        ds = base + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x40e2:ds+0x40f2], b'P\0\0\0wb\0\0.LBM\0rb\0')
+        state = base + self.image.segments[33].base
+        self.assertEqual(linked[state:state+4], pack('<HH', 4, 4))
+        self.assertEqual(linked[state+0x60:state+0x79], b'FORM\0ILBM\0BMHD\0CMAP\0BODY\0')
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
         for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
-                                 (16, 0x2f91), (17, 0x3087)]:
+                                 (16, 0x2f91), (17, 0x3087), (18, 0x30fc)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -328,6 +362,8 @@ class LayoutTests(unittest.TestCase):
             (14, '2354', 0x28943, 0x34d10),
             (16, '2F91', 0x34d12, 0x35c64),
             (17, '3087', 0x35c70, 0x363cb),
+            (18, '30FC', 0x363cc, 0x38ab6),
+            (33, '4441', 0x49810, 0x4988e),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

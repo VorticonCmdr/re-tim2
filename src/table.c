@@ -4,7 +4,7 @@
 extern int action, level_state, level_dirty;
 extern char level_name[], level_goal[], status_color;
 extern unsigned char player_color;
-void mouse_04d8(int);
+int show_cursor(int);
 void ov64_89(void);
 void ov65_61(void);
 void ov60_4d(void);
@@ -30,7 +30,7 @@ void reset_level(void)
     saved_x = origin_x;
     saved_y = origin_y;
     action = IDLE;
-    mouse_04d8(-1);
+    show_cursor(-1);
 }
 
 /* 1436:0D7A. Two operations supplied by overlay 68. */

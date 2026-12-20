@@ -9,9 +9,10 @@ The copy on the local CD differs in 35 bytes at file offsets
 
 Use Python 3, bsdtar with LHa support, DOSBox-X and the February 15, 1994
 Borland C++ 4.0 images in `Borland C++ 4.0/DiskNN.img`. The planar bitmap
-decoder and EMS modules also need DOS Turbo Assembler, tested with version 3.1. Set
-`TASM` to its executable, pass `--tasm /path/to/TASM.EXE`, or place a
-copy or symlink at `build/TASM.EXE`. The tools, disks and game stay local.
+decoder, EMS and VGA modules also need DOS Turbo Assembler, tested with
+version 3.1. Set `TASM` to its executable, pass `--tasm /path/to/TASM.EXE`,
+or place a copy or symlink at `build/TASM.EXE`. The tools, disks and game
+stay local.
 Set `DOSBOX_X` to the emulator executable if `dosbox-x` is outside PATH.
 
 ```sh
@@ -22,13 +23,13 @@ python3 -B tools/tim2.py --calls
 ```
 
 The build mounts a temporary directory and uses BCC 4.00 with
-`-c -mm -2 -O -G -Z` and TLINK 6.00. Segment 211B uses additional
-compiler options described below. The verifier compares
+`-c -mm -2 -O -G -Z` and TLINK 6.00. The tables in 211B and far data in 4441
+use additional compiler options described below. The verifier compares
 the resulting code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the nine complete segments it checks
-the entire byte range and the encoding and order of each relocation record.
-A mismatch fails the build.
+locations of DOS relocation words. For the ten complete code segments
+and the far data segment at 4441, it checks the entire byte range and
+the encoding and order of each relocation record. A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
 reservations for missing code and data. Its companion PARTIAL.MAP lists
@@ -73,8 +74,17 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/ems.c | 35C70–35DF5 | 6 | 390 |
 | src/emsdrv.asm and alignment | 35DF6–3615F | 11 | 874 |
 | src/emsheap.asm | 36160–363CB | 11 | 620 |
+| src/shade.c | 363CC–36557 | 1 | 396 |
+| MOUSE | 36558–37B24 | 21 | 5,581 |
+| src/vgapixel.asm | 37B25–37D96 | 4 | 626 |
+| src/ilbm.c | 37D97–38231 | 8 | 1,179 |
+| src/split.c and mode table | 38232–3845A | 1 | 553 |
+| src/crtc.asm | 3845B–384D0 | 2 | 118 |
+| src/snapshot.c | 384D1–38735 | 1 | 613 |
+| src/border.c | 38736–38AB6 | 1 | 897 |
 | src/strings.c | 39B2A–39EB4 | 11 | 907 |
-| **Game code segments, including tables** | | **576** | **118,756** |
+| **Game code segments, including tables** | | **615** | **128,719** |
+| src/mstate.c | 49810–4988E | | 127 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
@@ -82,9 +92,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
+| Lower display height, callback guard and screenshot strings | 4F232–4F241 | | 16 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 1,465 relocation sites in the partial link match. The Borland startup
+All 1,773 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -384,6 +395,45 @@ to a byte limit. Blocks start at offset 16 and have a four-byte header.
 The low bit of the size marks an allocated block. A free block uses the
 next four bytes for ring links, making eight bytes the smallest block.
 The driver keeps the original five alignment bytes before the heap code.
+
+### Segment 30FC is complete
+
+FBOV index 18 spans 30FC:000C through 30FC:26F6 inclusive. All 39
+routines, 9,963 bytes and 308 ordered MZ relocation records match.
+The original and rebuilt segment have SHA-256
+`0d8a8150c29a0c6f3a6d52498e95b1e1082e16f4f28171070baa2ac989f69c9e`.
+
+| Entry | Source | Behavior |
+| --- | --- | --- |
+| 30FC:000C | [shade.c](src/shade.c) | Clip and stipple a rectangle using alternating VGA bit masks |
+| 30FC:0198 | [mouse.c](src/mouse.c) | Install mouse and timer callbacks, load cursor frames and manage visibility |
+| 30FC:0579 | [mupdate.c](src/mupdate.c) | Preserve cursor backgrounds across page flips and rectangle copies |
+| 30FC:0A39 | [mkeys.c](src/mkeys.c) | Read buttons, keyboard modifiers and coordinates for either display area |
+| 30FC:0E1F | mkeys.c | Poll mouse buttons and emulate movement and clicks from the keypad |
+| 30FC:111B | [mcursor.c](src/mcursor.c) | Restore and redraw the cursor with clipping on each page |
+| 30FC:158A | mcursor.c | Distinguish single clicks, double clicks and drags on press or release |
+| 30FC:1765 | [vgapixel.asm](src/vgapixel.asm) | Read and write the VGA palette and convert between indexed pixels and bit planes |
+| 30FC:19D7 | [ilbm.c](src/ilbm.c) | Write uncompressed ILBM screenshots with a palette and planar scanlines |
+| 30FC:1E72 | [split.c](src/split.c) | Lay out the visible page, back buffer and lower display |
+| 30FC:209B | [crtc.asm](src/crtc.asm) | Program the VGA split line and vertical display limit |
+| 30FC:2111 | [snapshot.c](src/snapshot.c) | Choose a numbered .LBM filename and hide the cursor during capture |
+| 30FC:2376 | [border.c](src/border.c) | Draw a panel with tiled edges and four corner frames |
+
+BCC compiles 31 routines entirely from C. The stipple and mouse speed
+routines use inline assembly. TASM assembles the six VGA routines.
+The MOUSE object combines mouse.c, mupdate.c, mkeys.c and mcursor.c.
+Both callbacks poll the buttons, but only timer polls advance the click
+timeout. Reading input clears the click bits and retains the held and
+drag bits.
+
+The 127 bytes at 4441:0000 through 4441:007E comprise the entire far
+data segment at FBOV index 33. [mstate.c](src/mstate.c) defines two
+cursor page records, two button states, cursor settings and five ILBM
+chunk identifiers. BCC uses `-zRMSTATE_TEXT -zTCODE -zS -a1` to keep
+this data outside DGROUP and place the last three words immediately
+after the identifiers. The 16 bytes at DS:40E2 through DS:40F1 hold
+the default lower display height of 80, the callback guard and the
+file strings.
 
 ### Extending the build
 

@@ -109,6 +109,6 @@ void refresh_cleared_regions(void)
         top = r->top;
         right = r->right;
         bottom = r->bottom;
-        mouse_bounds(left, top, right - left + 1, bottom - top + 1, 0);
+        stipple_rect(left, top, right - left + 1, bottom - top + 1, 0);
     }
 }

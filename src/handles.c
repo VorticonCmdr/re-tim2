@@ -174,10 +174,10 @@ void refresh_screen(int update)
 {
     draw_page = game_page;
     reset_clip();
-    mouse_bounds(0, 0, screen_width, screen_height, 0);
+    stipple_rect(0, 0, screen_width, screen_height, 0);
     if (video_rows) {
         draw_page = 0xa000;
-        mouse_bounds(0, 0, screen_width, video_rows, 0);
+        stipple_rect(0, 0, screen_width, video_rows, 0);
         draw_page = game_page;
     }
     if (update)

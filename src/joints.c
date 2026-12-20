@@ -104,7 +104,7 @@ void draw_tile_joints(PartPtr p)
         draw_joint(anim, base + joint - 1, x, y, 0);
         if (level_number > 5000) {
             anim_bounds(anim, base + joint - 1, &r);
-            mouse_bounds(x + r.x, y + r.y, r.w, r.h, 0);
+            stipple_rect(x + r.x, y + r.y, r.w, r.h, 0);
         }
     }
     if (p->span_b[0]) {
@@ -115,7 +115,7 @@ void draw_tile_joints(PartPtr p)
         draw_joint(anim, base + joint - 1, x, y, 0);
         if (level_number > 5000) {
             anim_bounds(anim, base + joint - 1, &r);
-            mouse_bounds(x + r.x, y + r.y, r.w, r.h, 0);
+            stipple_rect(x + r.x, y + r.y, r.w, r.h, 0);
         }
     }
 }

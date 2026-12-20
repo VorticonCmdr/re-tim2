@@ -86,7 +86,7 @@ void draw_corners(PartPtr p)
         draw_joint(anim, frame, x, y, flip);
         if (level_number > 5000) {
             anim_bounds(anim, frame, &r);
-            mouse_bounds(x + r.x, y + r.y, r.w, r.h, 0);
+            stipple_rect(x + r.x, y + r.y, r.w, r.h, 0);
         }
     }
     if (p->span_b[0]) {
@@ -102,7 +102,7 @@ void draw_corners(PartPtr p)
         draw_joint(anim, frame, x, y, flip);
         if (level_number > 5000) {
             anim_bounds(anim, frame, &r);
-            mouse_bounds(x + r.x, y + r.y, r.w, r.h, 0);
+            stipple_rect(x + r.x, y + r.y, r.w, r.h, 0);
         }
     }
 }

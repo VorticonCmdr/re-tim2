@@ -186,7 +186,7 @@ void update_mouse_bounds(int id)
 
     reset_clip();
     if (!id)
-        mouse_bounds(0, 0, screen_width, screen_height, 0);
+        stipple_rect(0, 0, screen_width, screen_height, 0);
     else {
         w = find_widget(id);
         if (w)
@@ -225,7 +225,7 @@ void update_mouse_bounds(int id)
                         r.h = extra.y + extra.h - r.y;
                 }
             }
-            mouse_bounds(r.x, r.y, r.w, r.h, 0);
+            stipple_rect(r.x, r.y, r.w, r.h, 0);
         }
     }
 }

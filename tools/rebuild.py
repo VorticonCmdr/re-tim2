@@ -47,6 +47,10 @@ def prepare(work, image, tasm):
             else:
                 source = '\n'.join((ROOT / 'src' / (part + '.c')).read_text()
                                    for part in SOURCES.get(obj, (obj,)))
+            if obj == 'mstate':
+                # Keep the far cursor and ILBM state in its own load segment.
+                filename = 'mdata'
+                flags += ' -zRMSTATE_TEXT -zTCODE -zS -a1'
             if obj == 'trig':
                 # Only functions referencing named arguments need a BP frame.
                 flags += ' -k-'
@@ -109,13 +113,14 @@ def check(work, image):
     linked = (work / 'PARTIAL.EXE').read_bytes()
     ranges = [('C0M', 0x5400, 0x56a3)]
     total = 0
-    for segment, units in UNITS.values():
+    for index, (segment, units) in UNITS.items():
         for obj, first, last in units:
             blocks = list(segments(work / (obj.upper() + '.OBJ')))
             code, = [d for name, _, d, _, _ in blocks if name == segment + '_TEXT']
             if len(code) != last-first:
                 raise ValueError(f'{obj} generated {len(code)} bytes, expected {last-first}')
-            total += len(code)
+            if image.segments[index].flags == 1:
+                total += len(code)
             ranges.append((obj, first, last))
     ranges.append(('literals', 0x4b4a4, 0x4b5a5))
     ranges.append(('field data', 0x4b5cc, 0x4b5ea))
@@ -124,6 +129,7 @@ def check(work, image):
     ranges.append(('part data', 0x4edc2, 0x4f138))
     ranges.append(('bitmap flags', 0x4f138, 0x4f13a))
     ranges.append(('EMS data', 0x4f13a, 0x4f232))
+    ranges.append(('mouse data', 0x4f232, 0x4f242))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
@@ -132,7 +138,7 @@ def check(work, image):
         raise ValueError('Unexpected relocation outside the recovered regions')
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17):
+    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 33):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')

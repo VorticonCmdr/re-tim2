@@ -10,8 +10,8 @@ int cd_state(int);
 int ov63_3e(void);
 int event_232d(int);
 void cd_015c(int);
-void mouse_04d8(int);
-void mouse_053a(void);
+int show_cursor(int);
+void hide_cursor(void);
 
 void finish_frame(int update)
 {
@@ -39,7 +39,7 @@ void finish_frame(int update)
         (key_code == 16 || key_code == 22)) {
         timer_paused = 1;
         cursor = cursor_mode(-4, 0);
-        mouse_04d8(-1);
+        show_cursor(-1);
         if (key_code == 16)
             cursor_mode(42, -1);
         else
@@ -51,7 +51,7 @@ void finish_frame(int update)
             poll_input();
         timer_paused = 0;
         if (cursor == -2)
-            mouse_053a();
+            hide_cursor();
         else
             cursor_mode(cursor, 0);
     }

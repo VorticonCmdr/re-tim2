@@ -5,8 +5,8 @@ extern int restrict_mouse, mouse_hidden;
 extern int holiday, valentines, st_patricks, halloween, christmas;
 struct date { int year; unsigned char day, month; };
 void getdate(struct date *);
-void mouse_053a(void);
-void mouse_04d8(int);
+void hide_cursor(void);
+int show_cursor(int);
 
 int in_playfield(void)
 {
@@ -19,13 +19,13 @@ int in_playfield(void)
 void show_pointer(void)
 {
     mouse_hidden = 0;
-    mouse_053a();
+    hide_cursor();
 }
 
 void hide_pointer(void)
 {
     mouse_hidden = 1;
-    mouse_04d8(-1);
+    show_cursor(-1);
 }
 
 void init_holidays(void)
