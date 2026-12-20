@@ -1114,7 +1114,7 @@ The ranges below include trailing alignment bytes.
 | 0030–007F | OVRDAT | EMS and XMS state, six descriptor table entries |
 | 0080–010F | OVRDATA | Swap and exit callbacks, hook, backlink and 128-byte filename buffer |
 | 0110–012F | OVRDATA | [44E8 overlay state](#segment-44e8-is-complete) and two alignment bytes |
-| 0130–014F | OVRDAT | Extended and expanded memory records, 16 bytes each |
+| 0130–014F | OVRDAT | [Extended memory](#segment-44ea-is-complete) and expanded memory records, 16 bytes each |
 | 0150–019F | OVRDAT | `VDISK FAKE` record and boot handler |
 | 01A0–048F | TLINK | 94 eight-byte segment records at 44F1:0000 |
 | 0490–049F | TLINK | `tim.exe` in a 12-byte field followed by November 8, 1994 |
@@ -1163,6 +1163,34 @@ through offset 0012. At 405A:073B the loader uses it to append a stub
 to the loaded list through offset 001C. The third reference is the
 directory row at 44F1:0158. The [verifier](tools/rebuild.py) checks that
 row separately and leaves the two alignment bytes to the 44D7 check.
+
+### Segment 44EA is complete
+
+FBOV entry 44 identifies `_EXTSEG_`, the extended memory record from
+the OVRDAT member of Borland's `OVERLAY.LIB`. The object and TLINK map
+give its length as 16 bytes. All bytes at 44EA:0000 through 44EA:000F
+(file offsets 4A2A0–4A2AF) match, with no internal MZ relocations.
+The SHA-256 is
+`374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb`.
+
+The record starts zeroed. Its public symbol `__ExtRec` at 44D7:0130
+refers to the same storage. At 405A:0B6F, `__OvrInitExt` uses that
+group offset to initialize the first three fields.
+
+| Offset | Bytes | Contents after initialization |
+| --- | ---: | --- |
+| 0000 | 4 | Start address of the extended memory buffer |
+| 0004 | 4 | Exclusive limit, equal to the start plus the buffer size |
+| 0008 | 4 | Next allocation address, initially the start |
+| 000C | 2 | Offset of the overlay read routine at 405A:0BFB |
+| 000E | 2 | First cached overlay's segment, initially zero |
+
+The [tests](tools/test_rebuild.py) check both references to the segment
+paragraph. The swap routine uses it at 405A:0BCD to pass the record to
+the allocator at 405A:0C2B. The directory row starts at 44F1:0160.
+An isolated DOSBox-X test with a simulated overlay confirmed that a
+seven-byte allocation advances the cursor from `0x0010FFFC` to
+`0x00110004` and links the overlay into the list.
 
 ### Extending the build
 

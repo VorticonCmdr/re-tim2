@@ -11,7 +11,10 @@ SHA256 = '028237bc6cd24026b9ea61c08b451992fce30ee82e157ecf90be4ed02bf5a071'
 
 # Flag-4 rows name members of a group. Their end word is start - 1
 # modulo 65536. Use the OMF and linker map sizes for known members.
-OVRINFO_PARTS = {43: ('_STUB_', 0x1e)}
+OVRINFO_PARTS = {
+    43: ('_STUB_', 0x1e),
+    44: ('_EXTSEG_', 0x10),
+}
 
 
 def word(data, pos):

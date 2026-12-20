@@ -1035,6 +1035,35 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '44E8 FBOV row'):
             check_segment(self.image, linked, 43)
 
+    def test_extended_overlay_record(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        record = self.image.segments[44]
+        self.assertEqual(record, (0x44ea, 0xffff, 4, 0))
+        self.assertEqual(check_segment(self.image, linked, 44), (16, 0))
+        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        self.assertRegex(symbols, r'44EA0H\s+44EAFH\s+00010H\s+_EXTSEG_\s+OVRINFO')
+        offset = record.base - self.image.segments[42].base
+        self.assertEqual(self.map_entries(42)[offset], '_EXTREC')
+        self.assertEqual(unpack_from('<IIIHH', linked, base+record.base), (0, 0, 0, 0, 0))
+
+        # __OvrInitExt writes the start, limit and cursor with six STOSWs
+        # through the group, then installs the read routine and clears the list.
+        manager = base + self.image.segments[29].base
+        code = linked[manager:manager+0x1255]
+        self.assertEqual(word(code, 0xb70), offset)
+        self.assertEqual(code[0xb76:0xb8b], bytes.fromhex(
+            '8bc3 ab 8bc1 ab 58 03c3 13d1 ab 8bc2 ab 8bc3 ab 8bc1 ab'))
+        self.assertEqual(unpack_from('<HH', code, 0xba2), (offset+12, 0xbfb))
+        self.assertEqual(unpack_from('<HH', code, 0xba8), (offset+14, 0))
+
+        # The swap path passes the member paragraph to the shared allocator.
+        refs = [(off, para) for off, para in relocation_records(linked)
+                if word(linked, base + 16*para + off) == record.paragraph]
+        self.assertEqual(refs, [(0xbcd, 0x405a), (0x160, 0x44f1)])
+        self.assertEqual(0xbd2 + word(code, 0xbd0), 0xc2b)
+        self.assertEqual(code[0xca6:0xcae], bytes.fromhex('01360800 113e0a00'))
+
     def test_linked_overlay_directory(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1144,6 +1173,7 @@ class LayoutTests(unittest.TestCase):
             (39, '44D6', 0x4a160, 0x4a163),
             (42, '44D7', 0x4a170, 0x4a60f),
             (43, '44E8', 0x4a280, 0x4a29d),
+            (44, '44EA', 0x4a2a0, 0x4a2af),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

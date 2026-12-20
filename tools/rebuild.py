@@ -147,17 +147,19 @@ def check(work, image):
     linked = (work / 'PARTIAL.EXE').read_bytes()
     ranges = [('C0M', 0x5400, 0x56a3)]
     total = 0
+    # Both records start zeroed in OVERLAY.LIB. TLINK supplies the
+    # INT 3Fh instruction in _STUB_ and leaves _EXTSEG_ unchanged.
+    for index, member in [(43, 'OVRDATA'), (44, 'OVRDAT')]:
+        name, size = OVRINFO_PARTS[index]
+        blocks = segments(work / (member + '.OBJ'))
+        data, = [d for n, cls, d, _, _ in blocks if (n, cls) == (name, 'OVRINFO')]
+        if data != bytes(size):
+            raise ValueError(f'Unexpected {member} {name} size or initializer')
     for index, (_, units) in UNITS.items():
         if index == 0:
             units = units + STRING_SUPPORT
         for obj, first, last in units:
             blocks = list(segments(work / (obj.upper() + '.OBJ')))
-            if obj == 'ovrdata':
-                # TLINK supplies the INT 3Fh instruction at __OVRTRAP__.
-                name, size = OVRINFO_PARTS[43]
-                stub, = [d for n, cls, d, _, _ in blocks if (n, cls) == (name, 'OVRINFO')]
-                if stub != bytes(size):
-                    raise ValueError('Unexpected OVRDATA _STUB_ size or initializer')
             code, = [d for name, _, d, _, _ in blocks if name == segment_name(index)]
             if len(code) != last-first:
                 raise ValueError(f'{obj} generated {len(code)} bytes, expected {last-first}')
