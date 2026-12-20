@@ -1,9 +1,9 @@
 /* 1436:0485. A zero argument only requests exit from the main loop. */
+#include "sound.h"
 extern int quit_requested;
 extern char *exit_text;
 void overlay_shutdown(int);
 void stop_cd(void);
-void stop_sound(void);
 void close_resources(void);
 void stop_video(void);
 void restore_video(void);

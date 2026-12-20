@@ -1,4 +1,5 @@
 /* 1436:08AB. Playfield setup, the main event loop and two-player turns. */
+#include "sound.h"
 #include "field.h"
 
 #define MODE_TWO_PLAYER 2
@@ -23,7 +24,6 @@ void prepare_all(void);
 void init_0004(void);
 void ov53_5c(void);
 void ov54_3e(void);
-void play_sound(int, int, int, int);
 void mouse_palette(void far *);
 void ov70_2a(void);
 void ov73_39(void);
@@ -158,7 +158,7 @@ void update_turn(void)
             timer_active = 0;
             player = 1 - player;
             play_sound(3064, 0, 1, 1);
-            sound_0ac9();
+            process_sounds();
             timed_ticks = player ? time_b : time_a;
             player_color = player ? 9 : 12;
             turn_02ba();

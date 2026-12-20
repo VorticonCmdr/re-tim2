@@ -1,4 +1,5 @@
 /* 1562:01CD. Clipping, field and widget drawing, and frame presentation. */
+#include "sound.h"
 #include "field.h"
 
 extern int page_base, work_page, widget_group, frame_number, level_state;
@@ -172,7 +173,7 @@ void draw_field(int partial)
     present_frame();
     refresh_mouse();
     event_18b0(level_number, 1);
-    sound_0ac9();
+    process_sounds();
     recycle_regions();
     turn_074c();
     cursor_mode(-3, -1);

@@ -1,4 +1,5 @@
 /* 1562:0002. Input state and the M/S sound shortcuts. */
+#include "sound.h"
 #include "field.h"
 
 extern int mouse_x, mouse_y;
@@ -8,8 +9,6 @@ extern WidgetPtr capture;
 
 void read_input(void);
 int turn_0336(int);
-int sound_mute(int, int);
-void play_sound(int, int, int, int);
 void set_delay(int);
 
 void poll_input(void)
@@ -43,12 +42,12 @@ void poll_input(void)
         switch (scan_code) {
         case 0x32:
             if (!find_widget(15000))
-                if (!sound_mute(1000, !sound_mute(1000, -1)))
+                if (!sound_enabled(1000, !sound_enabled(1000, -1)))
                     play_sound(sound_id, 0, 0, 1);
             break;
         case 0x1f:
             if (!find_widget(15000))
-                sound_mute(3000, !sound_mute(3000, -1));
+                sound_enabled(3000, !sound_enabled(3000, -1));
             break;
         }
     }

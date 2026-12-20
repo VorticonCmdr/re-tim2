@@ -1,10 +1,10 @@
 /* 1562:0767. End-of-frame audio, keyboard pause and cursor restore. */
+#include "sound.h"
 #include "field.h"
 
 extern int quit_requested, timer_paused;
 void shutdown(int);
 void ov66_20(char *);
-int sound_state(int, int);
 void event_2141(void);
 int cd_state(int);
 int ov63_3e(void);
@@ -32,7 +32,7 @@ void finish_frame(int update)
         sound_state(2000, 0);
         sound_state(3000, 0);
     }
-    sound_0ac9();
+    process_sounds();
     turn_074c();
     cd_015c(0);
     if (!modal_a && !modal_b && modifiers == 1 &&

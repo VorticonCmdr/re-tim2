@@ -1,4 +1,5 @@
 /* 1436:00AF and 1436:03DA. Near handles and far resource pointers. */
+#include "sound.h"
 #include "field.h"
 
 typedef struct CursorPoint {
@@ -20,7 +21,7 @@ void load_cd_data(char *);
 void init_1358(int, int, int, int, int);
 void init_strings(int, int);
 void init_events(int, int, int);
-void init_sound(void);
+void init_text_styles(void);
 int grow_pool(int);
 int open_video(int, int, char *);
 void release_memory(int);
@@ -40,15 +41,12 @@ void init_mouse(int, int);
 void mouse_speed(int);
 void mouse_position(int, int);
 int cursor_mode(int, int);
-void open_sound(int, int, char *, char *);
-void sound_enable(int);
 int get_directory(int, char far *);
 char cd_drive(void);
 int toupper(int);
 void cd_015c(int);
 void cd_0001(int, int);
 int calibrate(void);
-void sound_02b4(int);
 int load_font(char *);
 int load_bitmap(char *, int);
 int load_animation(char *);
@@ -77,7 +75,7 @@ void init_game(void)
     init_1358(640, 10, 640, 0, 0);
     init_strings(10, 4);
     init_events(5, 800, 0);
-    init_sound();
+    init_text_styles();
     grow_pool(150);
     if (!open_video(13, 128, "vm.ovl")) {
         release_memory(0);
@@ -106,7 +104,7 @@ void init_game(void)
     mouse_position(screen_width / 2, screen_height / 2);
     cursor_mode(1, -1);
     open_sound(audio_a, audio_b, "sx.ovl", "tim2.sx");
-    sound_enable(1);
+    queue_enabled(1);
     get_directory(0, cwd);
     cd_letter = cd_drive();
     if (toupper((unsigned char)cwd[0]) != cd_letter) {
@@ -115,7 +113,7 @@ void init_game(void)
     }
     speed_rating = calibrate();
     for (i = 1; i < 999; i++)
-        sound_02b4(i);
+        load_sound(i);
     small_font = load_font("memofnt8.fnt");
     system_font = load_font("SYS12.FNT");
     bitmap_flags = 0;

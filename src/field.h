@@ -54,7 +54,6 @@ extern WidgetPtr modal_a, modal_b;
 int cursor_mode(int, int);
 WidgetPtr find_widget(int);
 void mouse_update(int, int);
-void sound_0ac9(void);
 void turn_074c(void);
 WidgetPtr find_group(WidgetPtr, int, int);
 Bitmap far *ov53_2f(int);
