@@ -278,7 +278,7 @@ UNITS = {
     39: ('FSTATE', [('fstate', 0x4a160, 0x4a164)]),
 }
 
-OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP'}
+OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -344,25 +344,28 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa},
-    52: {'_show_menu': 0x34},
     53: {'_ov53_2a': 0x2a, '_ov53_2f': 0x2f, '_ov53_34': 0x34, '_reset_view': 0x4d,
-        '_ov53_48': 0x48, '_ov53_57': 0x57, '_ov53_5c': 0x5c},
+        '_ov53_48': 0x48, '_ov53_52': 0x52, '_ov53_57': 0x57, '_ov53_5c': 0x5c},
     54: {'_ov54_2f': 0x2f, '_ov54_34': 0x34, '_ov54_39': 0x39, '_ov54_3e': 0x3e},
     55: {'_ov55_6b': 0x6b},
-    60: {'_ov60_4d': 0x4d},
+    60: {'_ov60_4d': 0x4d, '_ov60_57': 0x57},
     63: {'_show_level_text': 0x39, '_ov63_3e': 0x3e},
     64: {'_ov64_89': 0x89},
     65: {'_ov65_48': 0x48, '_ov65_4d': 0x4d, '_ov65_52': 0x52, '_ov65_57': 0x57,
          '_ov65_61': 0x61},
     66: {'_ov66_20': 0x20},
-    67: {'_overlay_shutdown': 0x93, '_ov67_98': 0x98},
+    67: {'_ov67_52': 0x52, '_ov67_57': 0x57, '_ov67_8e': 0x8e,
+         '_overlay_shutdown': 0x93, '_ov67_98': 0x98},
     68: {'_overlay_clear': 0x25, '_overlay_prepare': 0x2a},
+    69: {'_ov69_43': 0x43},
     70: {'_ov70_20': 0x20, '_ov70_25': 0x25, '_ov70_2a': 0x2a, '_ov70_84': 0x84},
     71: {'_title_intro': 0x20, '_sierra_intro': 0x25},
-    72: {'_draw_alt_goal': 0x20},
+    72: {'_draw_alt_goal': 0x20, '_ov72_25': 0x25, '_ov72_2a': 0x2a},
     73: {'_ov73_39': 0x39},
     75: {'_ov75_2f': 0x2f},
+    76: {'_ov76_2a': 0x2a},
     78: {'_credits': 0x34},
+    80: {'_ov80_2a': 0x2a},
     81: {'_ov81_20': 0x20},
     82: {'_ov82_20': 0x20, '_ov82_75': 0x75, '_ov82_b6': 0xb6, '_ov82_ca': 0xca,
          '_ov82_cf': 0xcf, '_ov82_101': 0x101},
@@ -373,7 +376,7 @@ DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
         '__stklen': 0x4a2, '_outline_style': 0x4a6, '_line_color': 0x4a8,
         '_edit_cursor': 0x4aa, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
         '_mode': 0x4b4, '_mode_flag': 0x4b8, '_part_types': 0x4ba, '_level_number': 0x30d4,
-        '_elapsed_ticks': 0x3732, '_has_voice': 0x3734,
+        '_menu_edit': 0x331a, '_elapsed_ticks': 0x3732, '_has_voice': 0x3734,
         '_text_color': 0x4550, '_text_mode': 0x4552, '_port_enabled': 0x4553,
         '_port_left': 0x4554, '_port_right': 0x4556, '_port_top': 0x4558,
         '_port_bottom': 0x455a, '_fill_style': 0x455c, '_fill_color': 0x455d,
@@ -390,8 +393,8 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_free_regions': 0x67a4, '_cleared_regions': 0x67a6, '_region_pool': 0x67a8,
        '_regions_changed': 0x67aa, '_last_handle': 0x67ac, '_handle_base': 0x67ae,
        '_handle_frame': 0x67c8, '_picked_part': 0x67e2, '_pick_filter': 0x67e6,
-       '_cd_letter': 0x67e8, '_timer_67eb': 0x67eb, '_timer_paused': 0x67ed,
-       '_input_seen': 0x67ef, '_free_parts': 0x67f3, '_compact_audio': 0x67f9,
+       '_cd_letter': 0x67e8, '_idle_exit': 0x67e9, '_timer_67eb': 0x67eb, '_timer_paused': 0x67ed,
+       '_input_seen': 0x67ef, '_free_parts': 0x67f3, '_state_67f7': 0x67f7, '_compact_audio': 0x67f9,
        '_frame_number': 0x67fb, '_timer_67fd': 0x67fd, '_delay_ticks': 0x67ff,
        '_active_handle': 0x6801, '_handles_anm': 0x6803, '_skip_marks': 0x6805,
        '_holiday': 0x6807, '_handle_x': 0x6809, '_handle_y': 0x680b, '_field_top': 0x680d,
@@ -414,7 +417,8 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_drag_b': 0x6c35, '_drag_c': 0x6c39, '_round_index': 0x6c3d, '_score_a': 0x6c3f,
        '_score_b': 0x6c41, '_player': 0x6c45, '_timed_ticks': 0x6c47, '_timer_active': 0x6c49,
        '_name_a': 0x6c4b, '_name_b': 0x6c56, '_pool_active': 0x6c61, '_pool_free': 0x6c63,
-       '_turn': 0x6c65, '_part_frames': 0x6c69, '_part_anims': 0x6ca4, '_interface_count': 0x6ed6,
+       '_turn': 0x6c65, '_match_index': 0x6c67, '_part_frames': 0x6c69,
+       '_part_anims': 0x6ca4, '_interface_count': 0x6ed6,
        '_music_id': 0x6ed8,
        '_secondary_id': 0x6eda, '_sample_id': 0x6edc, '_sample_priority': 0x6ede,
        '_bank': 0x6ee0, '_sound_ready': 0x6ee2, '_queued': 0x6ee4, '_bank_name': 0x6ee6,
@@ -426,13 +430,14 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_effect_owner': 0x6fb1, '_editor': 0x6fb4, '_editing_goal': 0x7006,
        '_widget_group': 0x7008, '_level_dirty': 0x700a, '_edit_damage': 0x700c,
        '_bar_hidden': 0x701c, '_draft_a': 0x701e, '_draft_b': 0x7029, '_dialog_result': 0x7034,
-       '_result_message': 0x7036,
+       '_result_message': 0x7036, '_dialog_fonts': 0x7360,
        '_tip_box': 0x7380, '_tip_sample': 0x7398, '_tip_ticks': 0x73b0,
        '_tip_refs': 0x73b2, '_tip_count': 0x73b4, '_tip_skip': 0x73b6,
        '_tip_font': 0x73b8, '_tip_bitmap': 0x73ba, '_tip_target': 0x73bc,
        '_tip_index': 0x73c0, '_tip_x': 0x73c2, '_tip_y': 0x73c6,
        '_tip_w': 0x73ca, '_tip_h': 0x73ce, '_tip_restore': 0x73d2,
-       '_tip_pixels': 0x73d4, '_widget': 0x7a7f,
+       '_tip_pixels': 0x73d4, '_menu_result': 0x73dc, '_menu_description': 0x73de,
+       '_widget': 0x7a7f,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
        '_bitmap_error': 0x800a, '_bitmap_needed': 0x8014, '_split_rows': 0x8018, '_capture': 0x801a,
@@ -544,10 +549,6 @@ def generate(work, image):
 
     for i in [*range(40), *image.overlays]:
         if i in OVERLAYS:
-            # TLINK creates the resident stub and its FBOV payload.
-            if specs:
-                flush()
-            objects.append(f'/o {OVERLAYS[i]} /o-')
             continue
         seg = image.segments[i]
         pos = seg.base + seg.start if i else 0x2a3
@@ -577,10 +578,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # TIPDATA ends at DS:328C. TLINK word-aligns the next
-                # contribution before the part tables at DS:3C72.
+                # MENU contributes its initialized tab order and literals
+                # at DS:328E. Link overlays in stub order at this point.
                 objects.extend(['DLGDATA', 'TIPDATA'])
-                specs.append(('_DATA', 'DATA', 0x3c72-0x328e, {}))
+                objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
+                specs.append(('_DATA', 'DATA', 0x3c72-0x32ca, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

@@ -98,7 +98,8 @@ def segments(path):
             for off, kind, method, target in fixups(raw):
                 pos = start + off
                 refs.append((pos, kind, method, target))
-                width = {1: 2, 2: 2, 3: 4}[kind]
+                # BCC -Y uses kind 5 for 16-bit overlay entry offsets.
+                width = {1: 2, 2: 2, 3: 4, 5: 2}[kind]
                 mask[pos:pos+width] = bytes(width)
                 if kind == 3 and off and data[pos-1] == 0x9a:
                     mask[pos-1] = 0  # TLINK may relax a far call

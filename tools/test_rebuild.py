@@ -1355,6 +1355,58 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 51)
                 linked[start+offset] ^= 1
 
+    def test_menu_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(52, CODE)
+        self.assertEqual(check_segment(self.image, linked, 52), (57, 0))
+        self.assertEqual(check_overlay(self.image, linked, 52), (1714, 107, 8))
+        stub = word(linked, 8) * 16 + 0x45360
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (20368, 1714, 214, 5))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(sorted(entries), [m.start() for m in re.finditer(b'\x55\x8b\xec', code)])
+        names = self.map_entries(52)
+        self.assertEqual([names[pos] for pos in entries], [
+            'MENU_BACKGROUND', 'DRAW_MENU_HELP', 'TRACK_MENU_HELP', 'MENU_EVENT', 'SHOW_MENU'])
+        # bind_widget and run_dialog receive resident pointers. The call
+        # after teardown reaches the same event handler inside the overlay.
+        for pos, slot in [(0x70, 0x25), (0x76, 0x2a), (0x88, 0x20), (0xd9, 0x2f)]:
+            self.assertEqual(unpack_from('<BHBH', code, pos), (0x68, 52*8, 0x68, slot))
+        self.assertEqual(code[0x113:0x116], b'\x90\x0e\xe8')
+        self.assertEqual(0x118 + unpack_from('<h', code, 0x116)[0], entries[3])
+        fixups = unpack_from('<107H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[52].fixups)
+        self.assertEqual({p: word(code, p)//8 for p in fixups if code[p-3] != 0x9a},
+                         {0x71: 52, 0x77: 52, 0x89: 52, 0xda: 52, 0x617: 31, 0x637: 31, 0x675: 31})
+        # Switch tables for deferred choices 26010–26013 and buttons 16013–16016.
+        self.assertEqual(unpack_from('<4H', code, 0x4f6), (0x331, 0x2f0, 0x395, 0x496))
+        self.assertEqual(unpack_from('<4H', code, 0x4fe), (0x2a5, 0x244, 0x2a5, 0x1fe))
+
+    def test_menu_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('menu data', 0x4e3de, 0x4e41a)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(unpack_from('<10H', linked, ds+0x328e),
+                         (16018, 16016, 16008, 16010, 16011, 16012, 16013, 16014, 16015, 0))
+        self.assertEqual(linked[ds+0x32a2:ds+0x32ca],
+                         b'MAINMENU.ITF\0MAINBUTN.BMP\0SIGNIN.RES\0wb\0')
+        symbols = self.map_entries(83)
+        self.assertEqual(symbols[0x73dc], 'MENU_RESULT')
+        self.assertEqual(symbols[0x73de], 'MENU_DESCRIPTION')
+
+    def test_menu_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 20368
+        for region, offset in [('code', 0x74), ('code', 0x4fe), ('code', 1713),
+                               ('fixups', 1714), ('padding', 1935)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 52 ' + region):
+                    check_overlay(self.image, linked, 52)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1444,6 +1496,7 @@ class LayoutTests(unittest.TestCase):
             (49, '4521', 0x4a610, 0x4a69d),
             (50, '452A', 0x4a6a0, 0x4a719),
             (51, '4532', 0x4a720, 0x4a75d),
+            (52, '4536', 0x4a760, 0x4a798),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

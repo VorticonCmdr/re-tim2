@@ -25,8 +25,8 @@ python3 -B tools/tim2.py --calls
 
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
-use 8086 code generation. The tooltip overlay in 4532 adds `-Y` for
-overlay callbacks. The tables in 211B and far data in
+use 8086 code generation. The tooltip and menu overlays in 4532 and
+4536 add `-Y` for overlay callbacks. The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
 on disk 18 and the resident overlay manager from `OVERLAY.LIB` on disk 20.
@@ -39,7 +39,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For 4521, 452A and 4532 it checks the resident
+and the frame data in DGROUP. For 4521, 452A, 4532 and 4536 it checks the resident
 stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -156,12 +156,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/motion.asm (overlay 49) | 54250–56AF1 | 29 | 10,402 |
 | src/dialog.asm (overlay 50) | 56C20–587CC | 18 | 7,085 |
 | src/tooltip.c (overlay 51) | 58910–59170 | 6 | 2,145 |
-| **Game code segments, including tables** | | **946** | **200,413** |
+| src/menu.c (overlay 52) | 591E0–59891 | 5 | 1,714 |
+| **Game code segments, including tables** | | **951** | **202,127** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **208,602** |
+| **Code segments including overlay and string runtimes** | | | **210,316** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -185,6 +186,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 51 resident stub and entry table | 4A720–4A75D | | 62 |
 | Overlay 51 ordered fixups | 59171–591D0 | | 96 |
 | Overlay 51 alignment padding | 591D1–591DF | | 15 |
+| Overlay 52 resident stub and entry table | 4A760–4A798 | | 57 |
+| Overlay 52 ordered fixups | 59892–59967 | | 214 |
+| Overlay 52 alignment padding | 59968–5996F | | 8 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -193,6 +197,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Goal bar and two-player setup data | 4E2DC–4E335 | | 90 |
 | src/dlgdata.c | 4E336–4E3A3 | | 110 |
 | src/tipdata.c and word alignment | 4E3A4–4E3DD | | 58 |
+| src/menu.c tab order and literals | 4E3DE–4E419 | | 60 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -211,7 +216,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 329 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 436 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1149,8 +1154,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 20,368 bytes of payload for overlays
-49 through 51. Overlays 52 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 22,304 bytes of payload for overlays
+49 through 52. Overlays 53 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1449,9 +1454,51 @@ widgets and substitutes for resident calls. It checked resource reference
 counts, the hover delay, edge placement, capture and restoration on both
 pages, and the grid of descriptions.
 
+### Segment 4536 is complete
+
+FBOV row 52 describes a 57-byte resident stub at 4536:0000–0038.
+All five routines in [menu.c](src/menu.c) compile directly from C with
+`bcc -c -mm -2 -O -G -Z -Y`. TLINK uses the resulting object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0020 | `menu_background` |
+| 0007 | 0034 | `show_menu` |
+| 0135 | 002F | `menu_event` |
+| 0506 | 002A | `track_menu_help` |
+| 05F2 | 0025 | `draw_menu_help` |
+
+The menu object also supplies 60 bytes at DS:328E–32C9. The ten-word
+tab order precedes `MAINMENU.ITF`, `MAINBUTN.BMP`, `SIGNIN.RES` and
+`wb`. The [layout generator](tools/layout.py) places the overlay objects
+after TIPDATA so the table and strings reach these addresses in DGROUP.
+
+The menu binds three widget callbacks and passes the fourth callback
+to `run_dialog`. After unloading the interface, it calls `menu_event`
+locally with 10,000 added to the result. A zero result selects the
+intro sequence. The switch tables at 04F6 and 04FE handle choices
+26010–26013 and 16013–16016. The original sign-in check opens
+`SIGNIN.RES` in write mode, which can truncate the file.
+
+The 107 ordered fixups cover 100 far calls, four callback segments and
+three references to the text box at 422B:01D0. The complete 1,936-byte
+payload at 591E0–5996F contains 1,714 bytes of code, 214 bytes of fixups
+and eight alignment bytes. Its SHA-256 is
+`7bfb54a394bbc2fcad8a474dabaef11da605c2cecaa1a73a2076f40e342f257d`.
+
+An isolated DOSBox-X probe exercised all five routines with synthetic
+widgets and substitutes for external calls. It checked cancellation,
+both sign-in file outcomes, timeout handling, mode selection, two-player
+initialization, hover boundaries and text box parameters.
+
 ### Extending the build
 
-To extend the partial link, add a C module to src/ and its file interval
+For a new overlay, add the module name to `OVERLAYS` in FBOV order and
+remove its reserved labels from `CODE`. The build compiles a matching
+C file with `-Y` or assembles an ASM file with TASM. Account for any
+initialized data in the gap before the part tables and check its range.
+
+For resident code, add a C module to src/ and its file interval
 to UNITS in tools/layout.py. Remove any superseded CODE labels. The
 generator emits OMF reservations and public addresses for the remaining
 gaps. Fragments sharing a code segment are compiled under a common DOS

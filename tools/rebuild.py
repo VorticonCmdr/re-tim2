@@ -240,6 +240,8 @@ def check(work, image):
         ('dialog data', 0x4e336, 0x4e3a4),
         ('tooltip stub', 0x4a720, 0x4a75e),
         ('tooltip data', 0x4e3a4, 0x4e3de),
+        ('menu stub', 0x4a760, 0x4a799),
+        ('menu data', 0x4e3de, 0x4e41a),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),
@@ -282,8 +284,12 @@ def check(work, image):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
-    for index in OVERLAYS:
+    for index, obj in OVERLAYS.items():
         size, fixups, padding = check_overlay(image, linked, index)
+        code, = [d for name, _, d, _, _ in segments(work / f'{obj}.OBJ')
+                 if name == f'{obj}_TEXT']
+        if len(code) != size:
+            raise ValueError(f'{obj} generated {len(code)} bytes, expected {size}')
         paragraph = image.segments[index].paragraph
         print(f'Overlay {paragraph:04X}: {size} bytes, {fixups} ordered fixups and {padding} padding bytes exact')
         total += size
