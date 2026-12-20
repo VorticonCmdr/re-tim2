@@ -1,28 +1,18 @@
 /* 1436:08AB. Playfield setup, the main event loop and two-player turns. */
-#include "parts.h"
+#include "field.h"
 
 #define MODE_TWO_PLAYER 2
 #define MODE_MENU 7
 #define EXIT_GAME 1
 
-typedef struct Widget {
-    char unknown00[32];
-    void (*callback)(struct Widget far *, int);
-} Widget;
-
-extern int screen_width, screen_height, game_page, draw_page;
 extern void far *game_palette;
 extern int field_top, field_bottom, field_left, field_right;
-extern int clip_left, clip_right, clip_top, clip_bottom;
-extern int full_left, full_right, full_top, full_bottom;
-extern int sound_id, timer_active, timed_ticks, mode, two_player;
-extern int action, last_x, last_y, pending_frames;
-extern unsigned tool;
+extern int timer_active, timed_ticks, two_player;
+extern int pending_frames;
 extern Widget far *widget;
 extern int player, last_turn, turn, time_a, time_b;
-extern char player_color;
 extern char label_a[], label_b[];
-extern void far *capture;
+extern WidgetPtr capture;
 extern PartPtr drag_a, drag_b, drag_c;
 
 void ov81_20(void);
@@ -39,8 +29,6 @@ void ov70_2a(void);
 void ov73_39(void);
 void show_menu(void);
 void draw_field(int);
-void poll_input(void);
-int cursor_mode(int, int);
 void ov53_34(void);
 int in_playfield(void);
 void ov50_61(void);
@@ -52,9 +40,7 @@ void ov70_20(void);
 void part_3678(PartPtr);
 void ov70_84(void);
 void update_turn(void);
-void present_frame(void);
 void frame_209d(void);
-void frame_0767(int);
 void set_delay(int);
 void frame_482a(void);
 
@@ -104,7 +90,7 @@ void game_loop(void)
     two_player = 0;
     ov73_39();
     mode = MODE_MENU;
-    last_x = last_y = -1;
+    outline_style = line_color = -1;
     previous = current_part = 0;
     while (action != EXIT_GAME) {
         two_player = mode == MODE_TWO_PLAYER;
@@ -113,7 +99,7 @@ void game_loop(void)
             if (mode != MODE_MENU)
                 draw_field(0);
         }
-        last_x = last_y = -1;
+        outline_style = line_color = -1;
         previous = current_part;
         poll_input();
         cursor_mode(-3, 0);
@@ -154,13 +140,12 @@ void game_loop(void)
             frame_209d();
             pending_frames--;
         }
-        frame_0767(1);
+        finish_frame(1);
         set_delay(3);
         frame_482a();
     }
 }
 
-void sound_0ac9(void);
 void turn_02ba(void);
 void turn_02f6(void);
 void ov50_43(int, char *, char *, int, int);

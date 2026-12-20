@@ -61,7 +61,7 @@ void config_step(int);
 void ov50_6b(void);
 void ov51_34(void);
 void init_4de9(void);
-void init_08fb(int);
+int init_regions(int);
 void ov67_98(int);
 void *calloc(unsigned, unsigned);
 char far *far_copy(char far *, const char far *);
@@ -136,7 +136,7 @@ void init_game(void)
     ov50_6b();
     ov51_34();
     init_4de9();
-    init_08fb(180);
+    init_regions(180);
     ov67_98(0);
 
     pool_active = 0;
@@ -160,7 +160,7 @@ void ov53_57(void);
 void close_00d8(void);
 void clear_parts(void);
 void clear_all(void);
-void close_0949(void);
+void close_regions(void);
 void free(void *);
 void ov53_2f(int);
 void free_bitmap(int);
@@ -181,7 +181,7 @@ void cleanup_game(void)
     close_00d8();
     clear_parts();
     clear_all();
-    close_0949();
+    close_regions();
     if (pool_base)
         free(pool_base);
     ov53_2f(-1);

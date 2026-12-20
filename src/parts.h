@@ -18,7 +18,9 @@ typedef struct Part {
     void *buffer;
     char unknown5a[4];
     void *aux;
-    char unknown60[22];
+    char unknown60[2];
+    struct Part far *linked;
+    char unknown66[16];
     void *extra;
     char unknown78[30];
     int value96;
