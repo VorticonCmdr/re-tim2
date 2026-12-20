@@ -1,9 +1,9 @@
 /* 1A31:254F. Disconnect parts before returning them to the bin or free list. */
 #include "sim.h"
+#include "partbin.h"
 
 void return_to_bin(PartPtr);
 void release_part(PartPtr);
-int ov53_2a(int, int);
 void mark_joints(PartPtr, int);
 void mark_rope(PartPtr, int);
 void mark_belt(PartPtr, int);
@@ -147,7 +147,7 @@ void insert_part(PartPtr p, PartPtr *head, int append)
     while (!found && prev->next) {
         other = prev->next->type;
         if (head == &head_c)
-            found = ov53_2a(other, type) == type;
+            found = earlier_type(other, type) == type;
         else if (p->flags3 & 0x1000) {
             if ((prev->next->flags3 & 0x1000) && !append)
                 found = 1;

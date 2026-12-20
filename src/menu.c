@@ -1,5 +1,6 @@
 /* Overlay 52. Main menu and the description below its buttons. */
 #include "turns.h"
+#include "partbin.h"
 
 #define MENU_GROUP 16000
 #define MENU_HELP 16017
@@ -26,14 +27,12 @@ int title_intro(void);
 void credits(void);
 void mouse_palette(void far *);
 void reset_level(void);
-void reset_view(int);
 void mark_screen(int);
 unsigned random_word(void);
 int setup_match(void);
 int far_number(Text);
 unsigned far_length(const char far *);
 void draw_text_box(Box);
-void ov53_52(void);
 void ov54_39(void);
 void ov54_3e(void);
 void ov60_57(int);
@@ -95,7 +94,7 @@ void show_menu(void)
         /* Dispatch the choice after the menu is gone. A timeout leaves
            the result at zero, selecting the intro sequence. */
         menu_event(menu_result + CHOICE_OFFSET);
-        ov53_52();
+        configure_bin();
         if (mode == 6) ov60_57(0);
     }
 }
@@ -159,7 +158,7 @@ void menu_event(register unsigned id)
         close_goal_bar();
         init_goal_bar();
         pick_background = 0;
-        ov53_52();
+        configure_bin();
         reset_view(1);
         state_67f7 = 0;
         menu_edit = 1;
@@ -175,7 +174,7 @@ void menu_event(register unsigned id)
         ov54_39();
         menu_result = 1;
         pick_background = 0;
-        ov53_52();
+        configure_bin();
         reset_view(1);
         menu_edit = 0;
         level_state = 0;
@@ -196,7 +195,7 @@ void menu_event(register unsigned id)
         init_goal_bar();
         ov54_39();
         pick_background = 0;
-        ov53_52();
+        configure_bin();
         reset_view(1);
         draw_field(0);
         update_mouse_bounds(0);
@@ -213,7 +212,7 @@ void menu_event(register unsigned id)
             ov80_2a();
             draw_field(0);
         } else {
-            ov53_52();
+            configure_bin();
             reset_view(1);
             mode = 7;
         }
@@ -232,7 +231,7 @@ void menu_event(register unsigned id)
         close_goal_bar();
         init_goal_bar();
         pick_background = 0;
-        ov53_52();
+        configure_bin();
         reset_view(1);
         menu_edit = 1;
         break;

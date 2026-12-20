@@ -1407,6 +1407,66 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 52)
                 linked[start+offset] ^= 1
 
+    def test_parts_bin_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(53, CODE)
+        self.assertEqual(check_segment(self.image, linked, 53), (97, 0))
+        self.assertEqual(check_overlay(self.image, linked, 53), (4724, 142, 32))
+        stub = word(linked, 8) * 16 + 0x453a0
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (22304, 4724, 284, 13))
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(sorted(entries), [m.start() for m in re.finditer(b'\x55\x8b\xec', code)])
+        names = self.map_entries(53)
+        self.assertEqual([names[pos] for pos in entries], [
+            'DRAW_BIN', 'BIN_INPUT', 'EARLIER_TYPE', 'PART_ICON', 'BIN_SHORTCUT',
+            'CAN_PICK_FROM_BIN', 'REMEMBER_BIN_PICK', 'COMMIT_BIN_PICK', 'BIN_EVENT',
+            'RESET_VIEW', 'CONFIGURE_BIN', 'CLOSE_BIN', 'OPEN_BIN'])
+        fixups = unpack_from('<142H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[53].fixups)
+        # Two callbacks point into the resident stub. Eight other non-call
+        # fixups address the inventory order and visible slots in 422B.
+        self.assertEqual({p: word(code, p)//8 for p in fixups if code[p-3] != 0x9a},
+                         {0x50: 53, 0x73: 53, 0x163: 31, 0x92c: 31, 0x953: 31,
+                          0xae8: 31, 0xb4f: 31, 0xb8d: 31, 0xc3f: 31, 0xf21: 31})
+        self.assertEqual((word(code, 0x53), word(code, 0x79)), (0x25, 0x20))
+        # Modes 0–8, controls 11001–11013 and the L/S/Z shortcut aliases.
+        self.assertEqual(unpack_from('<9H', code, 0x32e),
+                         (0x212, 0x22e, 0x250, 0x2f7, 0x2bd, 0x2f7, 0x2d8, 0x2f7, 0x22e))
+        self.assertEqual(unpack_from('<13H', code, 0x89a),
+                         (0x366, 0x36c, 0x49e, 0x473, 0x85d, 0x896, 0x817,
+                          0x85d, 0x37d, 0x495, 0x37d, 0x7d9, 0x85d))
+        shortcuts = unpack_from('<26H', code, 0x1240)
+        self.assertEqual([shortcuts[ord(k)-ord('A')] for k in 'LSZ'], [0x11b0]*3)
+        for pos in (0x85b, 0x86f, 0x88a):
+            self.assertEqual(code[pos], 0xeb)
+            self.assertEqual(pos + 2 + unpack_from('<b', code, pos+1)[0], 0x80e)
+
+    def test_parts_bin_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('parts bin data', 0x4e41a, 0x4e46a)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(unpack_from('<Bh', linked, ds+0x32ca), (5, -1))
+        self.assertEqual(unpack_from('<10H', linked, ds+0x32cd),
+                         (11003, 11004, 11005, 11007, 11008, 11010, 11009, 11011, 11012, 11013))
+        self.assertEqual(unpack_from('<14H', linked, ds+0x32e1),
+                         (11003, 11004, 11013, 11012, 11008, 11007, 11005,
+                          11015, 11010, 11001, 11002, 11011, 11009, 0))
+        self.assertEqual(linked[ds+0x32fd:ds+0x331a], b'PARTSBIN.ITF\0%d\0icons%d.bmp\0\0')
+
+    def test_parts_bin_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 22304
+        for region, offset in [('code', 0x53), ('code', 0x85b), ('code', 0x1240),
+                               ('code', 4723), ('fixups', 4724), ('padding', 5039)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 53 ' + region):
+                    check_overlay(self.image, linked, 53)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -1497,6 +1557,7 @@ class LayoutTests(unittest.TestCase):
             (50, '452A', 0x4a6a0, 0x4a719),
             (51, '4532', 0x4a720, 0x4a75d),
             (52, '4536', 0x4a760, 0x4a798),
+            (53, '453A', 0x4a7a0, 0x4a800),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

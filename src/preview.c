@@ -1,5 +1,6 @@
 /* 1562:209D. Center the selected bitmap on the pointer. */
 #include "field.h"
+#include "partbin.h"
 
 void draw_preview(void)
 {
@@ -9,7 +10,7 @@ void draw_preview(void)
 
     use_full_clip();
     type = current_part->type;
-    bitmap = ov53_2f(type);
+    bitmap = part_icon(type);
     draw_page = game_page;
     x = pointer_x - bitmap->width / 2;
     y = pointer_y - bitmap->height / 2;

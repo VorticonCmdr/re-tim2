@@ -35,7 +35,11 @@ def prepare(work, image, tasm):
         if source.is_file():
             dos_text(work / f'{obj}.C', source.read_text())
             # -Y directs function pointers through the resident overlay stub.
-            command = f'bcc -c -mm -2 -O -G -Z -Y {obj}.c'
+            flags = '-c -mm -2 -O -G -Z -Y'
+            if obj == 'PARTBIN':
+                # The bin target word follows a one-byte color at DS:32CA.
+                flags += ' -a1'
+            command = f'bcc {flags} {obj}.c'
         else:
             dos_text(work / f'{obj}.ASM', source.with_suffix('.asm').read_text())
             command = f'tasm /m3 {obj}.asm'
@@ -242,6 +246,8 @@ def check(work, image):
         ('tooltip data', 0x4e3a4, 0x4e3de),
         ('menu stub', 0x4a760, 0x4a799),
         ('menu data', 0x4e3de, 0x4e41a),
+        ('parts bin stub', 0x4a7a0, 0x4a801),
+        ('parts bin data', 0x4e41a, 0x4e46a),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

@@ -278,7 +278,7 @@ UNITS = {
     39: ('FSTATE', [('fstate', 0x4a160, 0x4a164)]),
 }
 
-OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU'}
+OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU', 53: 'PARTBIN'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -344,17 +344,16 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa},
-    53: {'_ov53_2a': 0x2a, '_ov53_2f': 0x2f, '_ov53_34': 0x34, '_reset_view': 0x4d,
-        '_ov53_48': 0x48, '_ov53_52': 0x52, '_ov53_57': 0x57, '_ov53_5c': 0x5c},
     54: {'_ov54_2f': 0x2f, '_ov54_34': 0x34, '_ov54_39': 0x39, '_ov54_3e': 0x3e},
     55: {'_ov55_6b': 0x6b},
+    57: {'_ov57_25': 0x25},
     60: {'_ov60_4d': 0x4d, '_ov60_57': 0x57},
     63: {'_show_level_text': 0x39, '_ov63_3e': 0x3e},
     64: {'_ov64_89': 0x89},
     65: {'_ov65_48': 0x48, '_ov65_4d': 0x4d, '_ov65_52': 0x52, '_ov65_57': 0x57,
          '_ov65_61': 0x61},
     66: {'_ov66_20': 0x20},
-    67: {'_ov67_52': 0x52, '_ov67_57': 0x57, '_ov67_8e': 0x8e,
+    67: {'_ov67_52': 0x52, '_ov67_57': 0x57, '_ov67_89': 0x89, '_ov67_8e': 0x8e,
          '_overlay_shutdown': 0x93, '_ov67_98': 0x98},
     68: {'_overlay_clear': 0x25, '_overlay_prepare': 0x2a},
     69: {'_ov69_43': 0x43},
@@ -373,9 +372,10 @@ CODE = {
 DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
         '_idle_ticks': 0x49a,
         '_pick_background': 0x49c, '_level_state': 0x49e, '_speed_rating': 0x4a0,
-        '__stklen': 0x4a2, '_outline_style': 0x4a6, '_line_color': 0x4a8,
+        '__stklen': 0x4a2, '_bin_color': 0x4a4, '_outline_style': 0x4a6, '_line_color': 0x4a8,
         '_edit_cursor': 0x4aa, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
-        '_mode': 0x4b4, '_mode_flag': 0x4b8, '_part_types': 0x4ba, '_level_number': 0x30d4,
+        '_mode': 0x4b4, '_bin_mode': 0x4b6, '_mode_flag': 0x4b8,
+        '_part_types': 0x4ba, '_level_number': 0x30d4,
         '_menu_edit': 0x331a, '_elapsed_ticks': 0x3732, '_has_voice': 0x3734,
         '_text_color': 0x4550, '_text_mode': 0x4552, '_port_enabled': 0x4553,
         '_port_left': 0x4554, '_port_right': 0x4556, '_port_top': 0x4558,
@@ -411,7 +411,8 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_view_y': 0x6a41, '_view_w': 0x6a43, '_view_h': 0x6a45, '_saved_x': 0x6a47,
        '_saved_y': 0x6a49, '_sound_id': 0x6a4b, '_player_color': 0x6a4d,
        '_status_color': 0x6a4e, '_saved_cursor': 0x6c17, '_part_mode': 0x6c19,
-       '_origin_x': 0x6c1b, '_origin_y': 0x6c1d, '_pending_frames': 0x6c23,
+       '_origin_x': 0x6c1b, '_origin_y': 0x6c1d, '_grab_x': 0x6c1f, '_grab_y': 0x6c21,
+       '_pending_frames': 0x6c23,
        '_valentines': 0x6c25, '_st_patricks': 0x6c27, '_halloween': 0x6c29,
        '_christmas': 0x6c2b, '_action': 0x6c2d, '_tool': 0x6c2f, '_drag_a': 0x6c31,
        '_drag_b': 0x6c35, '_drag_c': 0x6c39, '_round_index': 0x6c3d, '_score_a': 0x6c3f,
@@ -437,6 +438,9 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_tip_index': 0x73c0, '_tip_x': 0x73c2, '_tip_y': 0x73c6,
        '_tip_w': 0x73ca, '_tip_h': 0x73ce, '_tip_restore': 0x73d2,
        '_tip_pixels': 0x73d4, '_menu_result': 0x73dc, '_menu_description': 0x73de,
+       '_icon_banks': 0x73e0, '_bin_count': 0x73f4, '_bin_group': 0x73f6,
+       '_bin_space': 0x73f8, '_bin_page': 0x73fa, '_bin_height': 0x73fc,
+       '_panel_height': 0x73fe,
        '_widget': 0x7a7f,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
@@ -578,11 +582,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # MENU contributes its initialized tab order and literals
-                # at DS:328E. Link overlays in stub order at this point.
+                # MENU and PARTBIN contribute consecutive data at DS:328E
+                # and DS:32CA. Link overlays in stub order at this point.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x32ca, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x331a, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

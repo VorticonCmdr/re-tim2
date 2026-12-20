@@ -57,7 +57,6 @@ int cursor_mode(int, int);
 WidgetPtr find_widget(int);
 void mouse_update(int, int);
 WidgetPtr find_group(WidgetPtr, int, int);
-Bitmap far *ov53_2f(int);
 Bitmap far *get_bitmap(int, int);
 void blit_bitmap(Bitmap far *, int, int, int);
 void fill_box(int, int, int, int);

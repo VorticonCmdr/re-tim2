@@ -1,6 +1,7 @@
 /* 422B:0180. Resident data shared with the overlays. Each overlay's
    block starts on a paragraph. The records within a block are packed. */
 #include "iface.h"
+#include "partbin.h"
 
 /* Overlays 50, 51 and 52. */
 TextBox control_box = {0};
@@ -44,10 +45,6 @@ int inventory_order[] = {
      -1
 };
 
-typedef struct InventorySlot {
-    int type, count;
-    Rect bounds;
-} InventorySlot;
 InventorySlot inventory_slots[10] = {{0}};
 char inventory_padding[6] = {0};
 
@@ -90,7 +87,6 @@ char progress_padding[1] = {0};
 /* 1120. Overlay 75 registers this widget with add_widget. */
 Widget widget_75 = {0};
 
-typedef char check_inventory_slot[sizeof(InventorySlot) == 12 ? 1 : -1];
 typedef char check_part_choice[sizeof(PartChoice) == 6 ? 1 : -1];
 typedef char check_hint[sizeof(Hint) == 261 ? 1 : -1];
 typedef char check_progress[sizeof(Progress) == 319 ? 1 : -1];

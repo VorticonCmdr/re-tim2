@@ -1,9 +1,9 @@
 /* 1436:0DD9. Free list of 186-byte part records. */
 #include "parts.h"
+#include "partbin.h"
 #include "gameheap.h"
 
 void release_list(PartPtr);
-void reset_view(int);
 void update_view(void);
 void finish_part(PartPtr);
 void detach_part(PartPtr);

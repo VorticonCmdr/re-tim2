@@ -1,5 +1,6 @@
 /* 1436:00AF and 1436:03DA. Near handles and far resource pointers. */
 #include "ems.h"
+#include "partbin.h"
 #include "files.h"
 #include "config.h"
 #include "sound.h"
@@ -140,7 +141,6 @@ void init_game(void)
 
 void release_dialog_resources(void);
 void ov54_39(void);
-void ov53_57(void);
 void clear_parts(void);
 void clear_all(void);
 int free_bitmap(int);
@@ -155,14 +155,14 @@ void cleanup_game(void)
     release_dialog_resources();
     release_dialog_resources();
     ov54_39();
-    ov53_57();
+    close_bin();
     close_goal_bar();
     clear_parts();
     clear_all();
     close_regions();
     if (pool_base)
         game_free(pool_base);
-    ov53_2f(-1);
+    part_icon(-1);
     free_bitmap(handles_bmp);
     free_animation(handles_anm);
     free_font(small_font);

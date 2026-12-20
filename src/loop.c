@@ -1,5 +1,6 @@
 /* 1436:08AB. Playfield setup, the main event loop and two-player turns. */
 #include "sound.h"
+#include "partbin.h"
 #include "events.h"
 
 #define MODE_TWO_PLAYER 2
@@ -19,13 +20,11 @@ void select_default_cursor(void);
 void set_palette(void far *);
 int show_cursor(int);
 void prepare_all(void);
-void ov53_5c(void);
 void ov54_3e(void);
 void mouse_palette(void far *);
 void ov70_2a(void);
 void ov73_39(void);
 void show_menu(void);
-void ov53_34(void);
 int in_playfield(void);
 void notify_control(int);
 void ov70_25(void);
@@ -60,7 +59,7 @@ void setup_playfield(void)
         if (part_types[i]->create)
             part_types[i]->create(0);
     init_goal_bar();
-    ov53_5c();
+    open_bin();
     ov54_3e();
     sound_id = 1000;
     play_sound(sound_id, 0, 0, 1);
@@ -95,7 +94,7 @@ void game_loop(void)
         poll_input();
         cursor_mode(-3, 0);
         if (tool != 9 && !(tool & 0x8000)) {
-            ov53_34();
+            bin_shortcut();
             if (widget && widget->callback && !in_playfield())
                 widget->callback(widget, 0);
             dispatch_events(0, notify_control);

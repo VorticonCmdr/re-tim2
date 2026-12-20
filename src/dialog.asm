@@ -44,7 +44,7 @@ extrn _multiply_long:far
 extrn _near_string:far
 extrn _release_tooltips:far
 extrn _load_tooltips:far
-extrn _ov53_48:far
+extrn _bin_event:far
 extrn _ov54_34:far
 extrn _ov55_6b:far
 extrn _ov75_2f:far
@@ -324,7 +324,7 @@ L0100:
     jmp short L0114
 L010b:
     push si
-    call _ov53_48
+    call _bin_event
     add sp,2
 L0114:
     pop si

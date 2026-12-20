@@ -25,8 +25,9 @@ python3 -B tools/tim2.py --calls
 
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
-use 8086 code generation. The tooltip and menu overlays in 4532 and
-4536 add `-Y` for overlay callbacks. The tables in 211B and far data in
+use 8086 code generation. The tooltip, menu and parts bin overlays in
+4532, 4536 and 453A add `-Y` for overlay callbacks. The parts bin also
+uses `-a1` for byte alignment. The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
 on disk 18 and the resident overlay manager from `OVERLAY.LIB` on disk 20.
@@ -39,7 +40,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For 4521, 452A, 4532 and 4536 it checks the resident
+and the frame data in DGROUP. For 4521, 452A, 4532, 4536 and 453A it checks the resident
 stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -157,12 +158,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/dialog.asm (overlay 50) | 56C20–587CC | 18 | 7,085 |
 | src/tooltip.c (overlay 51) | 58910–59170 | 6 | 2,145 |
 | src/menu.c (overlay 52) | 591E0–59891 | 5 | 1,714 |
-| **Game code segments, including tables** | | **951** | **202,127** |
+| src/partbin.c (overlay 53) | 59970–5ABE3 | 13 | 4,724 |
+| **Game code segments, including tables** | | **964** | **206,851** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **210,316** |
+| **Code segments including overlay and string runtimes** | | | **215,040** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -189,6 +191,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 52 resident stub and entry table | 4A760–4A798 | | 57 |
 | Overlay 52 ordered fixups | 59892–59967 | | 214 |
 | Overlay 52 alignment padding | 59968–5996F | | 8 |
+| Overlay 53 resident stub and entry table | 4A7A0–4A800 | | 97 |
+| Overlay 53 ordered fixups | 5ABE4–5ACFF | | 284 |
+| Overlay 53 alignment padding | 5AD00–5AD1F | | 32 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -198,6 +203,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/dlgdata.c | 4E336–4E3A3 | | 110 |
 | src/tipdata.c and word alignment | 4E3A4–4E3DD | | 58 |
 | src/menu.c tab order and literals | 4E3DE–4E419 | | 60 |
+| src/partbin.c defaults, controls, tab order, literals and alignment | 4E41A–4E469 | | 80 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -216,7 +222,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 436 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 578 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1154,8 +1160,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 22,304 bytes of payload for overlays
-49 through 52. Overlays 53 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 27,344 bytes of payload for overlays
+49 through 53. Overlays 54 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1490,6 +1496,54 @@ An isolated DOSBox-X probe exercised all five routines with synthetic
 widgets and substitutes for external calls. It checked cancellation,
 both sign-in file outcomes, timeout handling, mode selection, two-player
 initialization, hover boundaries and text box parameters.
+
+### Segment 453A is complete
+
+FBOV row 53 describes a 97-byte resident stub at 453A:0000–0060.
+All 13 routines in [partbin.c](src/partbin.c) match with
+`bcc -c -mm -2 -O -G -Z -Y -a1`. Twelve compile entirely from C.
+In `bin_event`, three inline assembly jumps at 085B, 086F and 088A
+preserve the shared return to the menu at 080E. TLINK links the BCC
+object unchanged. The declarations in [partbin.h](src/partbin.h)
+set the stub order.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 005C | `open_bin` |
+| 010F | 0057 | `close_bin` |
+| 0154 | 002A | `earlier_type` |
+| 0191 | 0052 | `configure_bin` |
+| 0340 | 0048 | `bin_event` |
+| 08B4 | 004D | `reset_view` |
+| 0BFA | 0025 | `bin_input` |
+| 0ECF | 0020 | `draw_bin` |
+| 0FEC | 0039 | `can_pick_from_bin` |
+| 1008 | 0043 | `commit_bin_pick` |
+| 1042 | 003E | `remember_bin_pick` |
+| 1064 | 002F | `part_icon` |
+| 111C | 0034 | `bin_shortcut` |
+
+The bin displays up to ten slots at 422B:0422. In modes 1 and 6,
+`reset_view` scans the catalog at 422B:01F0 and filters background
+and seasonal parts. In puzzle mode it groups consecutive parts of
+the same type and excludes the part being dragged. The jump tables
+at 032E, 089A and 1240 select the mode, control and keyboard shortcut.
+
+At DS:32CA the text color byte immediately precedes the target word
+at 32CB. The control IDs, tab order, `PARTSBIN.ITF`, `%d` and
+`icons%d.bmp` follow. A final alignment byte brings the total to 80
+bytes through DS:3319.
+
+The 142 ordered fixups cover 132 far calls, two callbacks and eight
+inventory references. The 5,040-byte payload at 59970–5AD1F contains
+4,724 code bytes, 284 fixup bytes and 32 alignment bytes. Its SHA-256 is
+`f62f4ef13f56fbe6b8922bd43be6830d8dd04480d3748066882a223ca43098ba`.
+
+An isolated DOSBox-X probe exercised all 13 routines with synthetic
+widgets and substitutes for external calls. It checked opening and
+closing the bin, inventory order, two-player picks, icon selection
+and release, paging, a keyboard shortcut, cursor boundaries, drawing
+and confirmation of a return to the menu.
 
 ### Extending the build
 
