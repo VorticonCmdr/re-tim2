@@ -817,9 +817,27 @@ class LayoutTests(unittest.TestCase):
         ds = base + self.image.segments[83].base
         self.assertEqual(linked[ds+0x4288:ds+0x42a0],
                          b'[?:]\0\\\0*.*\0<..>\0>\0\\\0*.*\0')
+
+    def test_file_list_state(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        state = self.image.segments[39]
         self.assertEqual(self.map_entries(39), {0: 'FILE_NAMES'})
-        state = base + self.image.segments[39].base
-        self.assertEqual(linked[state:state+4], bytes(4))
+        start = base + state.base
+        self.assertEqual(linked[start:start+state.end], pack('<HH', 0, 0))
+
+        files = self.image.segments[24]
+        code = linked[base+files.base:base+files.base+files.end]
+        refs = sorted(off for off, para in relocation_records(linked)
+                      if para == files.paragraph and word(code, off) == state.paragraph)
+        self.assertEqual(refs, [0x87, 0x2b4, 0x411, 0x429, 0x440])
+        # Both entry guards OR the offset and segment to test for null.
+        for off in (0x87, 0x411):
+            self.assertEqual(code[off+4:off+13], bytes.fromhex('26a10000 260b060200'))
+        # Save DX:BX, push the pointer for deallocate, then clear both words.
+        self.assertEqual(code[0x2bb:0x2c5], bytes.fromhex('2689160200 26891e0000'))
+        self.assertEqual(code[0x42d:0x437], bytes.fromhex('26ff360200 26ff360000'))
+        self.assertEqual(code[0x444:0x452], bytes.fromhex('26c70602000000 26c70600000000'))
 
     def test_frame_functions(self):
         entries = self.check_function_map(25, 25)

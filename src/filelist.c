@@ -22,7 +22,6 @@ unsigned clear_tags(unsigned);
 unsigned add_tag(unsigned, unsigned, char far *);
 FileList tag_names(unsigned);
 void deallocate(void far *);
-extern FileList far file_names;
 
 FileList list_files(const char far *path, const char far *mask, register unsigned flags)
 {

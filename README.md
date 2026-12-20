@@ -731,10 +731,8 @@ drive probe uses inline assembly. Paths retain the original 80-byte near
 buffers. Borland's `remove` and `unlink` have identical code in `CM.LIB`,
 so the name chosen for the runtime entry at 0000:2036 is inferred.
 
-The file picker stores names in tag group 5FC2. It rejects a second list
-until the first is released. [fstate.c](src/fstate.c) defines the four-byte
-far pointer at 44D6:0000 with `-zR_FARDATA -zTFAR_DATA -zS -a1`. The
-verifier also checks all 24 bytes of literals at DS:4288 through DS:429F,
+The file picker tracks the active list in [segment 44D6](#segment-44d6-is-complete).
+The verifier also checks all 24 bytes of literals at DS:4288 through DS:429F,
 including the repeated path separator and wildcard.
 
 ### Segment 3AD7 is complete
@@ -1093,6 +1091,24 @@ and six from `draw_edit` in [editbox.c](src/editbox.c). At 226E:0605,
 [edit_goal](src/goalbar.c) loads 44D4 once to check both the focus and
 text counters. The tests also check seven fixups in the original
 `paint_editor` routine in overlay 50. That overlay remains unrecovered.
+
+### Segment 44D6 is complete
+
+FBOV entry 39 spans 44D6:0000 through 44D6:0003 inclusive. All four
+bytes match and the segment contains no MZ relocation records. Its SHA-256
+is `df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119`.
+
+BCC compiles [fstate.c](src/fstate.c) with
+`-zC_TEXT -zR_FARDATA -zTFAR_DATA -zS -a1`. The [file_names](src/files.h)
+far pointer starts with both its offset and segment set to zero.
+[tag_names](src/tags.c) builds a null-terminated array of far pointers
+to the strings owned by tag group 5FC2.
+
+The [tests](tools/test_rebuild.py) check all five references from
+[3A7F](src/filelist.c). At 0087 and 02B4, `list_files` checks for an
+outstanding list and saves the new pointer if the slot was free. At 0411,
+0429 and 0440, `free_file_list` checks the pointer, passes it to
+`deallocate` after clearing the tags, and resets both words to zero.
 
 ### Extending the build
 
