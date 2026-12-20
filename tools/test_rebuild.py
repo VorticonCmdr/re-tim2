@@ -49,9 +49,11 @@ class LayoutTests(unittest.TestCase):
             (18, (0x30fc, 0xc, 0x26f7), (9963, 308)),
             (19, (0x336b, 7, 0x666), (1631, 50)),
             (20, (0x33d1, 6, 0x2123), (8477, 130)),
+            (21, (0x35e3, 3, 0xbd7), (3028, 68)),
             (33, (0x4441, 0, 0x7f), (127, 0)),
             (34, (0x4449, 0, 0xe), (14, 0)),
             (35, (0x444a, 0, 0x40c), (1036, 6)),
+            (36, (0x448b, 0, 0xe), (14, 0)),
         ]:
             with self.subTest(index=index):
                 seg = self.image.segments[index]
@@ -417,13 +419,45 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(word(linked, ptr+2), 0x33d1)
             self.assertEqual(entries[word(linked, ptr)], name)
 
+    def test_animation_functions(self):
+        entries = self.check_function_map(21, 10)
+        calls = [off for _, seg, off in self.image.calls() if seg == 0x35e3]
+        self.assertEqual(len(calls), 303)
+        self.assertEqual({off: entries[off] for off in calls}, {
+            0x003: 'LOAD_ANIMATION', 0x178: 'FREE_ANIMATION', 0x1dd: 'DRAW_ANIM',
+            0x309: 'FRAME_END', 0x371: 'ANIM_START', 0x3ec: 'ANIM_BOUNDS',
+        })
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        start = word(linked, 8) * 16 + self.image.segments[21].base
+        # load_animation passes a far eviction callback to add_resource.
+        self.assertEqual(linked[start+0x44:start+0x48], b'\x68\xe3\x35\x68')
+        self.assertEqual(entries[word(linked, start+0x48)], 'EVICT_ANIMATION')
+        for site, name in [(0x12a, 'ANIMATION_BITMAPS'), (0x1ee, 'ANIMATION_DATA'),
+                           (0x2b7, 'DRAW_COMMANDS'), (0x2ea, 'DRAW_ANIM')]:
+            self.assertEqual(linked[start+site-1:start+site+1], b'\x0e\xe8')
+            target = (site + 3 + word(linked, start+site+1)) & 0xffff
+            self.assertEqual(entries[target], name)
+        # Commands 2..6 draw a bitmap, box or line, play sound or stop sound.
+        self.assertEqual(linked[start+0x6c6:start+0x6d0],
+                         pack('<5H', 0x4d4, 0x569, 0x5f5, 0x66f, 0x686))
+
+    def test_animation_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('anim tags', 0x4f39e, 0x4f3ad)])
+        base = word(linked, 8) * 16
+        ds = base + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x424e:ds+0x425d], b'TAG:\0ANM:\0TAG:\0')
+        sizes = base + self.image.segments[36].base
+        self.assertEqual(self.map_entries(36), {0: 'COMMAND_WORDS'})
+        self.assertEqual(linked[sizes:sizes+14], pack('<7H', 1, 1, 6, 7, 6, 2, 2))
+
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
         for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
-                                 (20, 0x33d1), (35, 0x444a)]:
+                                 (20, 0x33d1), (21, 0x35e3), (35, 0x444a)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -448,9 +482,11 @@ class LayoutTests(unittest.TestCase):
             (18, '30FC', 0x363cc, 0x38ab6),
             (19, '336B', 0x38ab7, 0x39115),
             (20, '33D1', 0x39116, 0x3b232),
+            (21, '35E3', 0x3b233, 0x3be06),
             (33, '4441', 0x49810, 0x4988e),
             (34, '4449', 0x49890, 0x4989d),
             (35, '444A', 0x498a0, 0x49cab),
+            (36, '448B', 0x49cb0, 0x49cbd),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

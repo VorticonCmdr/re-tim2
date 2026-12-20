@@ -60,10 +60,10 @@ Bitmap far *get_bitmap(int, int);
 void blit_bitmap(Bitmap far *, int, int, int);
 void fill_box(int, int, int, int);
 void stipple_rect(int, int, int, int, int);
-void draw_anim(int, int, int, int, int);
+int draw_anim(int, int, int, int, int);
 int anim_start(int, int);
 int frame_end(int, int);
-void anim_bounds(int, int, Rect far *);
+int anim_bounds(int, int, Rect far *);
 int rope_slack(PartPtr, Rope *, int);
 
 int show_dialog(int, unsigned, unsigned, unsigned, int);

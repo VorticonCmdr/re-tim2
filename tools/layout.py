@@ -6,6 +6,7 @@ from struct import pack
 # TLINK emits relocations in reverse order per OMF data record. Their
 # boundaries help identify compilation units in 1436, 1562, 1A31, 1FAD, 226E and 2354.
 SOURCES = {
+    'anim': ('anim', 'animdraw', 'animread'),
     'mouse': ('mouse', 'mupdate', 'mkeys', 'mcursor'),
     'main': ('main', 'init', 'startup'),
     'input': ('input', 'redraw', 'frame'),
@@ -170,12 +171,14 @@ UNITS = {
         ('style', 0x3adec, 0x3b047),
         ('textdraw', 0x3b047, 0x3b233),
     ]),
+    21: ('ANIM', [('anim', 0x3b233, 0x3be07)]),
     33: ('MSTATE', [('mstate', 0x49810, 0x4988f)]),
     34: ('CHSTATE', [('chstate', 0x49890, 0x4989e)]),
     35: ('TSTATE', [
         ('tstate', 0x498a0, 0x49c90),
         ('defstyle', 0x49c90, 0x49cac),
     ]),
+    36: ('ANIMSIZE', [('animsize', 0x49cb0, 0x49cbe)]),
 }
 
 # Publics for missing modules only. New definitions must replace their labels.
@@ -209,16 +212,16 @@ CODE = {
         '_open_video': 0x5dc2, '_stop_video': 0x5ef7, '_restore_video': 0x5f0c,
         '_use_font': 0x4d27, '_measure_text': 0x4e9e, '_measure_char': 0x531a,
         '_read_font': 0x6ebb, '_discard_font': 0x723a,
-        '_open_bank': 0x69e3, '_close_bank': 0x6e6d},
+        '_open_bank': 0x69e3, '_find_chunk': 0x6a7f, '_close_bank': 0x6e6d},
     5: {'_init_memory': 0x4, '_allocate': 0x137, '_deallocate': 0x29c},
     6: {'_init_1358': 0x4, '_close_1358': 0x121,
         '_add_resource': 0x224, '_remove_resource': 0x450, '_find_resource': 0x598,
         '_resource_name': 0x739, '_resource_index': 0x847, '_resource_refs': 0xa00,
+        '_lock_resource': 0x6bd, '_unlock_resource': 0x6f6, '_set_resource_data': 0x917,
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
-    21: {'_load_animation': 0x3, '_free_animation': 0x178, '_draw_anim': 0x1dd,
-        '_frame_end': 0x309, '_anim_start': 0x371, '_anim_bounds': 0x3ec},
-    22: {'_translate_key': 0x2582, '_init_events': 0x7, '_close_events': 0x121, '_add_widget': 0xb45,
+    22: {'_tag_name': 0x6db, '_clear_tags': 0x750, '_read_tags': 0x7cb, '_tag_names': 0x97b,
+        '_translate_key': 0x2582, '_init_events': 0x7, '_close_events': 0x121, '_add_widget': 0xb45,
         '_remove_widget': 0xd52, '_find_widget': 0xf43, '_enable_widget': 0xf99,
         '_event_101c': 0x101c, '_dispatch_events': 0x1093, '_draw_widgets': 0x1315,
         '_find_group': 0x141f, '_position_caret': 0x14c5, '_widget_order': 0x15ec,
@@ -329,7 +332,7 @@ BSS = {'_probing_cd': 0x64e2, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_polling_buttons': 0x803a, '_painting_cursor': 0x803c, '_saved_port': 0x803e,
        '_saved_left': 0x8040, '_saved_right': 0x8042, '_saved_top': 0x8044, '_saved_bottom': 0x8046,
        '_saved_work': 0x8048, '_saved_draw': 0x804a, '_cursor_x': 0x804c, '_cursor_y': 0x804e,
-       '_key_motion': 0x805c, '_active_font': 0x8076,
+       '_key_motion': 0x805c, '_active_font': 0x8076, '_anim_retry': 0x8078,
        '_mouse_x': 0x8050, '_mouse_y': 0x8052, '_pointer_x': 0x8054,
        '_pointer_y': 0x8056, '_buttons': 0x8058, '_other_buttons': 0x805a, '_key_code': 0x805e,
        '_scan_code': 0x8060, '_key_down': 0x8062, '_modifiers': 0x8064,
@@ -433,6 +436,6 @@ def generate(work, image):
         ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
     ])
     objects.insert(1, 'PREFIX')
-    specs.append(('_DATA', 'DATA', 0x61a6-0x424e, {}))
+    specs.append(('_DATA', 'DATA', 0x61a6-0x425e, {}))
     flush()
     return objects

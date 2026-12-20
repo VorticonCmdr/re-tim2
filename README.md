@@ -24,11 +24,11 @@ python3 -B tools/tim2.py --calls
 
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The tables in 211B and far data in
-4441, 4449 and 444A use additional compiler options described below.
+4441, 4449, 444A and 448B use additional compiler options described below.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. For the twelve complete code segments
-and three far data segments, it checks the entire byte range and
+locations of DOS relocation words. For the thirteen complete code segments
+and four far data segments, it checks the entire byte range and
 the encoding and order of each relocation record. A mismatch fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
@@ -92,11 +92,15 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/textlay.c | 3A05D–3ADEB | 9 | 3,471 |
 | src/style.c | 3ADEC–3B046 | 3 | 603 |
 | src/textdraw.c | 3B047–3B232 | 6 | 492 |
-| **Game code segments, including tables** | | **673** | **137,920** |
+| src/anim.c | 3B233–3B6CC | 7 | 1,178 |
+| src/animdraw.c and switch table | 3B6CD–3B8FF | 1 | 563 |
+| src/animread.c | 3B900–3BE06 | 2 | 1,287 |
+| **Game code segments, including tables** | | **683** | **140,948** |
 | src/mstate.c | 49810–4988E | | 127 |
 | src/chstate.c | 49890–4989D | | 14 |
 | src/tstate.c | 498A0–49C8F | | 1,008 |
 | src/defstyle.c | 49C90–49CAB | | 28 |
+| src/animsize.c | 49CB0–49CBD | | 14 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
@@ -107,9 +111,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | Lower display height, callback guard and screenshot strings | 4F232–4F241 | | 16 |
 | Chunk placeholder, configuration defaults, driver tables and strings | 4F242–4F394 | | 339 |
 | String table and font file modes | 4F396–4F39C | | 7 |
+| Animation chunk tags | 4F39E–4F3AC | | 15 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 1,953 relocation sites in the partial link match. The Borland startup
+All 2,021 relocation sites in the partial link match. The Borland startup
 data still has a one-byte copyright year difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. Those masked matches are excluded from the totals above.
@@ -522,6 +527,40 @@ cached layout and 25 style slots. [defstyle.c](src/defstyle.c) supplies
 the default callbacks at 444A:03F0. Compiling it separately keeps all
 six far pointer relocations in one OMF record and reproduces their
 original order. Both objects use `-zRTSTATE_TEXT -zTCODE -zS -a1`.
+
+### Segment 35E3 is complete
+
+FBOV index 21 spans 35E3:0003 through 35E3:0BD6 inclusive. All 10
+routines, 3,028 bytes and 68 ordered MZ relocation records match.
+The original and rebuilt segment have SHA-256
+`416c53cc8ffbef62b2a9c31bfee165830aa2ca41f3da1266b3c8654fc7e2d4ba`.
+
+| Entry | Source | Behavior |
+| --- | --- | --- |
+| 35E3:0003 | [anim.c](src/anim.c) | Register an animation and load bitmap names from the tag list |
+| 35E3:00FE | anim.c | Evict cached frames and release their bitmaps |
+| 35E3:0178 | anim.c | Drop a reference and remove the resource on final release |
+| 35E3:01DD | anim.c | Select and mirror a frame, lock it while drawing and retry once on bitmap error 7 |
+| 35E3:0309 | anim.c | Find a marker ID by logical frame index |
+| 35E3:0371 | anim.c | Find a frame by marker ID or return the frame count for ID −1 |
+| 35E3:03EC | anim.c | Return the selected frame's bounding rectangle |
+| 35E3:049D | [animdraw.c](src/animdraw.c) | Draw bitmaps, boxes and lines and start or stop sounds |
+| 35E3:06D0 | [animread.c](src/animread.c) | Load animation data on demand and resolve bitmap IDs to handles |
+| 35E3:0B03 | animread.c | Collect distinct bitmap handles for release |
+
+BCC compiles the three C files together as `ANIM.OBJ`. An explicit
+`(void)0` in the default case preserves the two-byte jump at 35E3:0695
+after the stop-sound command. The original vertical flip for a filled
+box subtracts the box width from the reflected Y coordinate.
+
+The loader checks the `TB` signature and accepts versions through 1001.
+One allocation holds the header, optional frame order, frame descriptors,
+markers and command words. The order can refer to the same frame more
+than once. The strings at DS:424E are `TAG:`, `ANM:` and `TAG:`.
+
+FBOV index 36 covers 14 bytes at 448B:0000 through 448B:000D.
+[animsize.c](src/animsize.c) supplies the seven command lengths in
+words, including each opcode. It uses `-zRANIMSIZE_TEXT -zTCODE -zS -a1`.
 
 ### Extending the build
 
