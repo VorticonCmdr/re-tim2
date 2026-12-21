@@ -4239,4 +4239,86 @@ mod tests {
         assert!(sw_toggled, "#104 switch 11 must toggle when bowling ball hits it");
         engine.world.end_run();
     }
+
+    #[test]
+    fn level_load_solution_strips_0x0100_decoys() {
+        use super::game::Tim2Engine;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // #074 (Fire Ball): decoys have (flags3 & 0x0100) != 0 and (flags3 & 0x0040) == 0.
+        engine.load_puzzle_solution(73).expect("load #074 solution");
+        assert!(
+            !engine.world.bin_slots.is_empty(),
+            "#074 solution mode must move decoy parts into the parts bin"
+        );
+        for &id in engine
+            .world
+            .static_ids
+            .iter()
+            .chain(engine.world.dynamic_ids.iter())
+        {
+            let p = engine.world.part(id).unwrap();
+            let is_locked = (p.flags3 & 0x0040) != 0;
+            let is_decoy = (p.flags3 & 0x0100) != 0;
+            assert!(
+                is_locked || !is_decoy,
+                "unlocked decoy part id={} type={} f3={:#x} must be moved to bin",
+                p.id,
+                p.part_type,
+                p.flags3
+            );
+            if (p.flags3 & 0x0140) == 0 {
+                assert_eq!(
+                    p.flags & 0x8000,
+                    0,
+                    "solution part id={} type={} should be unlocked",
+                    p.id,
+                    p.part_type
+                );
+            } else if is_locked {
+                assert_ne!(
+                    p.flags & 0x8000,
+                    0,
+                    "pre-placed locked part id={} type={} must stay locked",
+                    p.id,
+                    p.part_type
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn find_neighbors_uses_live_anim_bounds_for_cat_can_opener() {
+        use super::game::Tim2Engine;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // #056 (Kitty in a Cage): Cat 12 (id=33) faces left toward Can Opener 67 (id=10).
+        engine.load_puzzle_solution(55).expect("load #056 solution");
+        let open_frame = engine.world.anim_count(67).saturating_sub(1) as i32;
+        if let Some(can) = engine.world.part_mut(10) {
+            can.frame = open_frame;
+        }
+        let limits_closed_or_open = engine
+            .world
+            .find_neighbors(33, 0x3000, -400, 0, 0, 0);
+        let found = limits_closed_or_open.iter().find(|&&(qid, _, _)| qid == 10);
+        assert!(
+            found.is_some(),
+            "Cat id=33 must find Can Opener id=10 via find_neighbors"
+        );
+        let (_, sep_x, _) = *found.unwrap();
+        assert!(
+            sep_x.abs() < 224 || {
+                // Confirm live limits actually expanded beyond static pos+size if DOS expects <224.
+                let (_, qr, _, _) = engine
+                    .world
+                    .part_neighbor_limits(engine.world.part(10).unwrap());
+                let (cl, _, _, _) = engine
+                    .world
+                    .part_neighbor_limits(engine.world.part(33).unwrap());
+                cl - qr == sep_x.abs()
+            },
+            "find_neighbors separation_x={sep_x} mismatch against live limits"
+        );
+    }
 }

@@ -489,26 +489,20 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
             }
 
-            // Ground vision: look ahead 400px for Mouse (42), Fish Tank (15), open Can (67).
+            // Ground vision: look ahead 400px using exact DOS `find_neighbors` (`src/behavior/type12.c:442-645`).
             if (flags & 1) == 0 || (frame >= s_scared[di] && frame < s_run[di]) {
                 return;
             }
             let flipped = (flags2 & 0x10) != 0;
-            let (x0, x1) = if flipped { (pos.0 - 400, pos.0) } else { (pos.0, pos.0 + 400) };
+            let (left, right) = if flipped { (-400, 0) } else { (0, 400) };
             let c_pos = world.part(id).map(|p| p.pos).unwrap_or(pos);
-            let w = world.part(id).map(|p| p.size.0.max(p.default_size.0)).unwrap_or(44);
-            let h = world.part(id).map(|p| p.size.1.max(p.default_size.1)).unwrap_or(32);
-            let nearby = world.find_in_box(Some(id), 0x3000, x0, c_pos.1 - 8, x1 + w, c_pos.1 + h + 8);
+            let nearby = world.find_neighbors(id, 0x3000, left, right, 0, 0);
             let (s_broken_15, _) = fish_frames(world);
-            for vid in nearby {
-                let (vtype, vpos, vframe, vw) = match world.part(vid) {
-                    Some(v) => (v.part_type, v.pos, v.frame, v.size.0.max(v.default_size.0)),
+            let open_can_67 = world.anim_count(67).saturating_sub(1) as i32;
+            for (vid, sep_x, _sep_y) in nearby {
+                let (vtype, vpos, vframe) = match world.part(vid) {
+                    Some(v) => (v.part_type, v.pos, v.frame),
                     None => continue,
-                };
-                let sep_x = if flipped {
-                    (c_pos.0 - (vpos.0 + vw)).max(0)
-                } else {
-                    (vpos.0 - (c_pos.0 + w)).max(0)
                 };
                 let mut threshold: i32 = -1;
                 match vtype {
@@ -540,24 +534,24 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         threshold = if vframe >= s_broken_15 { 292 } else { 96 };
                     }
                     67 => {
-                        if vframe == 35 {
+                        if vframe == open_can_67 {
                             threshold = 224;
                         }
                     }
                     _ => {}
                 }
-                if threshold >= 0 && sep_x < threshold && frame < s_scared[di] {
+                if threshold >= 0 && sep_x.abs() < threshold && frame < s_scared[di] {
                     let step = if flipped { -44 } else { 44 };
                     if let Some(p) = world.part_mut(id) {
                         p.span_a[0] = 0;
                         p.pos.0 = c_pos.0 + step;
-                        p.sync_fixed_from_pos();
+                        p.fixed_x = p.pos.0 << 9;
                     }
                     if world.check_overlap(id) {
                         if let Some(p) = world.part_mut(id) {
                             p.pos.0 = c_pos.0;
                             p.frame = 0;
-                            p.sync_fixed_from_pos();
+                            p.fixed_x = p.pos.0 << 9;
                         }
                     } else if let Some(p) = world.part_mut(id) {
                         p.frame = s_run[di];

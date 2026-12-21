@@ -15,6 +15,13 @@ pub enum ResizeEdge {
     Bottom,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LevelLoadMode {
+    Puzzle,
+    Workshop,
+    Solution,
+}
+
 #[derive(Clone, Debug)]
 pub struct BinSlot {
     pub part_type: u16,
@@ -286,6 +293,140 @@ impl SimWorld {
 
     /// Matching `src/nearby.c` / `find_in_box` / `find_neighbors`.
     /// `list_mask`: `0x1000` = dynamic, `0x2000` = static, `0x3000` = both.
+    fn use_default_bounds(&self, p: &Part) -> bool {
+        match p.part_type {
+            6 => {
+                let s6 = self.anim_start(6, 6);
+                p.frame < s6 && p.frame != 0
+            }
+            12 => {
+                let s_idle1 = self.anim_start(12, 9);
+                let side = usize::from(p.frame >= s_idle1);
+                let lo = self.anim_start(12, if side == 0 { 8 } else { 11 });
+                let hi = self.anim_start(12, if side == 0 { 5 } else { 10 });
+                p.frame >= lo && p.frame < hi
+            }
+            42 => {
+                let split = self.anim_start(42, 10);
+                let side = usize::from(p.frame >= split);
+                let lo = self.anim_start(42, if side == 0 { 9 } else { 14 });
+                p.frame >= lo
+            }
+            _ => false,
+        }
+    }
+
+    /// Live bounds matching `GET_LIMITS` (`src/search.c:9-16`) and `finish_part` (`src/clone.c:114-136`).
+    pub fn part_neighbor_limits(&self, p: &Part) -> (i32, i32, i32, i32) {
+        if self.use_default_bounds(p) {
+            return (
+                p.pos.0,
+                p.pos.0 + p.default_size.0,
+                p.pos.1,
+                p.pos.1 + p.default_size.1,
+            );
+        }
+        let fb = self.anim_frame_bounds(p.part_type, p.frame);
+        let (sw, sh) = match p.part_type {
+            8 | 10 | 76 => (0, 0),
+            1 | 2 | 5 | 46 | 48 | 56 | 60 | 82 | 83 | 84 | 85 | 97 | 99 | 100 | 101 | 102
+            | 111 | 112 | 113 | 118 | 121 | 122 | 123 | 124 | 125 | 126 | 127 | 203 | 205
+            | 271 | 280 => {
+                if p.default_size.0 > 0 || p.default_size.1 > 0 {
+                    p.default_size
+                } else {
+                    p.size
+                }
+            }
+            _ => fb.map(|(_, _, w, h)| (w, h)).unwrap_or(p.size),
+        };
+        let ext = if matches!(p.part_type, 4 | 7 | 57 | 58 | 71 | 88) {
+            (sw, sh)
+        } else {
+            p.extent
+        };
+        let (mut dx, mut dy) = p.pos;
+        if self.anim_count(p.part_type) > 0 {
+            if let Some((rx, ry, _, _)) = fb {
+                dx += if (p.flags2 & 0x10) != 0 {
+                    ext.0 - rx - sw
+                } else {
+                    rx
+                };
+                dy += if (p.flags2 & 0x20) != 0 {
+                    ext.1 - ry - sh
+                } else {
+                    ry
+                };
+            }
+        }
+        (dx, dx + sw, dy, dy + sh)
+    }
+
+    /// Ported verbatim from `src/search.c:find_neighbors`.
+    /// Returns `(neighbor_id, separation_x, separation_y)` in DOS head-inserted order.
+    pub fn find_neighbors(
+        &self,
+        id: PartId,
+        list_mask: u16,
+        left: i32,
+        right: i32,
+        top: i32,
+        bottom: i32,
+    ) -> Vec<(PartId, i32, i32)> {
+        let Some(p) = self.part(id) else {
+            return Vec::new();
+        };
+        let (l, r, t, b) = self.part_neighbor_limits(p);
+        let check_static = (list_mask & 0x2000) != 0;
+        let check_dyn = (list_mask & 0x1000) != 0;
+        let iter_static = self.static_ids.iter().filter(|_| check_static);
+        let iter_dyn = self.dynamic_ids.iter().filter(|_| check_dyn);
+        let mut out = Vec::new();
+        for &qid in iter_static.chain(iter_dyn) {
+            if qid == id {
+                continue;
+            }
+            let Some(q) = self.part(qid) else {
+                continue;
+            };
+            if (q.flags2 & 0x2000) != 0 || (q.flags3 & 0x4000) != 0 {
+                continue;
+            }
+            if matches!(q.part_type, 8 | 10 | 76 | 49) {
+                continue;
+            }
+            let (ql, qr, qt, qb) = self.part_neighbor_limits(q);
+            let mut dx = qr - l;
+            if dx < left {
+                continue;
+            }
+            let low = if dx >= 0 { -1 } else { dx };
+            let dist_x = ql - r;
+            if dist_x > right {
+                continue;
+            }
+            let high = if dist_x <= 0 { 1 } else { dist_x };
+            dx = if dist_x.abs() < dx.abs() { high } else { low };
+
+            let mut dy = qb - t;
+            if dy < top {
+                continue;
+            }
+            let low = if dy >= 0 { -1 } else { dy };
+            let dist_y = qt - b;
+            if dist_y > bottom {
+                continue;
+            }
+            let high = if dist_y <= 0 { 1 } else { dist_y };
+            dy = if dist_y.abs() < dy.abs() { high } else { low };
+
+            out.push((qid, dx, dy));
+        }
+        out.reverse();
+        out
+    }
+
     pub fn find_in_box(
         &self,
         exclude: Option<PartId>,
@@ -445,9 +586,78 @@ impl SimWorld {
         anims: &HashMap<u16, AnimAsset>,
         puzzle_mode: bool,
     ) {
+        let mode = if puzzle_mode {
+            LevelLoadMode::Puzzle
+        } else {
+            LevelLoadMode::Workshop
+        };
+        self.load_level_with_mode(level, anims, mode);
+    }
+
+    /// Load a parsed `.LEV` file using DOS `mode == 9` semantics (`src/level.c:516`):
+    /// solution parts (`!(flags3 & 0x0140)`) stay unlocked on the playfield, locked parts
+    /// (`flags3 & 0x0040`) stay locked, and extra/decoy parts (`(flags3 & 0x0100) != 0 &&
+    /// (flags3 & 0x0040) == 0`) are moved to the parts bin.
+    pub fn load_level_solution(&mut self, level: &LevelData, anims: &HashMap<u16, AnimAsset>) {
+        self.load_level_with_mode(level, anims, LevelLoadMode::Solution);
+    }
+
+    fn move_parts_to_bin(&mut self, mut to_bin: Vec<PartId>) {
+        // If any pulley is unlocked, also remove the rope attached to it (`src/level.c:518-537`).
+        let mut extra_ropes: Vec<PartId> = Vec::new();
+        for &id in &to_bin {
+            if let Some(p) = self.part(id) {
+                if p.part_type == PULLEY {
+                    if let Some(r) = &p.ropes[1] {
+                        if !to_bin.contains(&r.owner) && !extra_ropes.contains(&r.owner) {
+                            extra_ropes.push(r.owner);
+                        }
+                    }
+                }
+            }
+        }
+        to_bin.extend(extra_ropes);
+
+        // Also remove any belt/rope referencing an unlocked part going to the bin.
+        let mut dangling: Vec<PartId> = Vec::new();
+        for p in &self.parts {
+            if to_bin.contains(&p.id) {
+                continue;
+            }
+            if p.part_type == BELT {
+                if let Some(b) = &p.belt {
+                    if b.first.map(|f| to_bin.contains(&f)).unwrap_or(false)
+                        || b.last.map(|l| to_bin.contains(&l)).unwrap_or(false)
+                    {
+                        dangling.push(p.id);
+                    }
+                }
+            } else if matches!(p.part_type, ROPE | 76) {
+                if let Some(r) = &p.ropes[0] {
+                    if r.first.map(|f| to_bin.contains(&f)).unwrap_or(false)
+                        || r.last.map(|l| to_bin.contains(&l)).unwrap_or(false)
+                    {
+                        dangling.push(p.id);
+                    }
+                }
+            }
+        }
+        to_bin.extend(dangling);
+
+        for id in to_bin {
+            self.return_part_to_bin(id);
+        }
+    }
+
+    fn load_level_with_mode(
+        &mut self,
+        level: &LevelData,
+        anims: &HashMap<u16, AnimAsset>,
+        mode: LevelLoadMode,
+    ) {
         self.clear();
         self.set_anim_meta(anims);
-        self.workshop_mode = !puzzle_mode;
+        self.workshop_mode = mode == LevelLoadMode::Workshop;
         self.name = level.name.clone();
         self.goal_text = level.goal.clone();
         self.air_density = level.air_density as i32;
@@ -603,77 +813,60 @@ impl SimWorld {
             }
         }
 
-        // Separate unlocked parts into the parts bin in puzzle mode (`src/level.c:setup_puzzle`).
-        if puzzle_mode {
-            // First mark EVERY loaded part as locked (`0x8000`). All parts remaining on
-            // the playfield keep this lock flag so players cannot move pre-placed parts.
-            for p in &mut self.parts {
-                p.flags |= 0x8000;
-            }
-            let mut to_bin: Vec<PartId> = Vec::new();
-            let all_ordered: Vec<PartId> = self
-                .static_ids
-                .iter()
-                .chain(self.dynamic_ids.iter())
-                .copied()
-                .collect();
-            for id in &all_ordered {
-                let Some(p) = self.part(*id) else { continue };
-                if (p.flags3 & 0x0040) != 0 {
-                    continue;
+        // Separate unlocked/decoy parts into the parts bin (`src/level.c:setup_puzzle`).
+        match mode {
+            LevelLoadMode::Puzzle => {
+                // First mark EVERY loaded part as locked (`0x8000`). All parts remaining on
+                // the playfield keep this lock flag so players cannot move pre-placed parts.
+                for p in &mut self.parts {
+                    p.flags |= 0x8000;
                 }
-                to_bin.push(*id);
+                let mut to_bin: Vec<PartId> = Vec::new();
+                let all_ordered: Vec<PartId> = self
+                    .static_ids
+                    .iter()
+                    .chain(self.dynamic_ids.iter())
+                    .copied()
+                    .collect();
+                for id in &all_ordered {
+                    let Some(p) = self.part(*id) else { continue };
+                    if (p.flags3 & 0x0040) != 0 {
+                        continue;
+                    }
+                    to_bin.push(*id);
+                }
+                self.move_parts_to_bin(to_bin);
             }
-            // If any pulley is unlocked, also remove the rope attached to it (`src/level.c:518-537`).
-            let mut extra_ropes: Vec<PartId> = Vec::new();
-            for &id in &to_bin {
-                if let Some(p) = self.part(id) {
-                    if p.part_type == PULLEY {
-                        if let Some(r) = &p.ropes[1] {
-                            if !to_bin.contains(&r.owner) && !extra_ropes.contains(&r.owner) {
-                                extra_ropes.push(r.owner);
-                            }
+            LevelLoadMode::Solution => {
+                for p in &mut self.parts {
+                    p.flags |= 0x8000;
+                }
+                let mut to_bin: Vec<PartId> = Vec::new();
+                let all_ordered: Vec<PartId> = self
+                    .static_ids
+                    .iter()
+                    .chain(self.dynamic_ids.iter())
+                    .copied()
+                    .collect();
+                for id in all_ordered {
+                    let Some(p) = self.part(id) else { continue };
+                    if (p.flags3 & 0x0140) == 0 {
+                        if let Some(pm) = self.part_mut(id) {
+                            pm.flags &= !0x8000;
                         }
+                    } else if (p.flags3 & 0x0040) == 0 {
+                        to_bin.push(id);
                     }
                 }
+                self.move_parts_to_bin(to_bin);
             }
-            to_bin.extend(extra_ropes);
-
-            // Also remove any belt/rope referencing an unlocked part going to the bin.
-            let mut dangling: Vec<PartId> = Vec::new();
-            for p in &self.parts {
-                if to_bin.contains(&p.id) {
-                    continue;
+            LevelLoadMode::Workshop => {
+                // Workshop mode: unlock everything and provide full catalog bin.
+                for p in &mut self.parts {
+                    p.flags &= !0x8000;
                 }
-                if p.part_type == BELT {
-                    if let Some(b) = &p.belt {
-                        if b.first.map(|f| to_bin.contains(&f)).unwrap_or(false)
-                            || b.last.map(|l| to_bin.contains(&l)).unwrap_or(false)
-                        {
-                            dangling.push(p.id);
-                        }
-                    }
-                } else if matches!(p.part_type, ROPE | 76) {
-                    if let Some(r) = &p.ropes[0] {
-                        if r.first.map(|f| to_bin.contains(&f)).unwrap_or(false)
-                            || r.last.map(|l| to_bin.contains(&l)).unwrap_or(false)
-                        {
-                            dangling.push(p.id);
-                        }
-                    }
-                }
+                self.rebuild_workshop_bin();
             }
-            to_bin.extend(dangling);
-
-            for id in to_bin {
-                self.return_part_to_bin(id);
-            }
-        } else {
-            // Workshop mode: unlock everything and provide full catalog bin.
-            for p in &mut self.parts {
-                p.flags &= !0x8000;
-            }
-            self.rebuild_workshop_bin();
         }
 
         // Update gear meshing, belts, ropes, and laser beams.

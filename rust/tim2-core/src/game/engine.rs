@@ -318,6 +318,53 @@ impl Tim2Engine {
         Ok(())
     }
 
+    /// Load a puzzle using DOS `mode == 9` solution semantics (`src/level.c:516`),
+    /// stripping extra/decoy parts (`(flags3 & 0x0100) != 0 && (flags3 & 0x0040) == 0`) into the bin.
+    pub fn load_puzzle_solution(&mut self, index: usize) -> Result<(), String> {
+        let idx = index.min(TOTAL_PUZZLES - 1);
+        let fname = Self::puzzle_filename(idx);
+        let lev = self.assets.load_level(&fname)?;
+        self.current_puzzle = idx;
+        self.world
+            .load_level_solution(&lev, &self.assets.part_anims);
+        if let Some(info) = self.assets.levels_inf.get(idx) {
+            if !info.name.is_empty() {
+                self.world.name = info.name.clone();
+            }
+            if !info.goal.is_empty() {
+                self.world.goal_text = info.goal.clone();
+            }
+            for (i, h) in self.world.hints.iter_mut().enumerate() {
+                if let Some(txt) = info.hints.get(i) {
+                    if !txt.is_empty() {
+                        h.text = txt.clone();
+                    }
+                }
+            }
+        }
+        self.selected = None;
+        self.show_hints = false;
+        self.active_hint_popup = None;
+        self.show_gravity = false;
+        self.show_solved_banner = false;
+        self.info_part = None;
+        self.prog_part = None;
+        self.edit_modal = EditModal::None;
+        self.test_snapshot = None;
+        self.bin_scroll = 0;
+        self.origin_x = 0;
+        self.origin_y = 0;
+        self.drag = DragMode::None;
+        self.hovered_part = None;
+        self.paused = false;
+        self.clear_undo_and_trails();
+        self.fb.palette = self.assets.game_palette.clone();
+        self.mode = ScreenMode::Playfield;
+        self.puzzle_splash_ticks = 0;
+        self.status_message = format!("Solution {}: {}", idx + 1, self.world.name);
+        Ok(())
+    }
+
     pub fn start_workshop(&mut self) {
         self.test_snapshot = None;
         self.edit_modal = EditModal::None;
