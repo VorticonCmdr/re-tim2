@@ -282,7 +282,7 @@ OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ', 56: 'MUSICBOX', 57: 'SOLVED',
             58: 'GRAVITY', 59: 'INFO', 60: 'HELP', 61: 'PROGPART', 62: 'HTLOCK',
             63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE',
-            67: 'PROGRESS', 68: 'PARTLOAD', 69: 'LEVEL', 70: 'TOOLS'}
+            67: 'PROGRESS', 68: 'PARTLOAD', 69: 'LEVEL', 70: 'TOOLS', 71: 'INTRO'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -350,7 +350,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    71: {'_title_intro': 0x20, '_sierra_intro': 0x25},
     72: {'_draw_alt_goal': 0x20, '_ov72_25': 0x25, '_ov72_2a': 0x2a},
     73: {'_ov73_39': 0x39},
     74: {'_ov74_25': 0x25},
@@ -359,7 +358,7 @@ CODE = {
     78: {'_credits': 0x34},
     79: {'_show_bin_solved': 0x25},
     80: {'_ov80_2a': 0x2a},
-    81: {'_ov81_20': 0x20},
+    81: {'_ensure_split_screen': 0x20},
     82: {'_ov82_20': 0x20, '_init_material': 0x48,
          '_ov82_75': 0x75, '_ov82_b6': 0xb6, '_ov82_ca': 0xca,
          '_ov82_cf': 0xcf, '_ov82_101': 0x101},
@@ -631,11 +630,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:3A05.
+                # The overlay data runs from DS:31E6 through DS:3A6B.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3a06, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x3a6c, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

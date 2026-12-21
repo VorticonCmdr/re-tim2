@@ -27,7 +27,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
-4584, 458F, 4592 and 4597 add `-Y` for overlay callbacks.
+4584, 458F, 4592, 4597 and 45A0 add `-Y` for overlay callbacks.
 The parts bin, file dialog, music box, hint editor, player progress
 and level modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -43,7 +43,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 70 it checks the
+and the frame data in DGROUP. For overlays 49 through 71 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -179,12 +179,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/partload.c (overlay 68) | 67260–677F8 | 3 | 1,433 |
 | src/level.c (overlay 69) | 67850–68C22 | 17 | 5,075 |
 | src/tools.c (overlay 70) | 68D80–6ACAC | 22 | 7,981 |
-| **Game code segments, including tables** | | **1,144** | **268,031** |
+| src/intro.c (overlay 71) | 6AE20–6B313 | 2 | 1,268 |
+| **Game code segments, including tables** | | **1,146** | **269,299** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **276,220** |
+| **Code segments including overlay and string runtimes** | | | **277,488** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -265,6 +266,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 70 resident stub and entry table | 4AD70–4ADFD | | 142 |
 | Overlay 70 ordered fixups | 6ACAD–6ADE0 | | 308 |
 | Overlay 70 alignment padding | 6ADE1–6AE1F | | 63 |
+| Overlay 71 resident stub and entry table | 4AE00–4AE29 | | 42 |
+| Overlay 71 ordered fixups | 6B314–6B3A1 | | 142 |
+| Overlay 71 alignment padding | 6B3A2–6B3AF | | 14 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -290,6 +294,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/progress.c save path pointer, bin prefixes, filenames and formats | 4EA96–4EB1D | | 136 |
 | src/partload.c animation and property filenames and chunk identifiers | 4EB1E–4EB3D | | 32 |
 | src/level.c file modes, text resource name and alignment | 4EB3E–4EB55 | | 24 |
+| src/intro.c palette, screen and animation filenames and alignment | 4EB56–4EBBB | | 102 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -308,7 +313,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,624 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,695 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1246,8 +1251,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 93,136 bytes of payload for overlays
-49 through 70. Overlays 71 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 94,560 bytes of payload for overlays
+49 through 71. Overlays 72 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2395,6 +2400,45 @@ An isolated DOSBox-X probe exercised all 22 routines with simulated
 external services. It checked the four list insertion paths, placement
 and overlap handling, all four resize handles, flips and rotation, belt
 and pulley connections, programmable part duplication and turn expiry.
+
+### Segment 45A0 is complete
+
+FBOV row 71 describes a 42-byte resident stub at 45A0:0000–0029.
+Both routines in [intro.c](src/intro.c) match entirely from C with
+`bcc -c -mm -2 -O -G -Z -Y`. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0025 | `sierra_intro` |
+| 0249 | 0020 | `title_intro` |
+
+[Startup](src/main.c) and the [main menu](src/menu.c) call the two
+routines in order and show the credits if both return zero. Each routine
+waits for the user to release the key or mouse button before returning.
+A modifier value of 7 clears the skip result.
+
+`sierra_intro` starts with `SIERRA13.PAL`, advances through palette 17
+and wraps to 00. It changes the two digits in the filename at DS:3A06
+in place. The palette cycle continues while sound 1022 delays the
+animation. Frames draw at A960 and the copy to A753 clips the right
+edge to the screen width.
+
+`title_intro` draws frame zero of `TITLE2.ANM` in the lower display and
+plays `TITLE.ANM` on the game page. The five tags at frames 127, 128,
+130, 131 and 211 select the medium, light, medium, dark and light
+palettes. The last tag raises the level of sound 1000 from 16 to 32.
+The final frame raises it to 63 and stays on screen for 60 iterations.
+
+The 102 bytes at DS:3A06–3A6B hold nine filenames and one alignment
+byte. The 1,424-byte payload at 6AE20–6B3AF contains 1,268 code bytes,
+71 ordered far-call fixups and 14 padding bytes. Its SHA-256 is
+`81f783ab77e1b099615ede1f4931beac84651aa62f5180ef6e11772ab53cd3be`.
+
+An isolated DOSBox-X probe used the installed frame tables and tags
+with rebuilt [frame lookup routines](src/anim.c) and simulated video,
+audio and input services. It checked all 73 Sierra frame copies,
+including 22 clipped rectangles, and 417 title frame draws. It also
+verified palette and volume changes, early exits and input release.
 
 ### Extending the build
 

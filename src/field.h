@@ -76,6 +76,11 @@ void refresh_turn_clock(void);
 int edit_goal(int);
 void paint_goal_bar(void);
 
+void far *load_palette(char *);
+void far *set_palette(void far *);
+void free_palette(void far *);
+void mouse_palette(void far *);
+void ensure_split_screen(void);
 void refresh_mouse(void);
 void wait_release(void);
 void poll_input(void);

@@ -17,12 +17,9 @@ extern int pending_frames;
 extern int player, last_turn, turn, time_a, time_b;
 extern PartPtr drag_a, drag_b, drag_c;
 
-void ov81_20(void);
 void select_default_cursor(void);
-void set_palette(void far *);
 int show_cursor(int);
 void prepare_all(void);
-void mouse_palette(void far *);
 void ov73_39(void);
 void show_menu(void);
 int in_playfield(void);
@@ -35,7 +32,7 @@ void setup_playfield(void)
 {
     int i;
 
-    ov81_20();
+    ensure_split_screen();
     draw_page = game_page;
     select_default_cursor();
     set_palette(game_palette);

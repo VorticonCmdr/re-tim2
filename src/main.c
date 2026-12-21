@@ -1,4 +1,5 @@
 /* 1436:0006. Borland medium model: near data, far calls. */
+#include "intro.h"
 #include "ems.h"
 #include "config.h"
 extern unsigned _stklen;
@@ -14,8 +15,6 @@ void parse_args(int argc, char **argv);
 unsigned long init_memory(unsigned long, unsigned long, int);
 int _OvrInitEms(unsigned, unsigned, unsigned);
 void init_game(void);
-int sierra_intro(void);
-int title_intro(void);
 void credits(void);
 void game_loop(void);
 void shutdown(int);

@@ -1,7 +1,6 @@
 /* 30FC:0579. Coordinate page changes and rectangle copies with the
    cursor background saved on each page. */
 void copy_box(int, int, int, int);
-void set_palette(void far *);
 void restore_box(void far *, int, int, int, int);
 void capture_box(void far *, int, int, int, int);
 

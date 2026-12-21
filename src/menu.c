@@ -1,4 +1,5 @@
 /* Overlay 52. Main menu and the description below its buttons. */
+#include "intro.h"
 #include "level.h"
 #include "progress.h"
 #include "turns.h"
@@ -26,10 +27,7 @@ void shutdown(int);
 char *build_path(const char far *);
 void *fopen(const char *, const char *);
 int fclose(void *);
-int sierra_intro(void);
-int title_intro(void);
 void credits(void);
-void mouse_palette(void far *);
 void reset_level(void);
 void mark_screen(int);
 unsigned random_word(void);
@@ -43,7 +41,6 @@ void ov73_39(void);
 void ov75_2f(void);
 void ov76_2a(void);
 void ov80_2a(void);
-void ov81_20(void);
 
 /* First declarations fix the reverse order of the five stub entries. */
 void show_menu(void);
@@ -142,7 +139,7 @@ void menu_event(register unsigned id)
     case CHOICE_OFFSET:
         close_goal_bar();
         if (!sierra_intro() && !title_intro()) credits();
-        ov81_20();
+        ensure_split_screen();
         mode = 7;
         mouse_palette(game_palette);
         init_goal_bar();

@@ -2419,6 +2419,54 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 70)
                 linked[start+offset] ^= 1
 
+    def test_intro_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(71, CODE)
+        self.assertEqual(check_segment(self.image, linked, 71), (42, 0))
+        self.assertEqual(check_overlay(self.image, linked, 71), (1268, 71, 14))
+        base = word(linked, 8) * 16
+        stub = base + 0x45a00
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (93136, 1268, 142, 2))
+        self.assertEqual([word(linked, stub+34+5*i) for i in range(count)], [0x249, 0])
+        self.assertEqual(self.map_entries(71), {0: 'SIERRA_INTRO', 0x249: 'TITLE_INTRO'})
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        code = linked[start:start+size]
+        fixups = unpack_from('<71H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[71].fixups)
+        self.assertTrue(all(code[p-3] == 0x9a for p in fixups))
+        # TITLE.ANM tags 1 and 3 select the same intermediate palette.
+        self.assertEqual(unpack_from('<5H', code, 0x4ea),
+                         (0x369, 0x35c, 0x369, 0x376, 0x383))
+        # Resident calls carry the stub paragraph, menu calls the FBOV index.
+        for site, slot in [(0x197e6, 0x25), (0x197ef, 0x20)]:
+            self.assertEqual(unpack_from('<BHH', linked, base+site-self.image.header),
+                             (0x9a, slot, 0x45a0))
+        for site, slot in [(0x2b1, 0x25), (0x2ba, 0x20)]:
+            self.assertEqual(unpack_from('<BHH', linked, payload+0x4f90+site),
+                             (0x9a, slot, 71*8))
+
+    def test_intro_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'intro data',
+                                             0x4eb56, 0x4ebbc), (102, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x3a06:ds+0x3a6c],
+                         b'SIERRA##.PAL\0SIERRA.SCR\0SIERRA.ANM\0TITLE.SCR\0TTLDARK.PAL\0'
+                         b'TTLMED.PAL\0TTLLITE.PAL\0TITLE2.ANM\0TITLE.ANM\0\0')
+
+    def test_intro_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 93136
+        for region, offset in [('code', 0), ('code', 0x249), ('code', 0x4ea),
+                               ('code', 1267), ('fixups', 1268), ('padding', 1423)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 71 ' + region):
+                    check_overlay(self.image, linked, 71)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2527,6 +2575,7 @@ class LayoutTests(unittest.TestCase):
             (68, '458F', 0x4acf0, 0x4ad1e),
             (69, '4592', 0x4ad20, 0x4ad6c),
             (70, '4597', 0x4ad70, 0x4adfd),
+            (71, '45A0', 0x4ae00, 0x4ae29),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

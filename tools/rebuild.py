@@ -280,6 +280,8 @@ def check(work, image):
         ('level stub', 0x4ad20, 0x4ad6d),
         ('level data', 0x4eb3e, 0x4eb56),
         ('tools stub', 0x4ad70, 0x4adfe),
+        ('intro stub', 0x4ae00, 0x4ae2a),
+        ('intro data', 0x4eb56, 0x4ebbc),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),
