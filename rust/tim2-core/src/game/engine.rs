@@ -1,6 +1,8 @@
 use super::assets::AssetCache;
+use super::editor::{CustomLevelEntry, EditModal};
 use crate::gfx::framebuffer::{Framebuffer, SoundEvent, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::gfx::render::render_world;
+use crate::res::level::LevelData;
 use crate::res::ResourceArchive;
 use crate::sim::part::PartId;
 use crate::sim::world::{ResizeEdge, SimWorld};
@@ -104,9 +106,15 @@ pub struct Tim2Engine {
     pub origin_y: i32,
     pub status_message: String,
     pub sound_enabled: bool,
+    pub edit_modal: EditModal,
+    pub test_snapshot: Option<LevelData>,
+    pub custom_levels: Vec<CustomLevelEntry>,
+    pub custom_levels_dirty: bool,
+    pub pending_download: Option<(String, Vec<u8>)>,
+    pub pending_upload_request: bool,
     drag: DragMode,
     hovered_menu_id: Option<u16>,
-    sound_queue: Vec<SoundEvent>,
+    pub(crate) sound_queue: Vec<SoundEvent>,
 }
 
 impl Tim2Engine {
@@ -140,6 +148,12 @@ impl Tim2Engine {
             origin_y: 0,
             status_message: String::new(),
             sound_enabled: true,
+            edit_modal: EditModal::None,
+            test_snapshot: None,
+            custom_levels: Vec::new(),
+            custom_levels_dirty: false,
+            pending_download: None,
+            pending_upload_request: false,
             drag: DragMode::None,
             hovered_menu_id: None,
             sound_queue: Vec::new(),
@@ -194,6 +208,10 @@ impl Tim2Engine {
         self.show_solved_banner = false;
         self.info_part = None;
         self.prog_part = None;
+        self.edit_modal = EditModal::None;
+        if puzzle_mode {
+            self.test_snapshot = None;
+        }
         self.bin_scroll = 0;
         self.origin_x = 0;
         self.origin_y = 0;
@@ -209,14 +227,84 @@ impl Tim2Engine {
     }
 
     pub fn start_workshop(&mut self) {
+        self.test_snapshot = None;
+        self.edit_modal = EditModal::None;
         let _ = self.load_puzzle(0, false);
         self.world.parts.clear();
         self.world.static_ids.clear();
         self.world.dynamic_ids.clear();
         self.world.goals.clear();
         self.world.goals_enabled = 0;
-        self.world.name = "Freeform Workshop".into();
-        self.world.goal_text = "Drag parts from the bin on the right to build your own contraption!".into();
+        self.world.hints.clear();
+        self.world.player_color = 3;
+        self.world.name = "My Custom Level".into();
+        self.world.goal_text = "Drag parts from the bin, lock fixed parts, set a goal, then SAVE or TEST!".into();
+    }
+
+    pub fn is_text_input_active(&self) -> bool {
+        match &self.edit_modal {
+            EditModal::FileDialog { focus_field, .. } => *focus_field != 0,
+            EditModal::GoalEditor { editing_text, .. } => *editing_text != 0,
+            EditModal::HintLockDialog { editing_text, .. } => *editing_text,
+            _ => false,
+        }
+    }
+
+    pub fn on_char(&mut self, ch: char) {
+        if !ch.is_ascii() || ch.is_ascii_control() {
+            return;
+        }
+        match &mut self.edit_modal {
+            EditModal::FileDialog { filename, title, focus_field, .. } => {
+                if *focus_field == 1 && filename.len() < 16 {
+                    if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || ch == '.' {
+                        filename.push(ch.to_ascii_uppercase());
+                    }
+                } else if *focus_field == 2 && title.len() < 40 {
+                    title.push(ch);
+                }
+            }
+            EditModal::GoalEditor { editing_text, .. } => {
+                if *editing_text == 1 && self.world.name.len() < 40 {
+                    self.world.name.push(ch);
+                } else if *editing_text == 2 && self.world.goal_text.len() < 120 {
+                    self.world.goal_text.push(ch);
+                }
+            }
+            EditModal::HintLockDialog { selected_hint, editing_text: true, .. } => {
+                if let Some(h) = self.world.hints.get_mut(*selected_hint) {
+                    if h.text.len() < 120 {
+                        h.text.push(ch);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn on_backspace(&mut self) {
+        match &mut self.edit_modal {
+            EditModal::FileDialog { filename, title, focus_field, .. } => {
+                if *focus_field == 1 {
+                    filename.pop();
+                } else if *focus_field == 2 {
+                    title.pop();
+                }
+            }
+            EditModal::GoalEditor { editing_text, .. } => {
+                if *editing_text == 1 {
+                    self.world.name.pop();
+                } else if *editing_text == 2 {
+                    self.world.goal_text.pop();
+                }
+            }
+            EditModal::HintLockDialog { selected_hint, editing_text: true, .. } => {
+                if let Some(h) = self.world.hints.get_mut(*selected_hint) {
+                    h.text.pop();
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn export_progress(&self) -> String {
@@ -399,6 +487,10 @@ impl Tim2Engine {
         self.mouse_down = false;
 
         if self.mode == ScreenMode::Playfield && !self.world.running {
+            if self.handle_edit_modal_mouse_up(self.mouse_x, self.mouse_y) {
+                self.drag = DragMode::None;
+                return;
+            }
             if let DragMode::FromBin(slot_idx) = self.drag.clone() {
                 let ptype = self.world.bin_slots.get(slot_idx).map(|s| s.part_type);
                 let in_field = self.mouse_x >= FIELD_LEFT && self.mouse_x <= FIELD_RIGHT && self.mouse_y <= FIELD_BOTTOM;
@@ -557,7 +649,9 @@ impl Tim2Engine {
             }
             ScreenMode::Playfield => match action {
                 KeyAction::Escape => {
-                    if self.info_part.is_some() {
+                    if self.edit_modal != EditModal::None {
+                        self.edit_modal = EditModal::None;
+                    } else if self.info_part.is_some() {
                         self.info_part = None;
                     } else if self.prog_part.is_some() {
                         self.prog_part = None;
@@ -812,6 +906,11 @@ impl Tim2Engine {
     }
 
     fn handle_playfield_click(&mut self, x: i32, y: i32, right_button: bool) {
+        // Edit-mode modal overlays (`dosreq.c`, `solve.c`, `hintbox.c`).
+        if self.handle_edit_modal_click(x, y) {
+            return;
+        }
+
         // Part Info modal overlay (`INFO.RES`).
         if self.info_part.is_some() {
             if x >= 270 && x <= 370 && y >= 292 && y <= 322 || x < 140 || x > 500 || y < 80 || y > 336 {
@@ -911,6 +1010,40 @@ impl Tim2Engine {
 
         // Left Control Panel (`x < 48`).
         if x < FIELD_LEFT {
+            if self.world.workshop_mode || self.test_snapshot.is_some() {
+                // Edit / Test Mode Panel (`src/panel.c`).
+                if y < 38 {
+                    self.test_snapshot = None;
+                    self.edit_modal = EditModal::None;
+                    self.mode = ScreenMode::MainMenu;
+                    self.fb.palette = self.assets.game_palette.clone();
+                } else if y < 90 {
+                    if self.test_snapshot.is_some() {
+                        self.toggle_test_puzzle();
+                    }
+                    self.open_file_dialog(true);
+                } else if y < 140 {
+                    self.show_gravity = !self.show_gravity;
+                } else if y < 190 {
+                    if self.test_snapshot.is_some() {
+                        self.toggle_test_puzzle();
+                    }
+                    self.open_hint_lock_dialog();
+                } else if y < 240 {
+                    self.toggle_test_puzzle();
+                } else if y < 290 {
+                    if self.test_snapshot.is_some() {
+                        self.toggle_test_puzzle();
+                    } else {
+                        self.start_workshop();
+                    }
+                } else if y < 340 {
+                    self.show_hints = !self.show_hints;
+                } else {
+                    self.status_message = "Edit tips: Click a part for Lock/Goal handles; use FILE to save .LEV".into();
+                }
+                return;
+            }
             if y < 38 {
                 self.mode = ScreenMode::MainMenu;
                 self.fb.palette = self.assets.game_palette.clone();
@@ -918,11 +1051,7 @@ impl Tim2Engine {
                 self.mode = ScreenMode::PuzzlePicker;
             } else if y < 146 {
                 let idx = self.current_puzzle;
-                if self.world.workshop_mode {
-                    self.start_workshop();
-                } else {
-                    let _ = self.load_puzzle(idx, true);
-                }
+                let _ = self.load_puzzle(idx, true);
             } else if y < 198 {
                 self.show_hints = !self.show_hints;
             } else if y < 252 {
@@ -1142,6 +1271,25 @@ impl Tim2Engine {
                             self.world.send_part_backward(sel_id);
                             self.sound_queue.push(SoundEvent::PlaySfx(3611));
                             self.status_message = "Sent scenery backward".into();
+                            return;
+                        }
+                    } else if self.is_editing_mode() {
+                        // Top-right: Lock/Unlock toggle (`flags3 ^= 0x40`, tags `13`/`14`).
+                        if x >= x2 && x < x2 + 36 && y >= y1 - 36 && y < y1 {
+                            let locked = self.world.toggle_part_lock(sel_id);
+                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                            self.status_message = if locked {
+                                "Part LOCKED (fixed in puzzle)".into()
+                            } else {
+                                "Part UNLOCKED (goes to player bin)".into()
+                            };
+                            return;
+                        }
+                        // Top-center: Goal Editor handle (`tag 21`).
+                        let (gx, gy) = if can_v { (x2, ym - 18) } else { (xm - 18, y1 - 36) };
+                        if x >= gx && x < gx + 36 && y >= gy && y < gy + 36 {
+                            self.open_goal_editor(sel_id);
+                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
                             return;
                         }
                     }
@@ -1671,6 +1819,20 @@ impl Tim2Engine {
             _ => {}
         }
 
+        // Draw lock badges on puzzle-locked parts (`flags3 & 0x40`) while in Edit Mode.
+        if self.is_editing_mode() && !self.world.running {
+            for &id in self.world.static_ids.iter().chain(self.world.dynamic_ids.iter()) {
+                if let Some(p) = self.world.part(id) {
+                    if (p.flags3 & 0x0040) != 0 && (p.flags3 & 0x1000) == 0 && (p.flags2 & 0x2000) == 0 {
+                        let bx = p.pos.0 + p.size.0.max(16) - 11 - self.origin_x + FIELD_LEFT;
+                        let by = p.pos.1 - 1 - self.origin_y + FIELD_TOP;
+                        self.fb.fill_rect_outlined(bx, by, 12, 12, 4, 14);
+                        self.fb.draw_text(&self.assets.small_font, "L", bx + 3, by + 2, 14);
+                    }
+                }
+            }
+        }
+
         // Draw animated edit handles around selected unlocked part (`src/handles.c:draw_handles`).
         if let Some(sel_id) = self.selected {
             if !self.world.running {
@@ -1696,29 +1858,58 @@ impl Tim2Engine {
 
         // Left Control Panel (`CNTRLPNL.ITF`).
         self.fb.draw_bevel_box(0, 0, 48, 377, 7, 15, 8);
-        let panel_buttons: [(i32, i32, &str, u8); 7] = [
-            (2, 34, "MENU", 4),
-            (40, 58, "LIST", 9),
-            (102, 42, "RST", 6),
-            (148, 46, "HINT", if self.show_hints { 10 } else { 8 }),
-            (198, 48, "GRAV", if self.show_gravity { 10 } else { 8 }),
-            (252, 50, "PREV", 8),
-            (308, 60, "NEXT", 8),
-        ];
-        for (by, bh, label, color) in panel_buttons {
-            self.fb.draw_bevel_box(3, by, 42, bh, color, 15, 0);
-            self.fb.draw_text_wrapped(
-                &self.assets.small_font,
-                label,
-                3,
-                by + 4,
-                42,
-                bh - 8,
-                15,
-                Some(0),
-                true,
-                true,
-            );
+        if self.world.workshop_mode || self.test_snapshot.is_some() {
+            let testing = self.test_snapshot.is_some();
+            let panel_buttons: [(i32, i32, &str, u8); 8] = [
+                (2, 34, "MENU", 4),
+                (40, 46, "FILE", 9),
+                (90, 46, "GRAV", if self.show_gravity { 10 } else { 8 }),
+                (140, 46, "LOCK", 6),
+                (190, 46, if testing { "EDIT" } else { "TEST" }, if testing { 12 } else { 2 }),
+                (240, 46, "NEW", 8),
+                (290, 46, "HINT", if self.show_hints { 10 } else { 8 }),
+                (340, 34, "PROF", 5),
+            ];
+            for (by, bh, label, color) in panel_buttons {
+                self.fb.draw_bevel_box(3, by, 42, bh, color, 15, 0);
+                self.fb.draw_text_wrapped(
+                    &self.assets.small_font,
+                    label,
+                    3,
+                    by + 4,
+                    42,
+                    bh - 8,
+                    15,
+                    Some(0),
+                    true,
+                    true,
+                );
+            }
+        } else {
+            let panel_buttons: [(i32, i32, &str, u8); 7] = [
+                (2, 34, "MENU", 4),
+                (40, 58, "LIST", 9),
+                (102, 42, "RST", 6),
+                (148, 46, "HINT", if self.show_hints { 10 } else { 8 }),
+                (198, 48, "GRAV", if self.show_gravity { 10 } else { 8 }),
+                (252, 50, "PREV", 8),
+                (308, 60, "NEXT", 8),
+            ];
+            for (by, bh, label, color) in panel_buttons {
+                self.fb.draw_bevel_box(3, by, 42, bh, color, 15, 0);
+                self.fb.draw_text_wrapped(
+                    &self.assets.small_font,
+                    label,
+                    3,
+                    by + 4,
+                    42,
+                    bh - 8,
+                    15,
+                    Some(0),
+                    true,
+                    true,
+                );
+            }
         }
 
         // Right Parts Bin (`PARTSBIN.ITF`).
@@ -1918,6 +2109,9 @@ impl Tim2Engine {
             self.render_prog_part_modal(pid);
         }
 
+        // Edit Mode modals (`dosreq.c`, `solve.c`, `hintbox.c`).
+        self.render_edit_modal();
+
         // Solved banner!
         if self.show_solved_banner {
             self.fb.draw_bevel_box(170, 140, 300, 126, 7, 14, 0);
@@ -1955,6 +2149,7 @@ impl Tim2Engine {
         let can_flip = (p.flags & 0x600) != 0;
         let can_prog = (p.flags3 & 0x400) != 0;
         let is_bg = (p.flags3 & 0x1000) != 0;
+        let is_editing = self.is_editing_mode();
         let handles_anm = self.assets.ui_anims.get("HANDLES.ANM");
 
         let mut draw_tag = |tag: i32, hx: i32, hy: i32, fallback: &str, color: u8| {
@@ -1981,6 +2176,20 @@ impl Tim2Engine {
         } else {
             // Bottom-right: `?` Info (`18`).
             draw_tag(18, x2, y2, "?", 9);
+            if is_editing {
+                // Lock/Unlock toggle (`13` locked, `14` unlocked) at top-right.
+                let is_locked = (p.flags3 & 0x0040) != 0;
+                draw_tag(
+                    if is_locked { 13 } else { 14 },
+                    x2,
+                    y1 - 36,
+                    if is_locked { "LK" } else { "UL" },
+                    if is_locked { 4 } else { 2 },
+                );
+                // Goal Editor handle (`21`).
+                let (gx, gy) = if can_v { (x2, ym) } else { (xm, y1 - 36) };
+                draw_tag(21, gx, gy, "G", 6);
+            }
         }
         if can_h {
             // Left (`25`) & Right (`24`) horizontal resize.

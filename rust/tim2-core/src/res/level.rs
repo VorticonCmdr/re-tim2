@@ -342,4 +342,158 @@ impl LevelData {
             goal_delay,
         })
     }
+
+    /// Serialize to a binary `.LEV` v`0x0113` file compatible with original DOS TIM2.
+    /// Ported from `src/level.c:write_level`, `src/level.c:write_part`,
+    /// `src/hintbox.c:write_hints`, and `src/solve.c:write_goals`.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(1024);
+        write_u16_le(&mut out, LEVEL_MAGIC);
+        write_u16_le(&mut out, 0x0113);
+        out.push(self.status_color);
+        out.push(self.player_color);
+        write_cstr_latin1(&mut out, &self.name);
+        write_cstr_latin1(&mut out, &self.goal);
+
+        // Hints: count + MAX_HINTS slots.
+        let occupied = self.hints.iter().filter(|h| !h.text.is_empty()).count() as u16;
+        write_u16_le(&mut out, occupied);
+        for i in 0..MAX_HINTS {
+            if let Some(h) = self.hints.get(i) {
+                write_i16_le(&mut out, h.x);
+                write_i16_le(&mut out, h.y);
+                write_i16_le(&mut out, h.direction);
+                write_cstr_latin1(&mut out, &h.text);
+            } else {
+                write_i16_le(&mut out, 0);
+                write_i16_le(&mut out, 0);
+                write_i16_le(&mut out, 0);
+                out.push(0);
+            }
+        }
+
+        write_i16_le(&mut out, self.air_density);
+        write_i16_le(&mut out, self.gravity);
+        write_i16_le(&mut out, 0); // saved_x
+        write_i16_le(&mut out, 0); // saved_y
+        write_i16_le(&mut out, self.sound_id);
+        write_u16_le(&mut out, self.static_parts.len() as u16);
+        write_u16_le(&mut out, self.bin_parts.len() as u16);
+        write_u16_le(&mut out, 0); // reserved
+
+        for rec in &self.static_parts {
+            write_part(&mut out, rec);
+        }
+        for rec in &self.bin_parts {
+            write_part(&mut out, rec);
+        }
+
+        // Goals: enabled flag + MAX_GOALS slots + delay.
+        write_u16_le(&mut out, self.goals_enabled);
+        for i in 0..MAX_GOALS {
+            if let Some(g) = self.goals.get(i) {
+                write_i16_le(&mut out, g.part_index);
+                write_i16_le(&mut out, g.first);
+                write_i16_le(&mut out, g.last);
+                write_i16_le(&mut out, g.count);
+                write_i16_le(&mut out, g.x);
+                write_i16_le(&mut out, g.y);
+                write_i16_le(&mut out, g.w);
+                write_i16_le(&mut out, g.h);
+            } else {
+                write_i16_le(&mut out, -1);
+                for _ in 0..7 {
+                    write_i16_le(&mut out, 0);
+                }
+            }
+        }
+        write_u16_le(&mut out, self.goal_delay);
+        out
+    }
+}
+
+#[inline]
+fn write_u16_le(out: &mut Vec<u8>, v: u16) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+#[inline]
+fn write_i16_le(out: &mut Vec<u8>, v: i16) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+fn write_cstr_latin1(out: &mut Vec<u8>, s: &str) {
+    for ch in s.chars() {
+        let b = ch as u32;
+        if b == 0 {
+            continue;
+        }
+        out.push(if b <= 0xFF { b as u8 } else { b'?' });
+    }
+    out.push(0);
+}
+
+fn write_part(out: &mut Vec<u8>, rec: &PartRecord) {
+    write_u16_le(out, rec.part_type);
+    write_u16_le(out, rec.flags);
+    write_u16_le(out, rec.flags2);
+    let flags3 = if (rec.flags3 & 0x1000) != 0 {
+        rec.flags3 | 0x0040
+    } else {
+        rec.flags3
+    };
+    write_u16_le(out, flags3);
+    write_i16_le(out, rec.saved_frame);
+    write_i16_le(out, rec.saved_state);
+    write_i16_le(out, rec.size.0);
+    write_i16_le(out, rec.size.1);
+    write_i16_le(out, rec.default_size.0);
+    write_i16_le(out, rec.default_size.1);
+    write_i16_le(out, rec.saved_pos.0);
+    write_i16_le(out, rec.saved_pos.1);
+    write_i16_le(out, rec.span_a0);
+
+    let has_belt = rec.part_type == BELT;
+    write_u16_le(out, if has_belt { 1 } else { 0 });
+    out.push(rec.hub.0);
+    out.push(rec.hub.1);
+    write_i16_le(out, rec.radius);
+    if has_belt {
+        let b = rec.belt.as_ref();
+        write_i16_le(out, b.map(|x| x.first).unwrap_or(-1));
+        write_i16_le(out, b.map(|x| x.last).unwrap_or(-1));
+    }
+
+    for i in 0..2 {
+        let has_rope = i == 0 && (rec.part_type == ROPE || rec.part_type == PULLEY || rec.part_type == 76);
+        write_u16_le(out, if has_rope { 1 } else { 0 });
+        out.push(rec.anchors[i].0 as u8);
+        out.push(rec.anchors[i].1 as u8);
+        if has_rope {
+            let r = rec.ropes[0].as_ref();
+            write_i16_le(out, r.map(|x| x.first).unwrap_or(-1));
+            write_i16_le(out, r.map(|x| x.last).unwrap_or(-1));
+            out.push(r.map(|x| x.first_slot).unwrap_or(0));
+            out.push(r.map(|x| x.last_slot).unwrap_or(0));
+        }
+    }
+
+    write_i16_le(out, rec.paths[0]);
+    write_i16_le(out, rec.paths[1]);
+    write_i16_le(out, rec.links45[0]);
+    write_i16_le(out, rec.links45[1]);
+
+    if rec.part_type == PULLEY {
+        write_i16_le(out, rec.pulley_link);
+    }
+
+    if rec.part_type == MATERIAL {
+        let m = rec.material.clone().unwrap_or_default();
+        write_i16_le(out, m.density);
+        write_i16_le(out, m.bounce);
+        write_i16_le(out, m.friction);
+        write_i16_le(out, m.acceleration);
+        write_i16_le(out, m.mass);
+        write_i16_le(out, m.saved_frame);
+    }
 }

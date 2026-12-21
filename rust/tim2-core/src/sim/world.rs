@@ -1365,4 +1365,201 @@ impl SimWorld {
         }
         None
     }
+
+    /// Export current world into a DOS-compatible `.LEV` v`0x0113` `LevelData`
+    /// (`src/level.c:write_level`).
+    pub fn export_level_data(&self) -> LevelData {
+        use crate::res::level::{BeltData, GoalData, HintData, MaterialData, RopeData, MAX_GOALS, MAX_HINTS};
+
+        let mut id_to_idx: HashMap<PartId, i16> = HashMap::new();
+        let mut idx = 0i16;
+        for &id in &self.static_ids {
+            id_to_idx.insert(id, idx);
+            idx += 1;
+        }
+        for &id in &self.dynamic_ids {
+            id_to_idx.insert(id, idx);
+            idx += 1;
+        }
+        let resolve_idx = |opt: Option<PartId>| -> i16 {
+            opt.and_then(|pid| id_to_idx.get(&pid).copied()).unwrap_or(-1)
+        };
+
+        let make_rec = |id: PartId| -> Option<PartRecord> {
+            let p = self.part(id)?;
+            let belt = if p.part_type == BELT {
+                Some(BeltData {
+                    first: resolve_idx(p.belt.as_ref().and_then(|b| b.first)),
+                    last: resolve_idx(p.belt.as_ref().and_then(|b| b.last)),
+                })
+            } else {
+                None
+            };
+            let rope0 = if matches!(p.part_type, ROPE | PULLEY | 76) {
+                p.ropes[0].as_ref().map(|r| RopeData {
+                    first: resolve_idx(r.first),
+                    last: resolve_idx(r.last),
+                    first_slot: r.first_slot,
+                    last_slot: r.last_slot,
+                })
+            } else {
+                None
+            };
+            let pulley_link = if p.part_type == PULLEY {
+                p.ropes[1]
+                    .as_ref()
+                    .and_then(|r| id_to_idx.get(&r.owner).copied())
+                    .unwrap_or(-1)
+            } else {
+                -1
+            };
+            let material = if p.part_type == MATERIAL {
+                let m = p.material.unwrap_or_default();
+                Some(MaterialData {
+                    density: m.density as i16,
+                    bounce: m.bounce as i16,
+                    friction: m.friction as i16,
+                    acceleration: m.acceleration as i16,
+                    mass: p.mass as i16,
+                    saved_frame: p.saved_frame as i16,
+                })
+            } else {
+                None
+            };
+            Some(PartRecord {
+                part_type: p.part_type,
+                flags: p.flags & !0x8000,
+                flags2: p.saved_flags2 & 0x0032,
+                flags3: (p.flags3 & 0x1140) | if (p.flags3 & 0x1000) != 0 { 0x0040 } else { 0 },
+                saved_frame: p.saved_frame as i16,
+                saved_state: p.saved_state as i16,
+                size: (p.size.0 as i16, p.size.1 as i16),
+                default_size: (p.default_size.0 as i16, p.default_size.1 as i16),
+                saved_pos: (p.pos.0 as i16, p.pos.1 as i16),
+                span_a0: p.span_a[0] as i16,
+                hub: (p.hub.0 as u8, p.hub.1 as u8),
+                radius: p.radius as i16,
+                belt,
+                anchors: [
+                    (p.anchors[0].0 as i8, p.anchors[0].1 as i8),
+                    (p.anchors[1].0 as i8, p.anchors[1].1 as i8),
+                ],
+                ropes: [rope0, None],
+                paths: [resolve_idx(p.links[0]), resolve_idx(p.links[1])],
+                links45: [resolve_idx(p.links[4]), resolve_idx(p.links[5])],
+                pulley_link,
+                material,
+            })
+        };
+
+        let static_parts: Vec<PartRecord> = self
+            .static_ids
+            .iter()
+            .filter_map(|&id| make_rec(id))
+            .collect();
+        let bin_parts: Vec<PartRecord> = self
+            .dynamic_ids
+            .iter()
+            .filter_map(|&id| make_rec(id))
+            .collect();
+
+        let mut hints = Vec::with_capacity(MAX_HINTS);
+        for i in 0..MAX_HINTS {
+            if let Some(h) = self.hints.get(i) {
+                hints.push(HintData {
+                    x: h.x as i16,
+                    y: h.y as i16,
+                    direction: h.direction as i16,
+                    text: h.text.clone(),
+                });
+            } else {
+                hints.push(HintData::default());
+            }
+        }
+
+        let mut goals = Vec::with_capacity(MAX_GOALS);
+        for g in self.goals.iter().take(MAX_GOALS) {
+            goals.push(GoalData {
+                part_index: resolve_idx(g.part_id),
+                first: g.first as i16,
+                last: g.last as i16,
+                count: g.count as i16,
+                x: g.x as i16,
+                y: g.y as i16,
+                w: g.w as i16,
+                h: g.h as i16,
+            });
+        }
+
+        LevelData {
+            version: 0x0113,
+            status_color: 15,
+            player_color: if (1..=15).contains(&self.player_color) {
+                self.player_color
+            } else {
+                3
+            },
+            name: self.name.clone(),
+            goal: self.goal_text.clone(),
+            hints,
+            air_density: self.air_density as i16,
+            gravity: self.gravity as i16,
+            sound_id: self.sound_id as i16,
+            static_parts,
+            bin_parts,
+            goals_enabled: self.goals_enabled,
+            goals,
+            goal_delay: self.goal_delay as u16,
+        }
+    }
+
+    /// Toggle puzzle-lock (`flags3 & 0x40`) on a single part and its paired partner (`22`+`55`).
+    pub fn toggle_part_lock(&mut self, id: PartId) -> bool {
+        let partner = self.part(id).and_then(|p| {
+            if matches!(p.part_type, 22 | 55) {
+                p.links[1]
+            } else {
+                None
+            }
+        });
+        let mut now_locked = false;
+        if let Some(p) = self.part_mut(id) {
+            p.flags3 ^= 0x0040;
+            now_locked = (p.flags3 & 0x0040) != 0;
+        }
+        if let Some(pid) = partner {
+            if let Some(q) = self.part_mut(pid) {
+                if now_locked {
+                    q.flags3 |= 0x0040;
+                } else {
+                    q.flags3 &= !0x0040;
+                }
+            }
+        }
+        now_locked
+    }
+
+    /// Lock all foreground parts (`flags3 |= 0x40`, `src/panel.c:273-305`).
+    pub fn lock_all_parts(&mut self) -> usize {
+        let mut count = 0;
+        for p in &mut self.parts {
+            if (p.flags3 & 0x1000) == 0 && (p.flags3 & 0x0040) == 0 {
+                p.flags3 |= 0x0040;
+                count += 1;
+            }
+        }
+        count
+    }
+
+    /// Unlock all foreground parts (`flags3 &= !0x40`, `src/panel.c:307-335`).
+    pub fn unlock_all_parts(&mut self) -> usize {
+        let mut count = 0;
+        for p in &mut self.parts {
+            if (p.flags3 & 0x1000) == 0 && (p.flags3 & 0x0040) != 0 {
+                p.flags3 &= !0x0040;
+                count += 1;
+            }
+        }
+        count
+    }
 }

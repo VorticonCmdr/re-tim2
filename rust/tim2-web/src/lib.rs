@@ -1,4 +1,5 @@
 use bevy::asset::RenderAssetUsages;
+use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseWheel};
 use bevy::input::ButtonState;
 use bevy::prelude::*;
@@ -15,6 +16,7 @@ use tim2_core::res::ResourceArchive;
 use wasm_bindgen::prelude::*;
 
 const SAVE_KEY: &str = "tim2_wasm_progress_v1";
+const CUSTOM_LEVELS_KEY: &str = "tim2_custom_levels_v1";
 const TICK_INTERVAL_SECS: f64 = 1.0 / 24.0;
 
 #[derive(Resource)]
@@ -37,6 +39,7 @@ enum ControlCmd {
     OpenPicker,
     OpenWorkshop,
     ToggleRun,
+    ImportLevel(String, Vec<u8>),
 }
 
 thread_local! {
@@ -68,9 +71,12 @@ pub fn start_game(
 
     let mut engine = Tim2Engine::new(archive).map_err(|e| JsValue::from_str(&e))?;
 
-    // Restore saved puzzle progress from localStorage if available.
+    // Restore saved puzzle progress and custom levels from localStorage if available.
     if let Some(saved) = load_local_storage(SAVE_KEY) {
         engine.import_progress(&saved);
+    }
+    if let Some(custom) = load_local_storage(CUSTOM_LEVELS_KEY) {
+        engine.import_custom_levels(&custom);
     }
     let last_saved = engine.export_progress();
 
@@ -140,6 +146,14 @@ pub fn trigger_action(action: &str) {
         _ => return,
     };
     PENDING_CMDS.with(|q| q.borrow_mut().push_back(cmd));
+}
+
+#[wasm_bindgen]
+pub fn import_level_file(filename: &str, bytes: &[u8]) {
+    PENDING_CMDS.with(|q| {
+        q.borrow_mut()
+            .push_back(ControlCmd::ImportLevel(filename.to_string(), bytes.to_vec()));
+    });
 }
 
 fn setup_scene(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
@@ -228,6 +242,13 @@ fn process_commands(mut state: NonSendMut<EngineState>) {
                 ControlCmd::ToggleRun => {
                     state.engine.toggle_run();
                 }
+                ControlCmd::ImportLevel(name, bytes) => {
+                    if let Err(e) = state.engine.import_level_bytes(&name, &bytes) {
+                        state.engine.status_message = format!("Import failed: {}", e);
+                    } else {
+                        state.engine.custom_levels_dirty = true;
+                    }
+                }
             }
         }
     });
@@ -238,6 +259,7 @@ fn handle_pointer_and_keys(
     mut cursor_ev: EventReader<CursorMoved>,
     mut mouse_btn_ev: EventReader<MouseButtonInput>,
     mut wheel_ev: EventReader<MouseWheel>,
+    mut key_ev: EventReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
     mut state: NonSendMut<EngineState>,
 ) {
@@ -274,6 +296,28 @@ fn handle_pointer_and_keys(
             state.engine.on_wheel(if ev.y > 0.0 { 1 } else { -1 });
         }
     }
+
+    // Route character input to active modal text fields and skip playfield hotkeys.
+    if state.engine.is_text_input_active() {
+        for ev in key_ev.read() {
+            if ev.state != ButtonState::Pressed {
+                continue;
+            }
+            match &ev.logical_key {
+                Key::Backspace => state.engine.on_backspace(),
+                Key::Escape => state.engine.on_key(KeyAction::Escape),
+                Key::Space => state.engine.on_char(' '),
+                Key::Character(s) => {
+                    for ch in s.chars() {
+                        state.engine.on_char(ch);
+                    }
+                }
+                _ => {}
+            }
+        }
+        return;
+    }
+    key_ev.clear();
 
     let key_map: &[(KeyCode, KeyAction)] = &[
         (KeyCode::Escape, KeyAction::Escape),
@@ -332,11 +376,24 @@ fn tick_and_upload(
         }
     }
 
-    // Persist progress when changed.
+    // Persist progress and custom levels when changed.
     let cur_saved = state.engine.export_progress();
     if cur_saved != clock.last_saved {
         save_local_storage(SAVE_KEY, &cur_saved);
         clock.last_saved = cur_saved;
+    }
+    if state.engine.custom_levels_dirty {
+        state.engine.custom_levels_dirty = false;
+        let data = state.engine.export_custom_levels();
+        save_local_storage(CUSTOM_LEVELS_KEY, &data);
+    }
+    // Bridge `.LEV` file downloads / uploads to browser.
+    if let Some((fname, bytes)) = state.engine.take_download_request() {
+        call_js_download_file(&fname, &bytes);
+    }
+    if state.engine.pending_upload_request {
+        state.engine.pending_upload_request = false;
+        call_js_request_upload();
     }
 
     // Render 640×480 framebuffer and upload into Bevy texture.
@@ -362,6 +419,23 @@ fn call_js_play_sfx(id: u32, pcm: &[u8]) {
 fn call_js_stop_all() {
     let Some(win) = web_sys::window() else { return; };
     let Ok(val) = Reflect::get(&win, &JsValue::from_str("__tim2StopAllSfx")) else { return; };
+    if let Ok(func) = val.dyn_into::<Function>() {
+        let _ = func.call0(&JsValue::NULL);
+    }
+}
+
+fn call_js_download_file(filename: &str, bytes: &[u8]) {
+    let Some(win) = web_sys::window() else { return; };
+    let Ok(val) = Reflect::get(&win, &JsValue::from_str("__tim2DownloadFile")) else { return; };
+    if let Ok(func) = val.dyn_into::<Function>() {
+        let arr = Uint8Array::from(bytes);
+        let _ = func.call2(&JsValue::NULL, &JsValue::from_str(filename), &arr);
+    }
+}
+
+fn call_js_request_upload() {
+    let Some(win) = web_sys::window() else { return; };
+    let Ok(val) = Reflect::get(&win, &JsValue::from_str("__tim2RequestUpload")) else { return; };
     if let Ok(func) = val.dyn_into::<Function>() {
         let _ = func.call0(&JsValue::NULL);
     }

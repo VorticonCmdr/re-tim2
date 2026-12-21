@@ -1,4 +1,5 @@
 import initWasm, {
+  import_level_file,
   set_sound_enabled,
   start_game,
   switch_language_data,
@@ -153,6 +154,32 @@ function startVoice(ctx: AudioContext, buf: AudioBuffer) {
       // ignore
     }
   }
+};
+
+(window as any).__tim2DownloadFile = (filename: string, bytes: Uint8Array) => {
+  const blob = new Blob([bytes.slice()], { type: "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+(window as any).__tim2RequestUpload = () => {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".lev,.LEV";
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    const buf = new Uint8Array(await file.arrayBuffer());
+    import_level_file(file.name, buf);
+    canvas.focus();
+  };
+  input.click();
 };
 
 // Capture-phase listeners ensure canvas prevent_default_event_handling never blocks unlock.
