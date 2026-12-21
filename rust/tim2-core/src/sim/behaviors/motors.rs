@@ -1,10 +1,33 @@
-use super::super::belts_ropes::belt_partner;
+use super::super::belts_ropes::{belt_partner, rope_direction, update_all_belts_and_ropes};
 use super::super::part::PartId;
+use super::super::physics;
 use super::super::world::SimWorld;
 use crate::gfx::framebuffer::SoundEvent;
 
 const CONVEYOR_HUBS: [(i32, i32); 5] = [(16, 8), (23, 9), (32, 9), (41, 8), (47, 9)];
 const CONVEYOR_RADII: [i32; 5] = [7, 6, 6, 7, 6];
+
+fn speed_for_mass_13(mass: i32) -> i32 {
+    if mass < 2 {
+        0x1800
+    } else if mass < 6 {
+        0x1600
+    } else if mass < 10 {
+        0x1400
+    } else if mass < 21 {
+        0x1200
+    } else if mass < 121 {
+        0x1000
+    } else if mass < 151 {
+        0x0E00
+    } else if mass < 201 {
+        0x0C00
+    } else if mass < 1801 {
+        0x0A00
+    } else {
+        0x0800
+    }
+}
 
 /// Reset metadata for rotational/belt-drive parts (`5, 6, 13, 14, 26, 31, 40, 50, 86, 89, 90`).
 pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
@@ -25,6 +48,7 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
                 p.hub = (if (p.flags2 & 0x10) != 0 { 11 } else { 37 }, 11);
                 p.radius = 6;
             }
+            world.set_part_outline(id, 0);
         }
         13 => {
             // Jack-in-the-box (`src/behavior/type13.c:reset_13`).
@@ -75,10 +99,10 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
             }
         }
         40 => {
-            // Pinwheel (`src/behavior/type40.c`).
+            // Pinwheel (`src/behavior/type40.c:reset_40`).
             if let Some(p) = world.part_mut(id) {
-                p.hub = (if (p.flags2 & 0x10) != 0 { 12 } else { 22 }, 18);
-                p.radius = 6;
+                p.hub = (26, 26);
+                p.radius = 3;
             }
         }
         50 => {
@@ -226,7 +250,10 @@ pub fn on_collide(
         }
         // Gears (`14`, `86`): tangential push; pop balloons & blimps (`src/gears.c:collide_gear`).
         14 | 86 => {
-            let spin = world.part(target_id).map(|p| p.span_b[0].max(p.state)).unwrap_or(0);
+            let spin = world
+                .part(target_id)
+                .map(|p| if p.span_b[0] != 0 { p.span_b[0] } else { p.state })
+                .unwrap_or(0);
             if spin != 0 {
                 let mtype = world.part(mover_id).map(|p| p.part_type).unwrap_or(0);
                 if matches!(mtype, 4 | 109) {
@@ -268,6 +295,26 @@ pub fn on_collide(
             }
             true
         }
+        // Trans-Roto-Matic (`89` — `src/behavior/type89.c:collide_89`).
+        89 => {
+            let (frame, flipped, vc) = match world.part(target_id) {
+                Some(t) => (t.frame, (t.flags2 & 0x10) != 0, t.vertices.len().max(4) as i32),
+                None => return true,
+            };
+            if frame == 0 {
+                let eff_edge = if flipped {
+                    ((vc - edge - 2) % vc + vc) % vc
+                } else {
+                    edge
+                };
+                if eff_edge == 0 {
+                    if let Some(t) = world.part_mut(target_id) {
+                        t.state = 1;
+                    }
+                }
+            }
+            true
+        }
         _ => true,
     }
 }
@@ -286,10 +333,16 @@ pub fn on_pull(world: &mut SimWorld, target_id: PartId, target_type: u16, direct
             }
         }
         89 => {
-            // Trans-Roto-Matic: rope pull spins the output wheel.
+            // Trans-Roto-Matic (`src/behavior/type89.c:pull_89`): directional horizontal pull triggers cycle.
+            if (direction & 7) == 1 {
+                return;
+            }
+            let h = direction & 0x18;
             if let Some(p) = world.part_mut(target_id) {
-                p.state = if (p.flags2 & 0x10) != 0 { -2 } else { 2 };
-                p.span_b[0] = 24;
+                let flipped = (p.flags2 & 0x10) != 0;
+                if (flipped && h == 0x08) || (!flipped && h == 0x10) {
+                    p.state = 1;
+                }
             }
         }
         90 => {
@@ -391,46 +444,99 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         p.frame = 0;
                     }
                 }
+            } else {
+                // Idle sniff/blink animation (`src/behavior/type6.c:117-140`).
+                let rf = world.run_frames as i32;
+                if let Some(p) = world.part_mut(id) {
+                    if p.frame > 0 {
+                        p.frame += 1;
+                        if p.frame >= start {
+                            p.frame = 0;
+                        }
+                    } else {
+                        if p.timer <= 0 {
+                            p.timer = 120;
+                        }
+                        p.timer -= 1;
+                        if p.timer <= 0 {
+                            p.frame = 1.min(start.saturating_sub(1));
+                            p.timer = 40 + ((rf * 31 + id as i32 * 17) % 200);
+                        }
+                    }
+                }
             }
         }
         // Jack-in-the-box (`13` — `src/behavior/type13.c:update_13`).
         13 => {
-            let pop_frame = world.anim_start(13, 5).max(3);
-            let max_frame = world.anim_start(13, 13).max(world.anim_count(13) as i32 - 1);
-            let (state, frame, pos, size) = match world.part(id) {
-                Some(p) => (p.state, p.frame, p.pos, p.size),
+            let s4 = world.anim_start(13, 4).max(1);
+            let s5 = world.anim_start(13, 5).max(s4 + 1);
+            let s13 = world.anim_start(13, 13).max(world.anim_count(13) as i32 - 1);
+            let (mut state, mut frame, mut span_a, pos, flipped) = match world.part(id) {
+                Some(p) => (p.state, p.frame, p.span_a[0], p.pos, (p.flags2 & 0x10) != 0),
                 None => return,
             };
-            if frame >= pop_frame {
-                if frame == pop_frame {
-                    // Pop open! Launch objects sitting on top into the air.
-                    let targets = world.find_in_box(
-                        Some(id),
-                        0x1000,
-                        pos.0 - 4,
-                        pos.1 - 48,
-                        pos.0 + size.0.max(32) + 4,
-                        pos.1 + 8,
-                    );
-                    for tid in targets {
-                        if let Some(tp) = world.part_mut(tid) {
-                            tp.vel.1 = -0x2400;
-                        }
-                    }
-                    super::apply_effects(world, id, -8, size.0 + 8, -59, 0);
-                    world.sound_queue.push(SoundEvent::PlaySfx(3021));
-                }
-                if frame < max_frame {
+            if frame >= s5 {
+                if frame < s13 {
+                    frame += 1;
                     if let Some(p) = world.part_mut(id) {
-                        p.frame += 1;
+                        p.frame = frame;
                     }
                 }
             } else if state != 0 {
-                if let Some(p) = world.part_mut(id) {
-                    p.frame += 1;
-                    if p.frame >= pop_frame {
-                        p.frame = pop_frame;
+                if let Some(partner) = belt_partner(world, id) {
+                    if let Some(pp) = world.part(partner) {
+                        if matches!(pp.part_type, 14 | 86) && pp.prev_frame == pp.old_frame {
+                            state = 0;
+                            if let Some(p) = world.part_mut(id) {
+                                p.state = 0;
+                            }
+                        }
                     }
+                }
+                if state != 0 {
+                    let dec = (flipped && state >= 0) || (!flipped && state < 0);
+                    frame = if dec { frame - 1 } else { frame + 1 };
+                    if frame == s5 {
+                        frame = s4;
+                        span_a += 1;
+                    } else if frame <= 0 {
+                        frame = s5 - 1;
+                        span_a += 1;
+                    }
+                    let req = 8 >> ((state.abs() >> 1).min(3));
+                    if span_a >= req {
+                        frame = s5;
+                    }
+                    if let Some(p) = world.part_mut(id) {
+                        p.frame = frame;
+                        p.span_a[0] = span_a;
+                    }
+                }
+            }
+            if frame >= s5 && frame <= s5 + 2 {
+                const OFFSETS_13: [i32; 3] = [-21, -34, -59];
+                let top_off = OFFSETS_13[(frame - s5) as usize];
+                super::apply_effects(world, id, 0, 31, top_off, 0);
+                let wake_54 = world.anim_start(54, 8);
+                let targets = world.find_in_box(Some(id), 0x3000, pos.0, pos.1 + top_off, pos.0 + 31, pos.1);
+                for tid in targets {
+                    let (tflags, ttype, tmass) = match world.part(tid) {
+                        Some(t) => (t.flags, t.part_type, t.mass),
+                        None => continue,
+                    };
+                    if (tflags & 0x4000) == 0 {
+                        let spd = speed_for_mass_13(tmass);
+                        if let Some(tp) = world.part_mut(tid) {
+                            tp.vel.0 = if flipped { spd } else { -spd };
+                            tp.vel.1 = -spd;
+                            if ttype == 54 && tp.frame < wake_54 {
+                                tp.frame = wake_54;
+                            }
+                        }
+                    }
+                }
+                if frame == s5 {
+                    world.sound_queue.push(SoundEvent::PlaySfx(3021));
                 }
             }
         }
@@ -458,25 +564,56 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         // Generator (`26` — `src/behavior/type26.c:update_26`).
         26 => {
-            let state = world.part(id).map(|p| p.state).unwrap_or(0);
-            let count = world.anim_count(26) as i32;
+            let (mut state, l4, l5) = match world.part(id) {
+                Some(p) => (p.state, p.links[4], p.links[5]),
+                None => return,
+            };
             if state != 0 {
-                if let Some(p) = world.part_mut(id) {
-                    let start = 4.min(count.saturating_sub(1));
-                    p.frame += 1;
-                    if p.frame < start || p.frame >= count {
-                        p.frame = start;
+                if let Some(partner) = belt_partner(world, id) {
+                    if let Some(pp) = world.part(partner) {
+                        if matches!(pp.part_type, 14 | 86) && pp.prev_frame == pp.old_frame {
+                            state = 0;
+                            if let Some(p) = world.part_mut(id) {
+                                p.state = 0;
+                            }
+                        }
                     }
                 }
-                super::electric_light::propagate_outlet_power(world, id);
-            } else {
-                // Idle outlet socket indicator frame.
-                let (l4, l5) = match world.part(id) {
-                    Some(p) => (p.links[4], p.links[5]),
-                    None => return,
-                };
-                if let Some(p) = world.part_mut(id) {
-                    p.frame = (if l4.is_some() { 1 } else { 0 }) | (if l5.is_some() { 2 } else { 0 });
+            }
+            let count = world.anim_count(26) as i32;
+            let mut seq_starts = [4i32; 5];
+            let mut scan = 3i32;
+            for s in &mut seq_starts {
+                scan += 1;
+                while scan < count && world.frame_end(26, scan) == 0 {
+                    scan += 1;
+                }
+                *s = scan.min(count.max(1));
+            }
+            let di = usize::from(l4.is_some()) | (usize::from(l5.is_some()) << 1);
+            if let Some(p) = world.part_mut(id) {
+                if state != 0 {
+                    let s_lo = seq_starts[di];
+                    let s_hi = seq_starts[di + 1].max(s_lo + 1);
+                    if p.frame < 4 || p.frame < s_lo || p.frame >= s_hi {
+                        p.frame = s_lo;
+                    } else if state > 0 {
+                        p.frame += 1;
+                        if p.frame >= s_hi {
+                            p.frame = s_lo;
+                        }
+                    } else if p.frame <= s_lo {
+                        p.frame = s_hi - 1;
+                    } else {
+                        p.frame -= 1;
+                    }
+                } else {
+                    p.frame = di as i32;
+                }
+            }
+            for target in [l4, l5].into_iter().flatten() {
+                if let Some(tp) = world.part_mut(target) {
+                    tp.state = state;
                 }
             }
         }
@@ -504,30 +641,42 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
             }
         }
-        // Pinwheel (`40`).
+        // Pinwheel (`40` — `src/behavior/type40.c:update_40`).
         40 => {
-            let (state, decay) = match world.part(id) {
-                Some(p) => (p.state, p.span_b[0]),
+            let (state, flipped) = match world.part_mut(id) {
+                Some(p) => {
+                    p.state = 0;
+                    if p.span_b[0] > 0 {
+                        p.span_b[0] -= 1;
+                        if p.span_b[0] > 0 {
+                            p.state = 1;
+                        }
+                    }
+                    (p.state, (p.flags2 & 0x10) != 0)
+                }
                 None => return,
             };
             if let Some(partner) = belt_partner(world, id) {
                 if let Some(pp) = world.part_mut(partner) {
                     if (pp.flags2 & 0x800) == 0 {
-                        pp.state = state;
+                        pp.state = if state == 0 {
+                            0
+                        } else if flipped {
+                            -2
+                        } else {
+                            2
+                        };
                     }
                 }
             }
-            let count = world.anim_count(40).max(1) as i32;
-            if let Some(p) = world.part_mut(id) {
-                if state != 0 {
-                    p.frame = (p.frame + 1) % count;
-                    if decay > 0 {
-                        p.span_b[0] -= 1;
-                        if p.span_b[0] <= 0 {
-                            p.state = 0;
-                        }
-                    }
+            if state != 0 {
+                let nf = world.part(id).map(|p| p.frame + 1).unwrap_or(1);
+                let end = world.frame_end(40, nf) == -1;
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = if end { 1 } else { nf };
                 }
+            } else if let Some(p) = world.part_mut(id) {
+                p.frame = 0;
             }
         }
         // Electric Motor (`50` — `src/behavior/type50.c:update_50`).
@@ -556,48 +705,146 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
             }
         }
-        // Trans-Roto-Matic (`89`).
+        // Trans-Roto-Matic (`89` — `src/behavior/type89.c:update_89`).
         89 => {
-            let (state, timer) = match world.part(id) {
-                Some(p) => (p.state, p.span_b[0]),
+            let (state, frame, pos, flipped, force, rope_info) = match world.part(id) {
+                Some(p) => (
+                    p.state,
+                    p.frame,
+                    p.pos,
+                    (p.flags2 & 0x10) != 0,
+                    p.force,
+                    p.ropes[0].as_ref().map(|r| (r.owner, r.first, r.last, r.first_slot, r.last_slot)),
+                ),
                 None => return,
             };
-            if let Some(partner) = belt_partner(world, id) {
-                if let Some(pp) = world.part_mut(partner) {
-                    pp.state = state;
-                }
+            if state == 0 && frame == 0 {
+                return;
             }
-            let count = world.anim_count(89).max(1) as i32;
+            let nf = frame + 1;
             if let Some(p) = world.part_mut(id) {
-                if state != 0 {
-                    p.frame = (p.frame + 1) % count;
-                    if timer > 0 {
-                        p.span_b[0] -= 1;
-                        if p.span_b[0] <= 0 {
-                            p.state = 0;
+                p.frame = nf;
+            }
+            if nf > 6 && nf < 9 {
+                const OFFSETS_89: [[i32; 3]; 2] = [[8, 4, 0], [75, 79, 83]];
+                let idx = (nf - 7) as usize;
+                let (x0, x1, push_vx) = if flipped {
+                    (pos.0 + 0x40, pos.0 + OFFSETS_89[1][idx], 0x1000)
+                } else {
+                    (pos.0 + OFFSETS_89[0][idx], pos.0 + 0x14, -0x1000)
+                };
+                let targets = world.find_in_box(Some(id), 0x3000, x0, pos.1 + 7, x1, pos.1 + 18);
+                for tid in targets {
+                    let (tflags, ttype) = match world.part(tid) {
+                        Some(t) => (t.flags, t.part_type),
+                        None => continue,
+                    };
+                    if (tflags & 0x4000) == 0 {
+                        let tv = physics::part_term_vel(world, ttype);
+                        if let Some(tp) = world.part_mut(tid) {
+                            tp.vel.0 += push_vx;
+                            physics::limit_velocity(tv, tp);
+                            if ttype == 54 {
+                                tp.span_a[0] = 1;
+                            }
+                        }
+                    } else if ttype == 6 {
+                        activate_6(world, tid);
+                    } else if ttype == 15 {
+                        super::creatures::activate_15(world, tid);
+                    } else if ttype == 78 {
+                        if let Some(tp) = world.part_mut(tid) {
+                            tp.state = 1;
                         }
                     }
                 }
+            }
+            if nf < 9 {
+                reset(world, id, 89);
+                update_all_belts_and_ropes(world);
+                if let Some(partner) = belt_partner(world, id) {
+                    if let Some(pp) = world.part_mut(partner) {
+                        if (pp.flags2 & 0x800) == 0 {
+                            pp.state = if (2..=7).contains(&nf) {
+                                if flipped { -2 } else { 2 }
+                            } else {
+                                0
+                            };
+                        }
+                    }
+                }
+                if let Some((owner, first, last, fslot, lslot)) = rope_info {
+                    let (side, partner_opt, pslot) = if first == Some(id) {
+                        (0usize, last, lslot as i32)
+                    } else {
+                        (1usize, first, fslot as i32)
+                    };
+                    if let Some(pid) = partner_opt {
+                        let dir = rope_direction(world, owner, side, true);
+                        let _ = super::on_pull_checked(world, id, pid, pslot, dir, 0, force.abs());
+                    }
+                }
+            } else {
+                if let Some(p) = world.part_mut(id) {
+                    p.span_a[0] = 0;
+                    p.state = 0;
+                    p.frame = 0;
+                }
+                reset(world, id, 89);
+                update_all_belts_and_ropes(world);
             }
         }
-        // Roto-Trans Converter (`90`).
+        // Roto-Trans Converter (`90` — `src/behavior/type90.c:update_90`).
         90 => {
-            let state = world.part(id).map(|p| p.state).unwrap_or(0);
-            let count = world.anim_count(90).max(1) as i32;
-            if state != 0 {
+            const ANCHOR_Y_90: [[i32; 9]; 2] = [
+                [3, 3, 6, 10, 11, 10, 6, 3, -1],
+                [66, 66, 63, 56, 55, 56, 60, 63, 67],
+            ];
+            let (state, old_frame, vflip, rope_info) = match world.part(id) {
+                Some(p) => (
+                    p.state,
+                    p.frame,
+                    (p.flags2 & 0x20) != 0,
+                    p.ropes[0].as_ref().map(|r| (r.owner, r.first, r.last, r.first_slot, r.last_slot)),
+                ),
+                None => return,
+            };
+            if state == 0 {
+                return;
+            }
+            let inc = (vflip && state <= 0) || (!vflip && state > 0);
+            let mut nf = if inc { old_frame + 1 } else { old_frame - 1 };
+            if nf == 9 || nf == 0 {
                 if let Some(p) = world.part_mut(id) {
-                    p.frame = (p.frame + 1) % count;
+                    p.state = 0;
+                    p.frame = 0;
                 }
-                // Shorten attached rope (`ropes[0]`) to pull attached object upward.
-                let rope_owner = world.part(id).and_then(|p| p.ropes[0].as_ref().map(|r| r.owner));
-                if let Some(rid) = rope_owner {
-                    if let Some(rp) = world.part_mut(rid) {
-                        if let Some(r) = &mut rp.ropes[0] {
-                            r.length = (r.length - 1).max(16);
-                        }
-                    }
+                reset(world, id, 90);
+                update_all_belts_and_ropes(world);
+                return;
+            }
+            if nf < 0 {
+                nf += 9;
+            }
+            if let Some(p) = world.part_mut(id) {
+                p.frame = nf;
+            }
+            let row = usize::from(vflip);
+            let reverse = ANCHOR_Y_90[row][nf.clamp(0, 8) as usize]
+                > ANCHOR_Y_90[row][old_frame.clamp(0, 8) as usize];
+            if let Some((owner, first, last, fslot, lslot)) = rope_info {
+                let (side, partner_opt, pslot) = if first == Some(id) {
+                    (0usize, last, lslot as i32)
+                } else {
+                    (1usize, first, fslot as i32)
+                };
+                if let Some(pid) = partner_opt {
+                    let dir = rope_direction(world, owner, side, reverse);
+                    let _ = super::on_pull_checked(world, id, pid, pslot, dir, 0, 143_360_000);
                 }
             }
+            reset(world, id, 90);
+            update_all_belts_and_ropes(world);
         }
         _ => {}
     }

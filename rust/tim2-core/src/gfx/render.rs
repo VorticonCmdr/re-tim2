@@ -281,6 +281,22 @@ fn draw_part(
             } else {
                 fb.draw_anim(anim, bitmaps, frame_idx, x, y, flip, false);
             }
+            // Magnifying Glass (`30` — `src/behavior/type30.c:draw_30`): yellow focused light beam.
+            if p.part_type == 30 && world.running {
+                if let Some(tid) = p.links[4] {
+                    if let Some(t) = world.part(tid) {
+                        let flipped = (p.flags2 & 0x10) != 0;
+                        let x0 = p.pos.0 + (if flipped { -1 } else { 18 }) - origin_x;
+                        let y0 = p.pos.1 + 6 - origin_y;
+                        let y2 = p.pos.1 + 16 - origin_y;
+                        let tx = t.pos.0 + t.contact.0 - origin_x;
+                        let ty = t.pos.1 + t.contact.1 - origin_y;
+                        fb.video_line(x0, y0, tx, ty, 14);
+                        fb.video_line(x0, y2, tx, ty, 14);
+                        fb.video_line(x0, (y0 + y2) / 2, tx, ty, 14);
+                    }
+                }
+            }
         }
     }
 }

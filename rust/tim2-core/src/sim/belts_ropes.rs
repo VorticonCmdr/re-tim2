@@ -803,13 +803,17 @@ pub fn transfer_belt_drives(world: &mut SimWorld) {
         let (ft, fs, ff2) = world.part(fid).map(|p| (p.part_type, p.state, p.flags2)).unwrap_or((0, 0, 0));
         let (lt, ls, lf2) = world.part(lid).map(|p| (p.part_type, p.state, p.flags2)).unwrap_or((0, 0, 0));
         let drive = |dt: u16, ds: i32, df2: u16| -> i32 {
-            if dt == 50 && (df2 & 0x10) != 0 { -ds } else { ds }
+            if matches!(dt, 40 | 50) && (df2 & 0x10) != 0 { -ds } else { ds }
         };
-        // Active drivers push their state onto their partner (`src/behavior/type6.c`, `type50.c`, `type31.c`, `type40.c`, `type89.c`).
-        let f_driver = matches!(ft, 6 | 31 | 40 | 50 | 89);
-        let l_driver = matches!(lt, 6 | 31 | 40 | 50 | 89);
+        // Active drivers push their state onto their partner (`src/behavior/type6.c`, `type50.c`, `type31.c`, `type40.c`).
+        // Type `89` drives its partner directly during frames `2..=7` inside `update_89`.
+        let f_driver = matches!(ft, 6 | 31 | 40 | 50);
+        let l_driver = matches!(lt, 6 | 31 | 40 | 50);
+        if ft == 89 || lt == 89 {
+            continue;
+        }
         if f_driver && !l_driver {
-            let mul = if matches!(ft, 6 | 50) { 2 } else { 1 };
+            let mul = if matches!(ft, 6 | 40 | 50) { 2 } else { 1 };
             let out_s = drive(ft, fs, ff2);
             let target_s = if out_s == 0 {
                 0
@@ -824,7 +828,7 @@ pub fn transfer_belt_drives(world: &mut SimWorld) {
                 }
             }
         } else if l_driver && !f_driver {
-            let mul = if matches!(lt, 6 | 50) { 2 } else { 1 };
+            let mul = if matches!(lt, 6 | 40 | 50) { 2 } else { 1 };
             let out_s = drive(lt, ls, lf2);
             let target_s = if out_s == 0 {
                 0

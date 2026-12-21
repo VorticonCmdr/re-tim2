@@ -530,12 +530,14 @@ mod tests {
         assert_ne!(engine.world.part(balloon).unwrap().flags2 & 0x2000, 0, "Balloon (4) should pop on Thumb Tack (53)");
         engine.world.end_run();
 
-        // 7. Red Laser (91) reflects off Mirror (94) and powers red Plug (96).
+        // 7. Red Laser (91) hits Red Plug (96) sensor directly (beam y=126, plug sensor y=14..18 -> plug y=110).
         engine.start_workshop();
         let laser = engine.world.spawn_created_part(91, 100, 100, Some(true));
         if let Some(lp) = engine.world.part_mut(laser) { lp.state = 1; lp.saved_frame = 0; lp.frame = 0; }
-        let plug = engine.world.spawn_created_part(96, 260, 100, Some(true));
+        engine.world.reset_part(laser, &engine.assets.part_anims);
+        let plug = engine.world.spawn_created_part(96, 260, 110, Some(true));
         if let Some(pp) = engine.world.part_mut(plug) { pp.frame = 1; } // red = 1
+        engine.world.reset_part(plug, &engine.assets.part_anims);
         engine.world.begin_run();
         for _ in 0..5 {
             engine.world.step();
@@ -2397,5 +2399,313 @@ mod tests {
         engine.world.return_part_to_bin(t_shelf);
         engine.world.return_part_to_bin(t_ball);
         engine.world.return_part_to_bin(t_flint);
+    }
+
+    #[test]
+    fn test_batch3_gears_motors_lasers_electric() {
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::{attach_socket, connect_belt, connect_rope};
+        use super::sim::behaviors::{mixer_idle_frames, on_collide, on_pull_checked};
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.start_workshop();
+
+        // 1. Mouse Motor (6): bump activates span_a=100, drives belt partner +/-2, stops after 100 ticks.
+        let mouse = engine.world.spawn_created_part(6, 100, 100, Some(true));
+        engine.world.reset_part(mouse, &engine.assets.part_anims);
+        let conv = engine.world.spawn_created_part(5, 160, 100, Some(true));
+        engine.world.reset_part(conv, &engine.assets.part_anims);
+        let mbelt = connect_belt(&mut engine.world, mouse, conv).expect("mouse-conv belt");
+        on_collide(&mut engine.world, conv, mouse, 0, 0);
+        assert_eq!(engine.world.part(mouse).unwrap().span_a[0], 100);
+        engine.world.begin_run();
+        engine.world.step();
+        assert_eq!(engine.world.part(conv).unwrap().state, 2, "mouse motor (6) must drive belt partner at 2x");
+        for _ in 0..101 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(mouse).unwrap().state, 0, "mouse motor (6) must stop after 100 ticks");
+        engine.world.end_run();
+        // Curie Cat (12) proximity wakes mouse motor.
+        let cat = engine.world.spawn_created_part(12, 110, 110, Some(false));
+        engine.world.reset_part(cat, &engine.assets.part_anims);
+        engine.world.begin_run();
+        engine.world.step();
+        assert_eq!(engine.world.part(mouse).unwrap().state, 1, "cat (12) proximity must wake mouse motor (6)");
+        engine.world.end_run();
+        for id in [mouse, conv, mbelt, cat] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 2. Jack-in-the-Box (13): winds across revolutions before popping & launching ball diagonally.
+        let jack = engine.world.spawn_created_part(13, 200, 200, Some(true));
+        engine.world.reset_part(jack, &engine.assets.part_anims);
+        let jball = engine.world.spawn_created_part(9, 202, 168, Some(false));
+        engine.world.reset_part(jball, &engine.assets.part_anims);
+        let jshelf = engine.world.spawn_created_part(1, 192, 198, Some(true));
+        engine.world.reset_part(jshelf, &engine.assets.part_anims);
+        let s5 = engine.world.anim_start(13, 5).max(1);
+        engine.world.begin_run();
+        if let Some(p) = engine.world.part_mut(jack) {
+            p.state = 2; // drive fast (req = 8 >> 1 = 4 revolutions)
+            p.span_a[0] = 3; // one revolution away from popping
+        }
+        let mut popped = false;
+        let mut launched = false;
+        for _ in 0..30 {
+            engine.world.step();
+            if engine.world.part(jack).unwrap().frame >= s5 {
+                popped = true;
+            }
+            let jv = engine.world.part(jball).unwrap().vel;
+            if jv.0 < 0 && jv.1 < -0x400 {
+                launched = true;
+            }
+        }
+        assert!(popped, "jack-in-the-box (13) must pop after winding required revolutions");
+        assert!(launched, "jack-in-the-box (13) must launch ball diagonally up-left");
+        engine.world.end_run();
+        for id in [jack, jball, jshelf] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 3. Gears (14, 86): ratio doubling, odd-loop jam, AND CCW spin pops balloons & pushes balls.
+        let g1 = engine.world.spawn_created_part(14, 100, 100, Some(true));
+        let g2 = engine.world.spawn_created_part(86, 132, 108, Some(true));
+        engine.world.reset_part(g1, &engine.assets.part_anims);
+        engine.world.reset_part(g2, &engine.assets.part_anims);
+        let gball = engine.world.spawn_created_part(9, 100, 60, Some(false));
+        let gbln = engine.world.spawn_created_part(4, 100, 60, Some(false));
+        engine.world.begin_run();
+        if let Some(p) = engine.world.part_mut(g1) {
+            p.state = -1; // CCW spin!
+        }
+        engine.world.step();
+        let g2_spin = engine.world.part(g2).unwrap().span_b[0];
+        assert_eq!(g2_spin, 2, "large->small gear must invert and double speed (-1 -> +2)");
+        // Now collide ball & balloon with CCW-spinning gear g1 (span_b[0] = -1).
+        on_collide(&mut engine.world, gball, g1, 0, 0);
+        assert!(engine.world.part(gball).unwrap().vel.0 < 0, "CCW gear must push ball LEFT on edge 0");
+        on_collide(&mut engine.world, gbln, g1, 0, 0);
+        assert_eq!(engine.world.part(gbln).unwrap().state, 1, "CCW gear must pop balloon");
+        engine.world.end_run();
+        for id in [g1, g2, gball, gbln] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 4. Generator (26) + Santa Claus (34): belt powers generator -> Santa animates -> stops when gen stops.
+        let gen26 = engine.world.spawn_created_part(26, 200, 200, Some(true));
+        engine.world.reset_part(gen26, &engine.assets.part_anims);
+        let santa = engine.world.spawn_created_part(34, 208, 208, Some(true));
+        engine.world.reset_part(santa, &engine.assets.part_anims);
+        attach_socket(&mut engine.world, santa);
+        assert_eq!(engine.world.part(gen26).unwrap().links[4], Some(santa), "santa (34) must plug into generator (26)");
+        assert_eq!(engine.world.part(gen26).unwrap().frame, 1, "gen idle frame must show socket 0 plugged");
+        engine.world.begin_run();
+        if let Some(p) = engine.world.part_mut(gen26) {
+            p.state = 2;
+        }
+        for _ in 0..4 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(santa).unwrap().state, 2, "generator must power plugged-in santa (34)");
+        assert!(engine.world.part(santa).unwrap().frame >= 1, "powered santa (34) must animate");
+        if let Some(p) = engine.world.part_mut(gen26) {
+            p.state = 0;
+        }
+        for _ in 0..3 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(santa).unwrap().frame, 0, "unpowered santa (34) must return to idle frame 0");
+        engine.world.end_run();
+        for id in [gen26, santa] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 5. Captain Z Super Phazer (27) + Phazer Pulse (20): directional pull, fires pulse with vertices, pops balloon.
+        let phazer = engine.world.spawn_created_part(27, 100, 200, Some(true));
+        engine.world.reset_part(phazer, &engine.assets.part_anims);
+        let p_bln = engine.world.spawn_created_part(4, 240, 200, Some(false));
+        engine.world.reset_part(p_bln, &engine.assets.part_anims);
+        let p_wall = engine.world.spawn_created_part(1, 320, 180, Some(true));
+        if let Some(p) = engine.world.part_mut(p_wall) {
+            p.size = (32, 64);
+        }
+        engine.world.reset_part(p_wall, &engine.assets.part_anims);
+        assert!(on_pull_checked(&mut engine.world, p_bln, phazer, 0, 0x10, 10, 100), "unflipped phazer must block left pull");
+        assert!(!on_pull_checked(&mut engine.world, p_bln, phazer, 0, 0x08, 10, 100), "unflipped phazer must fire on right pull");
+        assert_eq!(engine.world.part(phazer).unwrap().state, 1);
+        engine.world.begin_run();
+        let mut saw_pulse_verts = false;
+        for _ in 0..30 {
+            engine.world.step();
+            for p in &engine.world.parts {
+                if p.part_type == 20 && !p.vertices.is_empty() {
+                    saw_pulse_verts = true;
+                }
+            }
+        }
+        assert!(saw_pulse_verts, "spawned phazer pulse (20) must have collision vertices");
+        assert_ne!(engine.world.part(p_bln).unwrap().state, 0, "phazer pulse (20) must pop balloon (4)");
+        engine.world.end_run();
+        for id in [phazer, p_bln, p_wall] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 6. Magnifying Glass (30): focuses Flashlight (25) light onto Dynamite (19) fuse!
+        let fl = engine.world.spawn_created_part(25, 100, 200, Some(true));
+        if let Some(p) = engine.world.part_mut(fl) {
+            p.state = 1;
+            p.frame = 2;
+        }
+        engine.world.reset_part(fl, &engine.assets.part_anims);
+        let mag = engine.world.spawn_created_part(30, 150, 200, Some(true));
+        engine.world.reset_part(mag, &engine.assets.part_anims);
+        let dyn19 = engine.world.spawn_created_part(19, 190, 206, Some(false));
+        engine.world.reset_part(dyn19, &engine.assets.part_anims);
+        // Hold dynamite in place with a shelf so it doesn't fall away from beam.
+        let dshelf = engine.world.spawn_created_part(1, 180, 224, Some(true));
+        engine.world.reset_part(dshelf, &engine.assets.part_anims);
+        engine.world.begin_run();
+        for _ in 0..10 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(mag).unwrap().links[4], Some(dyn19), "magnifying glass (30) must lock onto dynamite fuse");
+        assert!(engine.world.part(dyn19).unwrap().span_b[0] >= 5, "magnifying glass (30) must heat fuse span_b");
+        engine.world.end_run();
+        for id in [fl, mag, dyn19, dshelf] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 7. Pinwheel (40): exact hub (26,26), radius 3, drives belt partner +/-2 respecting H-flip.
+        let pw = engine.world.spawn_created_part(40, 100, 100, Some(true));
+        engine.world.reset_part(pw, &engine.assets.part_anims);
+        assert_eq!((engine.world.part(pw).unwrap().hub, engine.world.part(pw).unwrap().radius), ((26, 26), 3));
+        let pw_conv = engine.world.spawn_created_part(5, 160, 100, Some(true));
+        engine.world.reset_part(pw_conv, &engine.assets.part_anims);
+        let pwb = connect_belt(&mut engine.world, pw, pw_conv).expect("pinwheel belt");
+        engine.world.begin_run();
+        if let Some(p) = engine.world.part_mut(pw) {
+            p.span_b[0] = 5;
+        }
+        engine.world.step();
+        assert_eq!(engine.world.part(pw_conv).unwrap().state, 2, "unflipped pinwheel drives +2");
+        for _ in 0..6 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(pw).unwrap().state, 0, "pinwheel stops when span_b expires");
+        engine.world.end_run();
+        for id in [pw, pw_conv, pwb] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 8. Trans-Roto-Matic (89): edge 0 triggers 9-frame cycle, switches outline > 3, drives belt on 2..=7, resets.
+        let trm = engine.world.spawn_created_part(89, 200, 200, Some(true));
+        engine.world.reset_part(trm, &engine.assets.part_anims);
+        let v89_idle: Vec<(i32, i32)> = engine.world.part(trm).unwrap().vertices.iter().map(|v| (v.x, v.y)).collect();
+        let trm_conv = engine.world.spawn_created_part(5, 280, 200, Some(true));
+        engine.world.reset_part(trm_conv, &engine.assets.part_anims);
+        let trmb = connect_belt(&mut engine.world, trm, trm_conv).expect("trm belt");
+        on_collide(&mut engine.world, trm_conv, trm, 0, 0);
+        assert_eq!(engine.world.part(trm).unwrap().state, 1);
+        engine.world.begin_run();
+        let mut saw_trm_outline = false;
+        let mut saw_trm_drive = false;
+        for _ in 0..10 {
+            engine.world.step();
+            let vnow: Vec<(i32, i32)> = engine.world.part(trm).unwrap().vertices.iter().map(|v| (v.x, v.y)).collect();
+            if vnow != v89_idle {
+                saw_trm_outline = true;
+            }
+            if engine.world.part(trm_conv).unwrap().state == 2 {
+                saw_trm_drive = true;
+            }
+        }
+        assert!(saw_trm_outline, "trans-roto-matic (89) must swap outline at frame > 3");
+        assert!(saw_trm_drive, "trans-roto-matic (89) must drive belt partner at 2");
+        assert_eq!(engine.world.part(trm).unwrap().frame, 0, "trans-roto-matic (89) must reset to frame 0");
+        engine.world.end_run();
+        for id in [trm, trm_conv, trmb] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 9. Roto-Trans Converter (90): placed below Lava Lamp (29), pulls chain DOWN turning lamp ON.
+        let rtc = engine.world.spawn_created_part(90, 200, 320, Some(true));
+        engine.world.reset_part(rtc, &engine.assets.part_anims);
+        let a90_0 = engine.world.part(rtc).unwrap().anchors[0];
+        let lamp90 = engine.world.spawn_created_part(29, 190, 160, Some(true));
+        engine.world.reset_part(lamp90, &engine.assets.part_anims);
+        let r90 = connect_rope(&mut engine.world, 10, rtc, 0, &[], lamp90, 0).expect("rtc-lamp rope");
+        engine.world.begin_run();
+        if let Some(p) = engine.world.part_mut(rtc) {
+            p.state = 2;
+        }
+        let mut saw_anchor_move = false;
+        for _ in 0..8 {
+            engine.world.step();
+            if engine.world.part(rtc).unwrap().anchors[0] != a90_0 {
+                saw_anchor_move = true;
+            }
+        }
+        assert!(saw_anchor_move, "roto-trans (90) anchor must oscillate with frame");
+        assert_eq!(engine.world.part(lamp90).unwrap().state, 1, "roto-trans (90) must pull lava lamp (29) ON");
+        engine.world.end_run();
+        for id in [rtc, lamp90, r90] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 10. Lasers (91, 92) + Mirror (94) + Mixer (95) + Plug (96) + Detector (148).
+        let l_red = engine.world.spawn_created_part(91, 60, 100, Some(true)); // faces RIGHT (0), port (51,26) -> y=126
+        if let Some(p) = engine.world.part_mut(l_red) { p.state = 1; p.frame = 0; p.saved_frame = 0; }
+        engine.world.reset_part(l_red, &engine.assets.part_anims);
+        let l_grn = engine.world.spawn_created_part(92, 60, 180, Some(true)); // faces RIGHT (0), port (51,26) -> y=206
+        if let Some(p) = engine.world.part_mut(l_grn) { p.state = 1; p.frame = 0; p.saved_frame = 0; }
+        engine.world.reset_part(l_grn, &engine.assets.part_anims);
+        // Mirror (94) frame 3 reflects RIGHT (dir 0) -> UP (dir 3) on front face (edge 0).
+        let mir = engine.world.spawn_created_part(94, 200, 110, Some(true));
+        if let Some(p) = engine.world.part_mut(mir) { p.frame = 3; p.saved_frame = 3; }
+        engine.world.reset_part(mir, &engine.assets.part_anims);
+        // Detector (148) above mirror at x=193, y=20 (sensor x=9..15 covers beam x=205).
+        let det = engine.world.spawn_created_part(148, 193, 20, Some(true));
+        engine.world.reset_part(det, &engine.assets.part_anims);
+        // Laser Mixer (95) facing RIGHT (side 0) at x=200, y=186 -> receives green beam on edge 0.
+        let mix_idle = mixer_idle_frames(&engine.world);
+        let mixer = engine.world.spawn_created_part(95, 200, 186, Some(true));
+        if let Some(p) = engine.world.part_mut(mixer) {
+            p.frame = mix_idle[0];
+            p.saved_frame = mix_idle[0];
+        }
+        engine.world.reset_part(mixer, &engine.assets.part_anims);
+        // Green Plug (96, color = 2) at x=300, y=190.
+        let plug_g = engine.world.spawn_created_part(96, 300, 190, Some(true));
+        if let Some(p) = engine.world.part_mut(plug_g) {
+            p.frame = 2;
+            p.saved_frame = 2;
+        }
+        engine.world.reset_part(plug_g, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(plug_g).unwrap().frame, 2, "reset_96 must keep color 2 when unplugged");
+        engine.world.begin_run();
+        for _ in 0..5 {
+            engine.world.step();
+        }
+        assert!(engine.world.part(l_red).unwrap().beam_path.len() >= 3, "red laser must reflect off mirror (94) front face");
+        assert!(engine.world.part(det).unwrap().frame > 0, "reflected red laser must activate detector (148)");
+        assert_eq!(engine.world.part(mixer).unwrap().state, 2, "green beam entering mixer (95) must set green bit 2");
+        assert_eq!(engine.world.part(plug_g).unwrap().state, 1, "mixer green beam must power green plug (96)");
+        // Now block the green beam with a Brick Wall (1) -> mixer & plug must turn OFF!
+        let blocker = engine.world.spawn_created_part(1, 140, 180, Some(true));
+        if let Some(p) = engine.world.part_mut(blocker) {
+            p.size = (32, 48);
+        }
+        engine.world.reset_part(blocker, &engine.assets.part_anims);
+        for _ in 0..3 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(mixer).unwrap().state, 0, "blocked beam must turn mixer (95) OFF");
+        assert_eq!(engine.world.part(plug_g).unwrap().state, 0, "blocked beam must turn plug (96) OFF");
+        engine.world.end_run();
+        for id in [l_red, l_grn, mir, det, mixer, plug_g] {
+            engine.world.return_part_to_bin(id);
+        }
     }
 }
