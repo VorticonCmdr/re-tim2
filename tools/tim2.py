@@ -18,6 +18,10 @@ OVRINFO_PARTS = {
     46: ('_VDISKSEG_', 0x50),  # TLINK rounds OVRDAT's 0x44 bytes to paragraphs.
     47: ('_EXEINFO_', 0x300),  # TLINK emits 94 rows and the 16-byte name/date record.
 }
+DGROUP_PARTS = {
+    84: ('_CVTSEG', 2),  # CM.LIB's CVTFAK supplies the near conversion vector.
+}
+GROUP_PARTS = {**OVRINFO_PARTS, **DGROUP_PARTS}
 
 
 def word(data, pos):
@@ -146,9 +150,10 @@ def main():
             row = f'{i:2}  {s.flags:2}   {s.paragraph:04x}:{s.start:04x}-{s.end:04x}  '
             if s.flags != 4:
                 row += f'{image.header+s.base+s.start:05x}'
-            elif i in OVRINFO_PARTS:
-                name, size = OVRINFO_PARTS[i]
-                row += f'{image.header+s.base+s.start:05x}  {name} / {size} bytes in 44d7'
+            elif i in GROUP_PARTS:
+                name, size = GROUP_PARTS[i]
+                group = image.segments[42 if i in OVRINFO_PARTS else 83]
+                row += f'{image.header+s.base+s.start:05x}  {name} / {size} bytes in {group.paragraph:04x}'
             if i in overlays:
                 o = overlays[i]
                 row += f'  {o.offset:05x}  {o.size:5}  {len(o.entries):3}'

@@ -206,7 +206,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **294,598** |
+| CM.LIB CVTFAK floating-point format fallback | 0E6B3–0E6D1 | | 31 |
+| **Code segments including overlay and Borland runtimes** | | | **294,629** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -377,7 +378,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay size | 50B82–50B85 | | 4 |
 | CM.LIB runtime data | 50B86–51287 | | 1,794 |
 | CM.LIB string settings and range error messages | 51288–512ED | | 102 |
-| CM.LIB conversion and scanning tables | 512EE–512F5 | | 8 |
+| CM.LIB conversion vector (4BEE) | 512EE–512EF | | 2 |
+| CM.LIB scanning table | 512F0–512F5 | | 6 |
 | Overlay startup callback | 512F6–512FB | | 6 |
 | CM.LIB startup callbacks | 512FC–51325 | | 42 |
 | Overlay exit callback | 51326–5132B | | 6 |
@@ -2915,9 +2917,24 @@ TASM emits the 71 far pointer fixups in ascending order.
 [The runtime data extractor](tools/bc40/dgroup.py) retains the data,
 public data symbols and local fixups from 35 CM.LIB members. It keeps
 each member's code segment size so that TLINK resolves pointers into
-`_TEXT` at the original addresses. The code bodies of those members
-remain unfilled in this partial link. The application BSS reservation
+`_TEXT` at the original addresses. CVTFAK is linked in full. The other
+34 members still have code reservations. The application BSS reservation
 ends at DS:8D54, where the runtime's exit table begins.
+
+### Segment 4BEE is complete
+
+FBOV row 84 identifies `_CVTSEG` at 4BEE:000E, also addressed as
+DGROUP:619E. Its flag is 4, so the end word 000D is a group member
+marker. The CVTFAK object and TLINK map give its size as two bytes.
+Both bytes at file offsets 512EE–512EF match, as does the directory
+row at 4A5B0 and its MZ relocation at 44F1:02A0.
+
+Borland's `__REALCVTVECTOR` contains `B3 92`. TLINK resolves a near
+offset fixup to 0000:92B3, so the vector itself has no MZ relocation.
+The build now links the complete `cvtfak.asm` member from `CM.LIB`.
+All 31 bytes of the shared printf and scanf fallback match. It writes
+the floating-point format diagnostic to standard error and jumps to
+`_abort` at 0000:143A, which still has an address reservation.
 
 ### Extending the build
 

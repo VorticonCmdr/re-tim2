@@ -3006,6 +3006,43 @@ class LayoutTests(unittest.TestCase):
                              (0x612a, '_ARGV'), (0x8d54, '_ATEXITTBL')]:
             self.assertEqual(names[offset], name)
 
+    def test_conversion_vector(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        member = self.image.segments[84]
+        self.assertEqual(member, (0x4bee, 0x000d, 4, 0x000e))
+        self.assertEqual(check_segment(self.image, linked, 84), (2, 0))
+        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        self.assertRegex(symbols, r'4BEEEH\s+4BEEFH\s+00002H\s+_CVTSEG\s+DATA')
+        ds = base + self.image.segments[83].base
+        vector = base + member.base + member.start
+        self.assertEqual(vector - ds, 0x619e)
+        self.assertEqual(self.map_entries(83)[vector-ds], '_REALCVTVECTOR')
+        target = word(linked, vector)
+        self.assertEqual(target, 0x92b3)
+        # CVTFAK writes the print prefix, then the common diagnostic
+        # shared with scanf, and jumps to _abort.
+        first = self.image.header + target
+        self.assertEqual(check_ordered_range(self.image, linked, 'CVTFAK', first, first+31), (31, 0))
+        code = linked[base+target:base+target+31]
+        prefix, message = word(code, 1), word(code, 22)
+        diagnostic = (linked[ds+prefix:ds+prefix+word(code, 9)] +
+                      linked[ds+message:ds+message+word(code, 19)])
+        self.assertEqual(diagnostic, b'printf : floating point formats not linked\r\n')
+        self.assertEqual((target + len(code) + word(code, 29)) & 0xffff, CODE[0]['_abort'])
+
+    def test_conversion_vector_extent(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        base = word(linked, 8) * 16
+        for offset in (0x4beed, 0x4bef0):
+            linked[base+offset] ^= 1
+            self.assertEqual(check_segment(self.image, linked, 84), (2, 0))
+            linked[base+offset] ^= 1
+        _, table, _ = fbov_directory(linked)
+        linked[table+8*84] ^= 1
+        with self.assertRaisesRegex(ValueError, '4BEE FBOV row'):
+            check_segment(self.image, linked, 84)
+
     def test_part_descriptors(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -3174,6 +3211,7 @@ class LayoutTests(unittest.TestCase):
             (81, '45C1', 0x4b010, 0x4b034),
             (82, '45C4', 0x4b040, 0x4b145),
             (83, '45D5', 0x4b150, 0x541bb),
+            (84, '4BEE', 0x512ee, 0x512ef),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

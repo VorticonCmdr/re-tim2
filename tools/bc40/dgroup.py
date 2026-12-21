@@ -46,10 +46,22 @@ def data_only(path):
 
 def runtime_data(work):
     names = {name: f'CM{i}' for i, (name, _) in enumerate(CM_DATA)}
+    names['cvtfak.asm'] = 'CVTFAK'
     extract_members(work / 'CM.LIB', names)
     for name, address in CM_DATA:
         obj = names[name]
-        size = data_only(work / (obj + '.OBJ'))
+        path = work / (obj + '.OBJ')
+        if obj == 'CVTFAK':
+            # Keep the print/scan fallback code. _CVTSEG contains one near
+            # offset to the start of this member's _TEXT (OMF segment 1).
+            blocks = list(segments(path))
+            size = len(blocks[0][2])
+            (data, refs), = [(d, r) for n, cls, d, _, r in blocks
+                             if (n, cls) == ('_CVTSEG', 'DATA')]
+            if blocks[0][:2] != ('_TEXT', 'CODE') or data != bytes(2) or refs != [(0, 1, 0x54, 1)]:
+                raise ValueError('Unexpected CVTFAK _CVTSEG initializer or offset fixup')
+        else:
+            size = data_only(path)
         if bool(size) != (address is not None):
             raise ValueError(f'Unexpected code contribution from {name}')
         yield obj, address, size

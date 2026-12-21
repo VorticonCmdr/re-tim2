@@ -34,6 +34,8 @@ STRING_SUPPORT = [
     ('ctor3', 0xf2ba, 0xf369),
     ('cstrings', 0xf369, 0xf532),
 ]
+# CVTFAK is linked in DGROUP order, before the C++ string members.
+RUNTIME_SUPPORT = [('cvtfak', 0xe6b3, 0xe6d2), *STRING_SUPPORT]
 
 UNITS = {
     0: ('RUNTIME', [

@@ -8,9 +8,10 @@ import tempfile
 from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
 from layout import (CM_MEMBERS, generate, overlay_objects, OVERLAY_MEMBERS, OVERLAYS,
-                    segment_name, SOURCES, STRING_SUPPORT, UNITS)
+                    RUNTIME_SUPPORT, segment_name, SOURCES, UNITS)
 from overlays import order_overlay_object
-from tim2 import Image, OVRINFO_PARTS, ROOT, fbov_directory, word, relocation_records, relocations
+from tim2 import (DGROUP_PARTS, GROUP_PARTS, Image, OVRINFO_PARTS, ROOT,
+                  fbov_directory, word, relocation_records, relocations)
 import trigtab
 
 
@@ -165,10 +166,10 @@ def check_segment(image, linked, index):
     seg = image.segments[index]
     end = seg.end
     if seg.flags == 4:
-        if index not in OVRINFO_PARTS:
+        if index not in GROUP_PARTS:
             raise ValueError(f'Unknown group member size for FBOV entry {index}')
-        end = seg.start + OVRINFO_PARTS[index][1]
-    if index == 42 or index in OVRINFO_PARTS:
+        end = seg.start + GROUP_PARTS[index][1]
+    if index == 42 or index in GROUP_PARTS:
         # TLINK points into 44D7 from outside the MZ image. The absolute
         # file offsets differ because the partial link has a smaller header.
         _, table, count = fbov_directory(linked)
@@ -240,7 +241,7 @@ def check(work, image):
         raise ValueError('44EC: OVRDAT initializer or alignment differs')
     for index, (_, units) in UNITS.items():
         if index == 0:
-            units = units + STRING_SUPPORT
+            units = units + RUNTIME_SUPPORT
         for obj, first, last in units:
             blocks = list(segments(work / (obj.upper() + '.OBJ')))
             code, = [d for name, _, d, _, _ in blocks if name == segment_name(index)]
@@ -296,11 +297,12 @@ def check(work, image):
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
     # Partial runtime contributions also retain fixup order.
-    for unit in UNITS[0][1] + STRING_SUPPORT:
+    for unit in UNITS[0][1] + RUNTIME_SUPPORT:
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
     for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-                  29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, *OVRINFO_PARTS, 83):
+                  29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, *OVRINFO_PARTS, 83,
+                  *DGROUP_PARTS):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
