@@ -11,6 +11,12 @@ typedef struct PartChoice {
 
 typedef char check_part_choice[sizeof(PartChoice) == 6 ? 1 : -1];
 
+/* Type 87 keeps its material properties in the four-word block
+   copied by copy_part. Mass is stored in the part itself. */
+typedef struct Material {
+    int density, bounce, friction, acceleration;
+} Material;
+
 void program_part(PartPtr);
 
 #endif

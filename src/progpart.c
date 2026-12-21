@@ -25,12 +25,6 @@
 #define FRAME_TRACK 24066
 #define FRAME_KNOB 24073
 
-/* Type 87 keeps its material properties in the four-word block
-   copied by copy_part. Mass is stored in the part itself. */
-typedef struct Material {
-    int density, bounce, friction, acceleration;
-} Material;
-
 extern TextBox far choice_box;
 extern PartChoice far part_choices[MAX_CHOICES];
 extern int level_state, skip_marks, mouse_x;

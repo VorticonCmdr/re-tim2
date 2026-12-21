@@ -282,12 +282,13 @@ OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ', 56: 'MUSICBOX', 57: 'SOLVED',
             58: 'GRAVITY', 59: 'INFO', 60: 'HELP', 61: 'PROGPART', 62: 'HTLOCK',
             63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE',
-            67: 'PROGRESS', 68: 'PARTLOAD'}
+            67: 'PROGRESS', 68: 'PARTLOAD', 69: 'LEVEL'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
     0: {'_open_resources': 0x2a3, '_load_cd_data': 0x3ef, '_close_resources': 0x566,
         '_locate_resource': 0x6d2, '_read_far': 0xde2, '_resource_eof': 0x1082,
+        '_resource_setbuf': 0x1187, '_strcpy': 0x5472,
         '_copy_tag': 0x132f, '_init_dac': 0x1356, '_stop_dac': 0x1384,
         '_set_sample_rate': 0x135d, '_pump_stream': 0x1364, '_prepare_stream': 0x136f,
         '_prime_stream': 0x1376, '_play_stream': 0x137d, '_stop_stream': 0x138b,
@@ -349,9 +350,8 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    69: {'_part_number': 0x2f, '_numbered_part': 0x34,
-         '_ov69_3e': 0x3e, '_ov69_43': 0x43, '_ov69_48': 0x48},
-    70: {'_ov70_20': 0x20, '_ov70_25': 0x25, '_ov70_2a': 0x2a, '_ov70_84': 0x84},
+    70: {'_ov70_20': 0x20, '_ov70_25': 0x25, '_ov70_2a': 0x2a, '_ov70_84': 0x84,
+         '_remove_current_part': 0x89},
     71: {'_title_intro': 0x20, '_sierra_intro': 0x25},
     72: {'_draw_alt_goal': 0x20, '_ov72_25': 0x25, '_ov72_2a': 0x2a},
     73: {'_ov73_39': 0x39},
@@ -362,7 +362,8 @@ CODE = {
     79: {'_show_bin_solved': 0x25},
     80: {'_ov80_2a': 0x2a},
     81: {'_ov81_20': 0x20},
-    82: {'_ov82_20': 0x20, '_ov82_75': 0x75, '_ov82_b6': 0xb6, '_ov82_ca': 0xca,
+    82: {'_ov82_20': 0x20, '_init_material': 0x48,
+         '_ov82_75': 0x75, '_ov82_b6': 0xb6, '_ov82_ca': 0xca,
          '_ov82_cf': 0xcf, '_ov82_101': 0x101},
 }
 DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
@@ -406,7 +407,8 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_handle_mask': 0x6885, '_level_name': 0x6887, '_level_goal': 0x68af, '_view_x': 0x6a3f,
        '_view_y': 0x6a41, '_air_density': 0x6a43, '_gravity': 0x6a45, '_saved_x': 0x6a47,
        '_saved_y': 0x6a49, '_sound_id': 0x6a4b, '_player_color': 0x6a4d,
-       '_status_color': 0x6a4e, '_saved_cursor': 0x6c17, '_part_mode': 0x6c19,
+       '_status_color': 0x6a4e, '_saved_level': 0x6a4f,
+       '_saved_cursor': 0x6c17, '_part_mode': 0x6c19,
        '_origin_x': 0x6c1b, '_origin_y': 0x6c1d, '_grab_x': 0x6c1f, '_grab_y': 0x6c21,
        '_pending_frames': 0x6c23,
        '_valentines': 0x6c25, '_st_patricks': 0x6c27, '_halloween': 0x6c29,
@@ -487,6 +489,8 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_hint_text': 0x7980, '_active_hint': 0x7a7f,
        '_puzzle_file': 0x7a84, '_candidate_path': 0x7a91, '_default_save': 0x7ae1,
        '_saved_name': 0x7b31, '_progress_path': 0x7b45,
+       '_level_path': 0x7b96, '_level_magic': 0x7bf4, '_level_version': 0x7bf6,
+       '_bad_part_type': 0x7bf8, '_part_index': 0x7bfa, '_part_table': 0x7bfc,
        '_save_header': 0x7cfc, '_guest_name': 0x7cfe,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
@@ -628,11 +632,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:39ED.
+                # The overlay data runs from DS:31E6 through DS:3A05.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x39ee, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x3a06, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

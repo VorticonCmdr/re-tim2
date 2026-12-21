@@ -1,4 +1,5 @@
 /* Overlay 60. Context help and the Professor's puzzle tutorial. */
+#include "level.h"
 #include "hints.h"
 #include "solve.h"
 #include "profesor.h"
@@ -44,7 +45,6 @@ PartPtr pick_part(PartPtr);
 void show_part_info(void);
 void show_music_box(void);
 int file_dialog(int);
-int ov69_3e(int);
 void *fopen(const char *, const char *);
 int fclose(void *);
 int sprintf(char *, const char *, ...);
@@ -744,7 +744,7 @@ int save_tutorial(void)
         sprintf(name, "PUZB%04d.TIM", i);
         if (fclose(fopen(name, "rb"))) break;
     }
-    saved = ov69_3e((int)name) == 1 ? 1 : 0;
+    saved = save_level(name) == 1 ? 1 : 0;
     error = !saved;
     if (!error && disk_error) error = 5;
     probing_cd = 0;

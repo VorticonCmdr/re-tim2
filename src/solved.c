@@ -1,4 +1,5 @@
 /* Overlay 57. Puzzle completion dialog and the deferred button actions. */
+#include "level.h"
 #include "progress.h"
 #include "iface.h"
 #include "panel.h"
@@ -12,7 +13,6 @@
 #define RUN 0x2000
 
 extern int solved_result, bin_mode, turn;
-void ov69_48(void);
 void show_bin_solved(int);
 void run_dialog(int *, void (*)(unsigned), int);
 void close_dialog(int, int, WidgetPtr);
@@ -54,7 +54,7 @@ void solved_event(register unsigned id)
         break;
     case ADVANCE + CHOICE_OFFSET:
         set_panel_toggle(0);
-        ov69_48();
+        advance_level();
         /* Fall through to the same idle state as dismiss. */
     case DISMISS + CHOICE_OFFSET:
         solved_result = 1;

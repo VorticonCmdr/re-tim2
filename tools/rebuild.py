@@ -36,7 +36,7 @@ def prepare(work, image, tasm):
             dos_text(work / f'{obj}.C', source.read_text())
             # -Y directs function pointers through the resident overlay stub.
             flags = '-c -mm -2 -O -G -Z -Y'
-            if obj in ('PARTBIN', 'DOSREQ', 'MUSICBOX', 'HINTBOX', 'PROGRESS'):
+            if obj in ('PARTBIN', 'DOSREQ', 'MUSICBOX', 'HINTBOX', 'PROGRESS', 'LEVEL'):
                 # These modules access packed records or unaligned words.
                 flags += ' -a1'
             command = f'bcc {flags} {obj}.c'
@@ -277,6 +277,8 @@ def check(work, image):
         ('progress data', 0x4ea96, 0x4eb1e),
         ('part loader stub', 0x4acf0, 0x4ad1f),
         ('part loader data', 0x4eb1e, 0x4eb3e),
+        ('level stub', 0x4ad20, 0x4ad6d),
+        ('level data', 0x4eb3e, 0x4eb56),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

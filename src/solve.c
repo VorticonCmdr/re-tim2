@@ -1,4 +1,5 @@
 /* Overlay 64. Puzzle solution conditions and their animation preview. */
+#include "level.h"
 #include "solve.h"
 #include "iface.h"
 #include "panel.h"
@@ -63,8 +64,6 @@ void draw_border(Rect far *, int);
 void run_machine(void);
 void end_run(void);
 int goal_index(PartPtr);
-PartPtr numbered_part(int);
-int part_number(PartPtr);
 int read_i16(int);
 unsigned read_u16(int);
 int write_i16(int, int);

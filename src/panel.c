@@ -1,4 +1,5 @@
 /* Overlay 54. The left control panel and bulk part locking. */
+#include "level.h"
 #include "progress.h"
 #include "hints.h"
 #include "panel.h"
@@ -28,8 +29,6 @@ int file_dialog(int);
 void show_music_box(void);
 void show_gravity_box(void);
 void show_hint_lock_box(void);
-int ov69_3e(int);
-void ov69_43(char *, int);
 int ov74_25(void);
 void ov80_2a(void);
 
@@ -129,7 +128,7 @@ void close_panel(void)
    before opening another panel or replacing the level. */
 #define LEAVE_TEST() (set_toggle(TEST_BUTTON, 0), \
                       position_caret(TEST_BUTTON, 0, 0), \
-                      ov69_43(temp_path, 1))
+                      load_level(temp_path, 1))
 
 #define PREPARE_DIALOG() do {           \
     if (mode == 8) {                    \
@@ -192,7 +191,7 @@ void panel_event(int id)
             mark_screen(1);
         }
         if (mode != 1 && mode != 6) {
-            ov69_43(0, mode);
+            load_level(0, mode);
             level_state = 0;
             set_panel_toggle(0);
             hide_panel();
@@ -219,13 +218,13 @@ void panel_event(int id)
         switch (mode) {
         case 8:
             saved = level_state;
-            ov69_43(temp_path, 1);
+            load_level(temp_path, 1);
             find_widget(TEST_BUTTON)->cursor = 36;
             level_state = saved;
             break;
         case 1:
             saved = level_state;
-            if (ov69_3e(764) != 1) {
+            if (save_level(temp_path) != 1) {
                 set_toggle(TEST_BUTTON, 0);
                 show_dialog(0, 31216, 31107, 0, 0);
                 draw_field(0);
@@ -235,7 +234,7 @@ void panel_event(int id)
                     draw_field(0);
                     state_67f7 = 1;
                 }
-                ov69_43(temp_path, 8);
+                load_level(temp_path, 8);
                 hide_panel();
                 show_panel();
             }
@@ -251,7 +250,7 @@ void panel_event(int id)
         break;
     case 10012 - FIRST_BUTTON:
         if (show_dialog(0, 31125, 31114, 31115, 0)) {
-            ov69_43(0, 9);
+            load_level(0, 9);
             mode = 0;
             set_panel_toggle(0);
             set_panel_toggle(1);

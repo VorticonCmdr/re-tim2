@@ -27,9 +27,9 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
-4584 and 458F add `-Y` for overlay callbacks.
-The parts bin, file dialog, music box, hint editor and player progress
-modules also use `-a1` for byte alignment.
+4584, 458F and 4592 add `-Y` for overlay callbacks.
+The parts bin, file dialog, music box, hint editor, player progress
+and level modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
@@ -43,7 +43,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 68 it checks the
+and the frame data in DGROUP. For overlays 49 through 69 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -177,12 +177,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/capture.c (overlay 66) | 661E0–66200 | 1 | 33 |
 | src/progress.c (overlay 67) | 66210–670AE | 26 | 3,743 |
 | src/partload.c (overlay 68) | 67260–677F8 | 3 | 1,433 |
-| **Game code segments, including tables** | | **1,105** | **254,975** |
+| src/level.c (overlay 69) | 67850–68C22 | 17 | 5,075 |
+| **Game code segments, including tables** | | **1,122** | **260,050** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **263,164** |
+| **Code segments including overlay and string runtimes** | | | **268,239** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -257,6 +258,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 68 resident stub and entry table | 4ACF0–4AD1E | | 47 |
 | Overlay 68 ordered fixups | 677F9–6783C | | 68 |
 | Overlay 68 alignment padding | 6783D–6784F | | 19 |
+| Overlay 69 resident stub and entry table | 4AD20–4AD6C | | 77 |
+| Overlay 69 ordered fixups | 68C23–68D68 | | 326 |
+| Overlay 69 alignment padding | 68D69–68D7F | | 23 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -281,6 +285,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/hintbox.c editor state, temporary widget, tab order and filename | 4EA46–4EA95 | | 80 |
 | src/progress.c save path pointer, bin prefixes, filenames and formats | 4EA96–4EB1D | | 136 |
 | src/partload.c animation and property filenames and chunk identifiers | 4EB1E–4EB3D | | 32 |
+| src/level.c file modes, text resource name and alignment | 4EB3E–4EB55 | | 24 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -299,7 +304,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,307 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,470 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1237,8 +1242,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 79,360 bytes of payload for overlays
-49 through 68. Overlays 69 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 84,784 bytes of payload for overlays
+49 through 69. Overlays 70 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2274,6 +2279,60 @@ animation and heap services. An independent comparison checked the
 descriptor fields, frame pointers and 1,276 original and reflected
 vertices. The probe also covered six failure cases and all seven cleanup
 exceptions.
+
+### Segment 4592 is complete
+
+FBOV row 69 describes a 77-byte resident stub at 4592:0000–004C.
+All 17 routines in [level.c](src/level.c) match entirely from C with
+`bcc -c -mm -2 -O -G -Z -Y -a1`. The [header](src/level.h) fixes the
+order of the nine public entries. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 002F | `part_number` |
+| 006C | 0034 | `numbered_part` |
+| 0091 | internal | `allocate_parts` |
+| 00DD | internal | `read_part` |
+| 0774 | internal | `read_part_list` |
+| 07D0 | internal | `read_level` |
+| 09BD | internal | `write_part` |
+| 0CF2 | internal | `write_part_list` |
+| 0D31 | internal | `write_part_count` |
+| 0D6E | internal | `write_level` |
+| 0E72 | 0048 | `advance_level` |
+| 0E8E | 0043 | `load_level` |
+| 0F51 | 003E | `save_level` |
+| 0F7D | 0039 | `is_level` |
+| 0FC7 | 002A | `setup_puzzle` |
+| 12C1 | 0025 | `setup_editor` |
+| 1331 | 0020 | `read_level_text` |
+
+Level files start with 0xACEF. The writer emits version 0x0113 and
+stores both part lists in one numbering space, with −1 for a null
+reference. The reader allocates every part before decoding the first
+record. This lets belts, ropes, sockets and goals refer to parts in
+either list. A pulley reads the other part's first rope pointer
+immediately, so a later record may still have an empty slot.
+
+The loader saves 456 bytes starting at the level name before resetting
+the machine. Reloading without a path restores that block, except in
+mode 9 where it restores only the sound ID. Modes 1 and 6 use editor
+setup. Other modes use puzzle setup, which can detach parts and remap
+goals. The text lookup uses the turn index in `LEVELS.INF` to replace
+the name, goal and eight hint strings.
+
+The 24 bytes at DS:39EE–3A05 hold the file modes, resource name and
+alignment byte. The 5,424-byte payload at 67850–68D7F contains 5,075
+code bytes, 163 ordered fixups and 23 padding bytes. The fixups cover
+162 far calls and one reference to the packed hint array. Its SHA-256 is
+`f09e805f4006fb3fc8dd6623324bc5a0a886d501d5ca8605ce7c8113ec9c5c17`.
+
+An isolated DOSBox-X probe exercised all 17 routines with rebuilt
+binary I/O, hint and goal serialization, DOS file adapters and simulated
+game services. It loaded and saved all 206 levels in `RESOURCE.001`
+(8,583 parts across versions 0x0111–0x0113). An independent comparison
+matched every output byte after accounting for the format upgrade,
+the simulated part defaults, flag masks and reference resolution.
 
 ### Extending the build
 

@@ -1,4 +1,5 @@
 /* Overlay 55. Load/save requester, puzzle lists and DOS directory browser. */
+#include "level.h"
 #include "progress.h"
 #include "files.h"
 #include "iface.h"
@@ -60,8 +61,6 @@ void draw_text_box(Box);
 int text_width(Box, Text);
 int text_height(Box, Text);
 Text control_text(int, int, int, int, int);
-int ov69_3e(int);
-void ov69_43(char *, int);
 
 /* Reverse order of the resident stubs, including the callback pointers. */
 int file_dialog(int);
@@ -774,7 +773,7 @@ int load_selection(void)
         save_progress(0);
         state_6716 = bin_mode;
     }
-    ov69_43(name, mode);
+    load_level(name, mode);
     level_state = 0;
     set_panel_toggle(0);
     if (mode == 1 || mode == 8 || mode == 6) state_6716 = DOS_BIN;
@@ -815,7 +814,7 @@ int save_selection(void)
         }
         if (!disk_error) {
             far_copy(level_name, dos_title);
-            result = ov69_3e((int)name);
+            result = save_level(name);
             retry = !result;
         }
         if (!disk_error && result == -1) {
@@ -824,7 +823,7 @@ int save_selection(void)
             continue;
         }
         if (!retry && !disk_error) {
-            ov69_43(name, mode);
+            load_level(name, mode);
             level_state = 0;
             result = 1;
         }
