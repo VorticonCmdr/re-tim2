@@ -1,5 +1,6 @@
 /* Overlay 54. The left control panel and bulk part locking. */
 #include "level.h"
+#include "puzzdisp.h"
 #include "progress.h"
 #include "hints.h"
 #include "panel.h"
@@ -30,7 +31,6 @@ void show_music_box(void);
 void show_gravity_box(void);
 void show_hint_lock_box(void);
 int choose_load_save(void);
-void ov80_2a(void);
 
 int menu_edit = 1;
 int panel_controls[] = {10008, 10011, 10006, 10005, 10004, 10003, 10002,
@@ -170,7 +170,7 @@ void panel_event(int id)
             update_mouse_bounds(0);
             if (file_dialog(choice)) {
                 mark_screen(1);
-                ov80_2a();
+                show_puzzle_title();
             }
         }
         show_panel();

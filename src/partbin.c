@@ -1,5 +1,6 @@
 /* Overlay 53. Parts bin, run controls and two-player round transitions. */
 #include "backdrop.h"
+#include "puzzdisp.h"
 #include "level.h"
 #include "progress.h"
 #include "partbin.h"
@@ -45,7 +46,6 @@ int video_4e8d(char *);
 void video_5196(char *, int, int);
 int toupper(int);
 void show_puzzle_solved(void);
-void ov80_2a(void);
 
 unsigned char bin_text = 5;
 int bin_target = -1;
@@ -264,7 +264,7 @@ update_buttons:
             action = IDLE;
             if (completed && old_turn != turn) {
                 mark_screen(1);
-                ov80_2a();
+                show_puzzle_title();
                 draw_field(0);
             }
             break;
@@ -305,7 +305,7 @@ resume_timer:
             if (menu_edit) show_panel();
             wait_release();
             mark_screen(1);
-            ov80_2a();
+            show_puzzle_title();
             draw_field(0);
             action = IDLE;
         } else

@@ -1,5 +1,6 @@
 /* Overlay 52. Main menu and the description below its buttons. */
 #include "signin.h"
+#include "puzzdisp.h"
 #include "backdrop.h"
 #include "intro.h"
 #include "level.h"
@@ -39,7 +40,6 @@ unsigned far_length(const char far *);
 void draw_text_box(Box);
 void show_tour(void);
 void show_preferences(void);
-void ov80_2a(void);
 
 /* First declarations fix the reverse order of the five stub entries. */
 void show_menu(void);
@@ -172,7 +172,7 @@ void menu_event(register unsigned id)
         menu_edit = 0;
         level_state = 0;
         mark_screen(1);
-        ov80_2a();
+        show_puzzle_title();
         draw_field(0);
         break;
     case 26012:
@@ -202,7 +202,7 @@ void menu_event(register unsigned id)
             score_a = score_b = 0;
             two_player = 1;
             mark_screen(1);
-            ov80_2a();
+            show_puzzle_title();
             draw_field(0);
         } else {
             configure_bin();

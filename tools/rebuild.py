@@ -298,6 +298,8 @@ def check(work, image):
         ('credits data', 0x4ecf2, 0x4ed22),
         ('bin completion stub', 0x4afb0, 0x4afda),
         ('bin completion data', 0x4ed22, 0x4ed3c),
+        ('puzzle title stub', 0x4afe0, 0x4b00f),
+        ('puzzle title data', 0x4ed3c, 0x4ed50),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),
