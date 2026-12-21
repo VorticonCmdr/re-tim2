@@ -11,6 +11,15 @@ function serveOriginalGameFiles(): Plugin {
   const gameDir = path.resolve(process.cwd(), "game");
 
   const attach = (middlewares: any) => {
+    // Enumerate loose files at request time. Archive and CD indices are read in the browser.
+    middlewares.use("/viewer-files.json", (_req: any, res: any) => {
+      res.setHeader("Content-Type", "application/json");
+      const entries = fs.existsSync(gameDir) ? fs.readdirSync(gameDir, { withFileTypes: true }) : [];
+      const files = entries
+        .filter(f => f.isFile() && !f.name.startsWith("."))
+        .map(f => [f.name, fs.statSync(path.join(gameDir, f.name)).size]);
+      res.end(JSON.stringify(files));
+    });
     middlewares.use("/game", (req: any, res: any, next: any) => {
       const rawUrl = (req.url || "/").split("?")[0];
       const rel = decodeURIComponent(rawUrl).replace(/^\/+/, "");
@@ -40,7 +49,9 @@ function serveOriginalGameFiles(): Plugin {
             res.statusCode = 206;
             res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
             res.setHeader("Content-Length", String(end - start + 1));
-            fs.createReadStream(filePath, { start, end }).pipe(res);
+            const stream = fs.createReadStream(filePath, { start, end, highWaterMark: 4 * 1024 * 1024 });
+            res.once("close", () => stream.destroy());
+            stream.pipe(res);
             return;
           }
           res.statusCode = 416;
@@ -55,7 +66,7 @@ function serveOriginalGameFiles(): Plugin {
         res.end();
         return;
       }
-      fs.createReadStream(filePath).pipe(res);
+      fs.createReadStream(filePath, { highWaterMark: 1024 * 1024 }).pipe(res);
     });
   };
 
@@ -146,6 +157,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         game: path.resolve(process.cwd(), "game.html"),
+        viewer: path.resolve(process.cwd(), "viewer.html"),
         index: path.resolve(process.cwd(), "index.html"),
       },
     },

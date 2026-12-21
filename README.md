@@ -6,6 +6,38 @@ The unmodified Borland C++ 4.0 rebuild matches all 457,168 bytes of the installe
 The copy on the local CD differs in 35 bytes at file offsets
 `0x42F73..0x42F95`. Keep the installed version as the reference.
 
+## Asset viewer
+
+Run `npm ci`, `rustup target add wasm32-unknown-unknown`, and `cargo fetch --locked`
+once. Install the version of `wasm-bindgen-cli` in `Cargo.lock` (currently
+`cargo install wasm-bindgen-cli --version 0.2.130 --locked`) if it is not
+already on PATH or in the wasm-pack cache. Run `npm run dev` and open
+[viewer.html](http://localhost:5173/viewer.html) on the port Vite prints.
+The development server builds the viewer module automatically. For a production
+build use `npm run build` followed by `npm run preview`.
+
+Keep the original `RESOURCE.MAP`, `RESOURCE.001`, language DAT files,
+`TIM2.EXE`, and `TIM2.SX` in `game/`. The CD browser reads sectors from
+`game/cd/tim2.bin` using `game/cd/tim2.cue` and HTTP range requests.
+No extraction step is needed. The installed archives work without the CD.
+Select **Base archive** to inspect resources before the language overrides.
+
+- Search with **/**, navigate with the arrow keys, and press **?** for shortcuts.
+  The selected asset has a linkable URL. Favorites stay in the local browser.
+- Open **Source** to see byte offsets and download records, PNGs or WAVs.
+  The graphics inspector supports palettes, animation tags and individual frames.
+- Click a piece in a puzzle to open its part record. **Simulation** runs the
+  current Rust port, whose behavior can still differ from the DOS executable.
+  **Mechanics** shows part properties, selectable collision outlines and DOS
+  handler addresses. Outlines and animation frames can be inspected independently.
+- **CD music** uses the original recordings. **Scores** uses a software
+  instrument to preview the original note sequences, without emulating the DOS
+  sound hardware. **Replays** shows recorded input paths and events. Miscellaneous
+  binaries such as drivers are available as hex previews and original downloads.
+
+Run `npm run test:viewer` with the full installation and disc present to check
+the four languages, base archive, frame decoders, simulation, and audio banks.
+
 ## Build and check
 
 Use Python 3, bsdtar with LHa support, DOSBox-X and the February 15, 1994

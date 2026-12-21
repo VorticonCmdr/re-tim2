@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Asset Viewer · The Incredible Machine 2</title>
+    <link rel="icon" href="/web/viewer/gear.svg" />
+    <link rel="stylesheet" href="/web/viewer/style.css" />
+  </head>
+  <body>
+    <aside id="rail">
+      <div class="brand">
+        <img src="/web/viewer/gear.svg" width="38" height="38" alt="" />
+        <div>
+          <strong>TIM<span>2</span></strong
+          ><small>Asset Viewer</small>
+        </div>
+      </div>
+      <nav id="categories" aria-label="Asset categories"></nav>
+      <a class="game" href="/game.html"><i data-icon="game"></i>Open game<i data-icon="arrow"></i></a>
+    </aside>
+    <button id="shade" aria-label="Dismiss panel"></button>
+    <header>
+      <button class="icon" id="menu" title="Categories" data-icon="menu"></button>
+      <label class="search"
+        ><i data-icon="search"></i
+        ><input
+          id="query"
+          type="search"
+          aria-label="Search all assets"
+          placeholder="Search all assets…"
+          autocomplete="off"
+          spellcheck="false"
+        /><kbd>/</kbd></label
+      >
+      <span id="status" role="status">Reading archives</span>
+      <label class="language"
+        ><i data-icon="globe"></i>
+        <select id="language" aria-label="Game language">
+          <option value="ENGLISH">English</option>
+          <option value="FRENCH">Français</option>
+          <option value="GERMAN">Deutsch</option>
+          <option value="SPANISH">Español</option>
+          <option value="BASE">Base archive</option></select
+        ><i data-icon="down"></i>
+      </label>
+      <button id="keys" class="icon" title="Keyboard shortcuts (?)" data-icon="keyboard"></button>
+    </header>
+    <main>
+      <div class="toolbar">
+        <h1 id="heading">Parts</h1>
+        <span id="count"></span>
+        <div class="spacer"></div>
+        <label class="sort"
+          ><i data-icon="sort"></i
+          ><select id="sort" aria-label="Sort assets"></select
+          ><i data-icon="down"></i
+        ></label>
+        <div class="switch" aria-label="View">
+          <button id="grid" title="Grid view" data-icon="grid" class="icon active"></button>
+          <button id="list" title="List view" data-icon="list" class="icon"></button>
+        </div>
+      </div>
+      <div id="filters"></div>
+      <div id="scroll"><div id="collection" aria-label="Assets"></div></div>
+    </main>
+    <section id="detail" aria-label="Inspector"></section>
+    <div role="status" id="notice"></div>
+    <dialog id="dialog"></dialog>
+    <script type="module" src="/web/viewer/main.ts"></script>
+  </body>
+</html>

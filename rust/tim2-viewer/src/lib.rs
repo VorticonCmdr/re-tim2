@@ -74,7 +74,14 @@ impl Viewer {
             );
         }
         for (name, anim) in &a.ui_anims {
+            let origins: Vec<_> = (0..anim.count())
+                .map(|i| anim.frame_at(i).map(|f| [f.x, f.y]))
+                .collect();
+            let sounds: std::collections::BTreeSet<_> = (0..anim.count())
+                .flat_map(|i| anim.frame_sounds(i))
+                .collect();
             meta.insert(name.clone(),json!({"frames":anim.count(),"size":[anim.width,anim.height],
+                "origins":origins,"sounds":sounds,
                 "links":anim.bitmap_names,"tags":anim.tags.iter().map(|t|[t.id,t.frame]).collect::<Vec<_>>()}));
         }
         for (name, itf) in &a.interfaces {
@@ -101,7 +108,7 @@ impl Viewer {
                 "choices":choices,"mass":p.mass,"density":p.density,"bounce":p.bounce,"friction":p.friction,
                 "terminal":p.terminal_velocity,"min":p.min_size,"max":p.max_size,"extent":p.extent,
                 "options":p.options,"vertices":p.vertex_count,
-                "outlines":p.outlines.iter().take(p.orig_frame_count).map(|v|v.iter().map(|p|[p.x,p.y,p.angle]).collect::<Vec<_>>()).collect::<Vec<_>>()}));
+                "outlines":p.outlines.iter().take(p.orig_frame_count).map(|v|v.iter().map(|p|[p.x,p.y]).collect::<Vec<_>>()).collect::<Vec<_>>()}));
         }
         let mut puzzle = SimWorld::new(&a.part_pars);
         for i in 0..TOTAL_PUZZLES {
