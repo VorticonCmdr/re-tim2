@@ -284,7 +284,7 @@ OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE',
             67: 'PROGRESS', 68: 'PARTLOAD', 69: 'LEVEL', 70: 'TOOLS', 71: 'INTRO',
             72: 'BACKDROP', 73: 'SIGNIN', 74: 'LOADSAVE', 75: 'TOUR', 76: 'USERPREF',
-            77: 'SYSRES', 78: 'CREDITS'}
+            77: 'SYSRES', 78: 'CREDITS', 79: 'BINSOLVE'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -353,7 +353,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    79: {'_show_bin_solved': 0x25},
     80: {'_ov80_2a': 0x2a},
     81: {'_ensure_split_screen': 0x20},
     82: {'_ov82_20': 0x20, '_init_material': 0x48,
@@ -499,6 +498,7 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_memory_required': 0x7d06, '_easy_start_disk': 0x7d08, '_easy_start_setup': 0x7d0a,
        '_quit_prompt': 0x7d0c, '_system_buffer': 0x7d0e,
        '_credits_done': 0x7d10, '_credits_scroll': 0x7d12,
+       '_bin_message': 0x7d14, '_bin_solved_done': 0x7e12,
        '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
        '_bitmap_error': 0x800a, '_bitmap_needed': 0x8014, '_split_rows': 0x8018, '_capture': 0x801a,
@@ -639,11 +639,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:3BD1.
+                # The overlay data runs from DS:31E6 through DS:3BEB.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3bd2, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x3bec, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

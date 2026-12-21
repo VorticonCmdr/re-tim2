@@ -2804,6 +2804,51 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 78)
                 linked[start+offset] ^= 1
 
+    def test_bin_completion_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(79, CODE)
+        self.assertEqual(check_segment(self.image, linked, 79), (42, 0))
+        self.assertEqual(check_overlay(self.image, linked, 79), (282, 19, 0))
+        stub = word(linked, 8) * 16 + 0x45bb0
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (101392, 282, 38, 2))
+        self.assertEqual([word(linked, stub+34+5*i) for i in range(count)], [0x107, 0])
+        self.assertEqual(self.map_entries(79), {0: 'SHOW_BIN_SOLVED', 0x107: 'BIN_SOLVED_EVENT'})
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        fixups = unpack_from('<19H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[79].fixups)
+        # The puzzle completion dialog passes record_solution's result in SI.
+        self.assertEqual(unpack_from('<BBHH', linked, payload+0x9f80+0x7f),
+                         (0x56, 0x9a, 0x25, 79*8))
+        self.assertEqual(unpack_from('<BHBH', linked, start+0xcd), (0x68, 79*8, 0x68, 0x20))
+        self.assertEqual(sum(linked[start+p-3] == 0x9a for p in fixups), 18)
+        # The two string groups differ in the original executable.
+        self.assertEqual(unpack_from('<BHBHH', linked, start+0x4b),
+                         (0x68, 14000, 0x9a, 0x133, 20*8))
+        self.assertEqual(unpack_from('<BHBHH', linked, start+0xdb),
+                         (0x68, 6000, 0x9a, 0x4bb, 20*8))
+
+    def test_bin_completion_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'bin completion data',
+                                             0x4ed22, 0x4ed3c), (26, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x3bd2:ds+0x3bec], b'BINSOLVE.ITF\0binsolve.res\0')
+        names = self.map_entries(83)
+        self.assertEqual((names[0x7d14], names[0x7e12]), ('BIN_MESSAGE', 'BIN_SOLVED_DONE'))
+
+    def test_bin_completion_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 101392
+        for region, offset in [('code', 0), ('code', 0x107), ('code', 281),
+                               ('fixups', 282), ('fixups', 319)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 79 ' + region):
+                    check_overlay(self.image, linked, 79)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2920,6 +2965,7 @@ class LayoutTests(unittest.TestCase):
             (76, '45B1', 0x4af10, 0x4af3e),
             (77, '45B4', 0x4af40, 0x4af64),
             (78, '45B7', 0x4af70, 0x4afa8),
+            (79, '45BB', 0x4afb0, 0x4afd9),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):
