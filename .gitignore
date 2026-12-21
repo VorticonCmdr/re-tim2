@@ -1,10 +1,33 @@
+# Original game files & DOS compiler (never commit)
 /game/
 /Borland C++ 4.0/
-.DS_Store
-__pycache__/
+*.bin
+*.cue
+*.iso
+*.BIN
+*.CUE
+*.ISO
+
+# Build & bundle outputs
 /build/
 /target/
+/dist/
 /node_modules/
 /web/pkg/
-/dist/
 /web/viewer-pkg/
+*.wasm
+
+# Python & tooling caches
+__pycache__/
+*.py[cod]
+*.log
+npm-debug.log*
+vite.config.ts.timestamp-*
+
+# Local env & OS/editor files
+.env
+.env.local
+.env.*.local
+.DS_Store
+*.swp
+*~
