@@ -3,7 +3,7 @@ import re
 from struct import pack, pack_into, unpack_from
 import unittest
 
-from layout import CODE, UNITS
+from layout import CODE, OVERLAYS, UNITS
 from rebuild import check_ordered_range, check_overlay, check_segment, compare
 from tim2 import Image, ROOT, fbov_directory, relocation_records, word
 from trigtab import arctangent, cosine
@@ -2929,6 +2929,83 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 81)
                 linked[start+offset] ^= 1
 
+    def test_device_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(82, CODE)
+        self.assertEqual(check_segment(self.image, linked, 82), (262, 0))
+        self.assertEqual(check_overlay(self.image, linked, 82), (9842, 65, 44))
+        base = word(linked, 8) * 16
+        stub = base + 0x45c40
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (102496, 9842, 130, 46))
+        entries = tuple(word(linked, stub+34+5*i) for i in range(count))
+        self.assertEqual(entries, self.image.overlays[82].entries)
+        names = self.map_entries(82)
+        self.assertEqual(set(names), set(entries))
+        slots = {0x20+5*i: names[addr] for i, addr in enumerate(entries)}
+        self.assertEqual([slots[i] for i in (0x20, 0x48, 0x75, 0xb6, 0xca, 0xcf, 0x101)],
+                         ['ROLLING_FRAMES', 'INIT_MATERIAL', 'CHECK_LASER', 'ACTIVATE_NEARBY',
+                          'PIPE_DIRECTION', 'ENTER_PIPE', 'RECTANGLE_VERTICES'])
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        # Four private gear impulse helpers have no stub slots.
+        functions = {m.start() for m in re.finditer(b'\x55\x8b\xec', linked[start:start+size])}
+        self.assertEqual(functions, set(entries) | {0x1085, 0x10a0, 0x10bf, 0x10da})
+        fixups = unpack_from('<65H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[82].fixups)
+        self.assertTrue(all(linked[start+p-3] == 0x9a for p in fixups))
+        # Check both MZ paragraph references and overlay directory references.
+        for site, slot in [(0x2b143, 0xb6), (0x2e13c, 0x101), (0x320cc, 0xca), (0x320e4, 0xcf)]:
+            self.assertEqual(unpack_from('<BHH', linked, base+site-self.image.header),
+                             (0x9a, slot, 0x45c4))
+        for site, slot in [(0x201a, 0x75), (0x2142, 0x20), (0x247a, 0x20),
+                           (0x13be9, 0x48), (0x14754, 0x48)]:
+            self.assertEqual(unpack_from('<BHH', linked, payload+site), (0x9a, slot, 82*8))
+
+    def test_device_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'device data',
+                                             0x4ed50, 0x4edc2), (114, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(word(linked, ds+0x3c00), 120)
+        self.assertEqual(unpack_from('<8h', linked, ds+0x3c62), (592, 0, 0, 592, -592, 0, 0, -592))
+        names = self.map_entries(83)
+        self.assertEqual([names[p] for p in (0x7e42, 0x7e44, 0x7e4e, 0x7e8e)],
+                         ['DRAWING_LASER', 'LASER_FRAMES', 'MIXER_FRAMES', 'MIXER_END'])
+
+    def test_device_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 102496
+        for region, offset in [('code', 0), ('code', 0x1085), ('code', 9841),
+                               ('fixups', 9842), ('fixups', 9971), ('padding', 9972),
+                               ('padding', 10015)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 82 ' + region):
+                    check_overlay(self.image, linked, 82)
+                linked[start+offset] ^= 1
+
+    def test_complete_overlay_set(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        end, table, count = fbov_directory(linked)
+        self.assertEqual(list(OVERLAYS), list(self.image.overlays))
+        self.assertEqual(linked[table:table+8*count],
+                         self.image.data[self.image.table:self.image.table+8*count])
+        # Include the paragraph padding between all 34 resident stubs.
+        base = word(linked, 8) * 16
+        self.assertEqual(linked[base+0x45210:base+0x45d50], self.image.data[0x4a610:0x4b150])
+        self.assertEqual(len(linked)-end-16, 112512)
+        self.assertEqual(linked[end+16:], self.image.data[self.image.fbov+16:])
+
+    def test_overlay_payload_extent(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        end = fbov_directory(linked)[0]
+        # A self-consistent FBOV length must still match TIM2's last overlay.
+        linked.extend(bytes(16))
+        pack_into('<I', linked, end+4, len(linked)-end-16)
+        with self.assertRaisesRegex(ValueError, 'FBOV payload length differs'):
+            check_overlay(self.image, linked, 82)
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -3048,6 +3125,7 @@ class LayoutTests(unittest.TestCase):
             (79, '45BB', 0x4afb0, 0x4afd9),
             (80, '45BE', 0x4afe0, 0x4b00e),
             (81, '45C1', 0x4b010, 0x4b034),
+            (82, '45C4', 0x4b040, 0x4b145),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

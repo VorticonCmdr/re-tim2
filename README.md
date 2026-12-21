@@ -28,7 +28,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
 4584, 458F, 4592, 4597, 45A0, 45A3, 45A6, 45AA, 45AD, 45B1, 45B4, 45B7,
-45BB, 45BE and 45C1 add `-Y` for overlay callbacks.
+45BB, 45BE, 45C1 and 45C4 add `-Y` for overlay callbacks.
 The parts bin, file dialog, music box, hint editor, player progress,
 level and sign-in modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -44,7 +44,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 81 it checks the
+and the frame data in DGROUP. For all 34 overlays (49 through 82) it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -191,12 +191,20 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/binsolve.c (overlay 79) | 6CE60–6CF79 | 2 | 282 |
 | src/puzzdisp.c (overlay 80) | 6CFA0–6D1F0 | 3 | 593 |
 | src/splitvga.c (overlay 81) | 6D230–6D2A1 | 1 | 114 |
-| **Game code segments, including tables** | | **1,176** | **276,567** |
+| src/rolling.c (overlay 82) | 6D2B0–6D6C3 | 9 | 1,044 |
+| src/rectvert.c (overlay 82) | 6D6C4–6D8BF | 3 | 508 |
+| src/walls.c (overlay 82) | 6D8C0–6DA2D | 4 | 366 |
+| src/anchors.c (overlay 82) | 6DA2E–6DABE | 3 | 145 |
+| src/pipes.c (overlay 82) | 6DABF–6E20B | 5 | 1,869 |
+| src/ignite.c (overlay 82) | 6E20C–6E334 | 1 | 297 |
+| src/gears.c (overlay 82) | 6E335–6E9AD | 9 | 1,657 |
+| src/lasers.c (overlay 82) | 6E9AE–6F921 | 16 | 3,956 |
+| **Game code segments, including tables** | | **1,226** | **286,409** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **284,756** |
+| **Code segments including overlay and string runtimes** | | | **294,598** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -308,6 +316,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 81 resident stub and entry table | 4B010–4B034 | | 37 |
 | Overlay 81 ordered fixups | 6D2A2–6D2AD | | 12 |
 | Overlay 81 alignment padding | 6D2AE–6D2AF | | 2 |
+| Overlay 82 resident stub and entry table | 4B040–4B145 | | 262 |
+| Overlay 82 ordered fixups | 6F922–6F9A3 | | 130 |
+| Overlay 82 alignment padding | 6F9A4–6F9CF | | 44 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -343,6 +354,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/credits.c color tables and filenames | 4ECF2–4ED21 | | 48 |
 | src/binsolve.c interface and message filenames | 4ED22–4ED3B | | 26 |
 | src/puzzdisp.c interface filename and puzzle number format | 4ED3C–4ED4F | | 20 |
+| src/rolling.c idle delay and src/lasers.c reflection, color and geometry tables | 4ED50–4EDC1 | | 114 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -361,7 +373,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 3,005 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 3,070 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1080,7 +1092,7 @@ from reads, writes and record strides in the overlay code. Overlay 53
 scans a list of 280 part IDs terminated by `-1`. IDs 63, 203, 205, 271
 and 280 each appear twice. The code keeps the original order. Overlay
 67 reads the last two words of the packed progress record at offsets
-111B and 111D. The routines in those overlays remain unrecovered.
+111B and 111D.
 
 ### Segment 4340 is complete
 
@@ -1299,8 +1311,9 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 102,496 bytes of payload for overlays
-49 through 81. Only overlay 82 still has a STUBSEG reservation.
+`_TEXT`. TLINK creates all 34 resident stubs with 311 entries. The entire
+112,512-byte overlay payload matches TIM2.EXE at 54250–6F9CF. Its SHA-256 is
+`b2730491ea79e735e29706b817befc44af61a0b66d5e456eec9ee6e775c250c8`.
 
 ### Segment 44E8 is complete
 
@@ -2822,12 +2835,52 @@ for modes 13, 14 and 15 and verified that repeated calls leave an active
 split alone. In mode 8 the split request returns zero, so the first
 fill has zero height and the second covers the full screen.
 
+### Segment 45C4 is complete
+
+FBOV row 82 describes the final overlay. The 262-byte resident stub at
+45C4:0000–0105 contains 46 entries. Four private gear helpers at 1085,
+10A0, 10BF and 10DA bring the total to 50 routines.
+
+The [build](tools/rebuild.py) compiles eight C sources separately as
+`DEVICES.C` with `bcc -c -mm -2 -O -G -Z -Y`. The file boundaries are
+inferred from the order of the fixups. Each compilation starts a fresh
+set of 1 KiB object records. TLINK combines the eight contributions to
+`DEVICES_TEXT` into one overlay. The declaration order in
+[devices.h](src/devices.h) gives each public routine its original stub slot.
+
+| Code | Source | Behavior |
+| --- | --- | --- |
+| 0000–0413 | [rolling.c](src/rolling.c) | Material properties, ball animation and velocity damping |
+| 0414–060F | [rectvert.c](src/rectvert.c) | Rectangular collision outlines and resizing |
+| 0610–077D | [walls.c](src/walls.c) | Shared outlines and orientation |
+| 077E–080E | [anchors.c](src/anchors.c) | Rope allocation and attachment points |
+| 080F–0F5B | [pipes.c](src/pipes.c) | Pipe entry, endpoint search, bends and exit velocities |
+| 0F5C–1084 | [ignite.c](src/ignite.c) | Activation of nearby parts |
+| 1085–16FD | [gears.c](src/gears.c) | Gear contacts, belt drives, ratios and jam detection |
+| 16FE–2671 | [lasers.c](src/lasers.c) | Laser paths, mirror reflections, mixers, receivers and heating |
+
+Two details matter when reading the DOS code. The pipe traversal reads
+the next section's type before checking for a null far pointer at the
+loop head. Beam tracing subtracts `origin_x` from both coordinates.
+The rebuild preserves both behaviors.
+
+The 10,016-byte payload at 6D2B0–6F9CF includes 9,842 code bytes, 65
+ordered far-call fixups and 44 padding bytes. Its SHA-256 is
+`d3a11555deb86d347f6cf0b720a87914971ef31e15c5b1b95e5fbd5fecfbc71f`.
+The 114 initialized bytes at DS:3C00–3C71 include the idle countdown,
+the mirror direction table, two color tables and three sets of vectors.
+
+An isolated DOSBox-X probe linked the eight modules with the rebuilt
+edge intersection code and simulated game services. Its 308 checks
+included a two-section pipe, all eight gear contact directions, conflicting
+gear rotations, beam clipping and all seven color masks in four orientations.
+
 ### Extending the build
 
-For a new overlay, add the module name to `OVERLAYS` in FBOV order and
-remove its reserved labels from `CODE`. The build compiles a matching
-C file with `-Y` or assembles an ASM file with TASM. Account for any
-initialized data in the gap before the part tables and check its range.
+The complete overlay list follows FBOV order in `OVERLAYS`.
+`overlay_objects` gives the link order for overlays with multiple
+compilation units. Preserve the order of their initialized data before
+the part tables.
 
 For resident code, add a C module to src/ and its file interval
 to UNITS in tools/layout.py. Remove any superseded CODE labels. The

@@ -17,7 +17,7 @@ int collide_88(PartPtr p)
 L9786:
     asm push word ptr local[2]
     asm push word ptr local[0]
-    CALL(ov82_ca);
+    CALL(pipe_direction);
     asm add sp,0x4
     asm mov word ptr local[4],ax
     asm push ax
@@ -25,7 +25,7 @@ L9786:
     asm push word ptr local[0]
     asm push word ptr p[2]
     asm push word ptr p
-    CALL(ov82_cf);
+    CALL(enter_pipe);
     asm add sp,0xa
     _AX ^= _AX;
     asm jmp L97b3

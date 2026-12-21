@@ -71,7 +71,7 @@ void update_78(PartPtr p)
                 p->frame = part_frames[26];
         }
         if (p->frame >= part_frames[26])
-            ov82_b6(p, 16, 30, -12, 19);
+            activate_nearby(p, 16, 30, -12, 19);
         finish_part(p);
     }
 }

@@ -198,7 +198,7 @@ L812e:
     asm push word ptr [boxes_70+bx]
     asm push word ptr p[2]
     asm push word ptr p
-    CALL(ov82_b6);
+    CALL(activate_nearby);
     asm add sp,0xc
 L817f:;
 }
@@ -459,7 +459,7 @@ L8412:
 }
 
 /* 2354:8425 */
-void release_70(PartPtr p)
+void release_70(PartPtr p, int direction)
 {
     if (p->state) p->state = 4;
     p->neighbor = 0;

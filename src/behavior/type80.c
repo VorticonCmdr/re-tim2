@@ -220,7 +220,7 @@ L93dc:
     asm push 0x5
     asm push word ptr p[2]
     asm push word ptr p
-    CALL(ov82_b6);
+    CALL(activate_nearby);
     asm add sp,0xc
 L93f2:
     asm push word ptr p[2]

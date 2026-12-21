@@ -236,7 +236,7 @@ L8ba6:
 L8bae:
     asm push word ptr p[2]
     asm push word ptr p
-    CALL(ov82_b6);
+    CALL(activate_nearby);
     asm add sp,0xc
 L8bbc:
     asm push word ptr p[2]

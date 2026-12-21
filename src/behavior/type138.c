@@ -74,7 +74,7 @@ Lb722:
     asm push 0x6
     asm push word ptr p[2]
     asm push word ptr p
-    CALL(ov82_b6);
+    CALL(activate_nearby);
     asm add sp,0x10
 Lb743:;
 }

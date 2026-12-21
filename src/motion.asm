@@ -35,8 +35,8 @@ extrn _next_candidate:far
 extrn _hints_visible:far
 extrn _hide_hints:far
 extrn _show_hints:far
-extrn _ov82_20:far
-extrn _ov82_75:far
+extrn _rolling_frames:far
+extrn _check_laser:far
 extrn _part_angle:far
 extrn _play_sound:far
 extrn _poll_input:far
@@ -3352,7 +3352,7 @@ L1ff5:
 L2014:
     push word ptr [bp-4]
     push word ptr [bp-6]
-    call _ov82_75
+    call _check_laser
     add sp,4
 L2022:
     les bx,dword ptr [bp-6]
@@ -3475,7 +3475,7 @@ L2137:
     jz L2167
     push word ptr [bp+8]
     push bx
-    call _ov82_20
+    call _rolling_frames
     add sp,4
     or ax,ax
     jnz L2167
@@ -3761,7 +3761,7 @@ L246c:
     jnz L249f
     push word ptr [bp+8]
     push bx
-    call _ov82_20
+    call _rolling_frames
     add sp,4
     or ax,ax
     jz L249f

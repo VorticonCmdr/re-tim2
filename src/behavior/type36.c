@@ -147,7 +147,7 @@ L44b8:
 L44c0:
     asm push word ptr p[2]
     asm push word ptr p
-    CALL(ov82_b6);
+    CALL(activate_nearby);
     asm add sp,0xc
     asm jmp L4531
 L44d0:

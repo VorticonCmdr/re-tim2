@@ -309,7 +309,7 @@ L57a0:
     asm mov es:[bx+P_WIDTH],ax
     asm push word ptr local[2]
     asm push word ptr local[0]
-    CALL(ov82_101);
+    CALL(rectangle_vertices);
     asm add sp,0xc
     asm jmp L597a
 L5807:
@@ -412,7 +412,7 @@ L58ca:
     asm mov es:[bx+P_HEIGHT],ax
     asm push word ptr local[2]
     asm push word ptr local[0]
-    CALL(ov82_101);
+    CALL(rectangle_vertices);
     asm add sp,0xc
     asm jmp L597a
 L5930:
@@ -442,7 +442,7 @@ L594d:
 L597a:
     asm push word ptr p[2]
     asm push word ptr p
-    CALL(ov82_101);
+    CALL(rectangle_vertices);
     asm add sp,0x4
     asm jmp L59a9
 L598a:

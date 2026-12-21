@@ -40,7 +40,7 @@ La0c3:
     asm push word ptr local[0]
     asm push word ptr p[2]
     asm push word ptr p
-    CALL(ov82_cf);
+    CALL(enter_pipe);
     asm add sp,0xa
     _AX ^= _AX;
     asm jmp La0df

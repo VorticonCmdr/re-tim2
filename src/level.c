@@ -1,6 +1,7 @@
 /* Overlay 69. Level files, puzzle setup and the editor's saved machine. */
 #include "tools.h"
 #include "level.h"
+#include "devices.h"
 #include "sim.h"
 #include "sound.h"
 #include "solve.h"
@@ -63,7 +64,6 @@ void reset_level(void);
 void save_frame_history(void);
 void restore_machine(void);
 void select_default_cursor(void);
-int init_material(PartPtr);
 
 int part_number(PartPtr p)
 {

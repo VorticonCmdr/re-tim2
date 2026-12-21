@@ -285,7 +285,16 @@ OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             67: 'PROGRESS', 68: 'PARTLOAD', 69: 'LEVEL', 70: 'TOOLS', 71: 'INTRO',
             72: 'BACKDROP', 73: 'SIGNIN', 74: 'LOADSAVE', 75: 'TOUR', 76: 'USERPREF',
             77: 'SYSRES', 78: 'CREDITS', 79: 'BINSOLVE', 80: 'PUZZDISP',
-            81: 'SPLITVGA'}
+            81: 'SPLITVGA', 82: 'DEVICES'}
+
+
+def overlay_objects(name):
+    # Each source resets BCC's 1 KiB fixup blocks. TLINK combines objects
+    # with the same code segment into a single stub and overlay payload.
+    if name == 'DEVICES':
+        return ('ROLLING', 'RECTVERT', 'WALLS', 'ANCHORS', 'PIPES', 'IGNITE', 'GEARS', 'LASERS')
+    return (name,)
+
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -354,9 +363,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    82: {'_ov82_20': 0x20, '_init_material': 0x48,
-         '_ov82_75': 0x75, '_ov82_b6': 0xb6, '_ov82_ca': 0xca,
-         '_ov82_cf': 0xcf, '_ov82_101': 0x101},
 }
 DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
         '_idle_ticks': 0x49a,
@@ -499,6 +505,8 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_credits_done': 0x7d10, '_credits_scroll': 0x7d12,
        '_bin_message': 0x7d14, '_bin_solved_done': 0x7e12,
        '_puzzle_box': 0x7e14, '_puzzle_label': 0x7e2c, '_puzzle_title_done': 0x7e40,
+       '_drawing_laser': 0x7e42, '_laser_frames': 0x7e44,
+       '_mixer_frames': 0x7e4e, '_mixer_end': 0x7e8e,
        '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
        '_bitmap_error': 0x800a, '_bitmap_needed': 0x8014, '_split_rows': 0x8018, '_capture': 0x801a,
@@ -569,7 +577,7 @@ def reserve(path, specs, alignment=None):
         if cls in DGROUP_CLASSES:
             attr = WORD
             group.extend([255, i])
-        elif cls in ('OVRINFO', 'STUBSEG'):
+        elif cls == 'OVRINFO':
             attr = PARAGRAPH
         else:
             attr = alignment.get(name, BYTE) if alignment else BYTE
@@ -608,14 +616,14 @@ def generate(work, image):
         objects.append(name)
         specs.clear()
 
-    for i in [*range(40), *image.overlays]:
-        if i in OVERLAYS:
-            continue
+    if list(OVERLAYS) != list(image.overlays):
+        raise ValueError('Overlay modules must cover the full FBOV directory in order')
+    for i in range(40):
         seg = image.segments[i]
         pos = seg.base + seg.start if i else 0x2a3
         units = UNITS.get(i, (None, []))[1]
         segment = segment_name(i)
-        cls = {0: 'FAR_DATA', 1: 'CODE', 3: 'STUBSEG'}[seg.flags]
+        cls = {0: 'FAR_DATA', 1: 'CODE'}[seg.flags]
         # A recovered table may have unresolved symbols on either side.
         labels = CODE.get(i, {})
         for obj, first, last in units:
@@ -639,11 +647,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:3BFF.
+                # The overlay data runs from DS:31E6 through DS:3C71.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
-                objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3c00, {}))
+                for name in OVERLAYS.values():
+                    objects.extend(f'/o {obj} /o-' for obj in overlay_objects(name))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

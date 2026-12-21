@@ -103,7 +103,7 @@ L600d:
 L602d:
     asm push word ptr p[2]
     asm push word ptr p
-    CALL(ov82_b6);
+    CALL(activate_nearby);
     asm add sp,0xc
     return;
 L603d:

@@ -204,7 +204,7 @@ La758:
     asm push 0x0
     asm push word ptr p[2]
     asm push bx
-    CALL(ov82_b6);
+    CALL(activate_nearby);
     asm add sp,0xc
 La77d:
     asm les bx,dword ptr p

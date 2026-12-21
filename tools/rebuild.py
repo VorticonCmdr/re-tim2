@@ -7,8 +7,8 @@ import tempfile
 
 from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
-from layout import (CM_MEMBERS, generate, OVERLAY_MEMBERS, OVERLAYS, segment_name,
-                    SOURCES, STRING_SUPPORT, UNITS)
+from layout import (CM_MEMBERS, generate, overlay_objects, OVERLAY_MEMBERS, OVERLAYS,
+                    segment_name, SOURCES, STRING_SUPPORT, UNITS)
 from overlays import order_overlay_object
 from tim2 import Image, OVRINFO_PARTS, ROOT, fbov_directory, word, relocation_records, relocations
 import trigtab
@@ -30,20 +30,26 @@ def prepare(work, image, tasm):
     for header in (ROOT / 'src').glob('*.h'):
         dos_text(work / header.name.upper(), header.read_text())
     commands = ['@echo off']
-    for obj in OVERLAYS.values():
-        source = ROOT / 'src' / f'{obj.lower()}.c'
-        if source.is_file():
-            dos_text(work / f'{obj}.C', source.read_text())
-            # -Y directs function pointers through the resident overlay stub.
-            flags = '-c -mm -2 -O -G -Z -Y'
-            if obj in ('PARTBIN', 'DOSREQ', 'MUSICBOX', 'HINTBOX', 'PROGRESS', 'LEVEL', 'SIGNIN'):
-                # These modules access packed records or unaligned words.
-                flags += ' -a1'
-            command = f'bcc {flags} {obj}.c'
-        else:
-            dos_text(work / f'{obj}.ASM', source.with_suffix('.asm').read_text())
-            command = f'tasm /m3 {obj}.asm'
-        commands.extend([f'{command} > {obj}.log', 'if errorlevel 1 goto done'])
+    for name in OVERLAYS.values():
+        # -Y directs function pointers through the resident overlay stub.
+        flags = '-c -mm -2 -O -G -Z -Y'
+        if name in ('PARTBIN', 'DOSREQ', 'MUSICBOX', 'HINTBOX', 'PROGRESS', 'LEVEL', 'SIGNIN'):
+            # These modules access packed records or unaligned words.
+            flags += ' -a1'
+        for obj in overlay_objects(name):
+            source = ROOT / 'src' / f'{obj.lower()}.c'
+            if obj != name:
+                # Give each contribution to a shared overlay the same CS.
+                dos_text(work / f'{obj}.SRC', source.read_text())
+                commands.append(f'copy {obj}.src {name}.c > nul')
+                command = f'bcc {flags} -o{obj}.obj {name}.c'
+            elif source.is_file():
+                dos_text(work / f'{obj}.C', source.read_text())
+                command = f'bcc {flags} {obj}.c'
+            else:
+                dos_text(work / f'{obj}.ASM', source.with_suffix('.asm').read_text())
+                command = f'tasm /m3 {obj}.asm'
+            commands.extend([f'{command} > {obj}.log', 'if errorlevel 1 goto done'])
     for obj in ('RUNSTATE', 'DLGDATA', 'TIPDATA'):
         dos_text(work / f'{obj}.C', (ROOT / 'src' / f'{obj.lower()}.c').read_text())
         commands.extend([f'bcc -c -mm -2 -O -G -Z -zC_TEXT {obj}.c > {obj}.log',
@@ -186,6 +192,8 @@ def check_overlay(image, linked, index):
     start = end + 16 + int.from_bytes(linked[stub+4:stub+8], 'little')
     if start - end != overlay.offset - image.fbov:
         raise ValueError(f'Overlay {index}: payload offset differs')
+    if len(linked) - end != len(image.data) - image.fbov:
+        raise ValueError('FBOV payload length differs')
     # Include TLINK padding up to the following overlay.
     next_start = min((o.offset for o in image.overlays.values() if o.offset > overlay.offset),
                      default=len(image.data))
@@ -301,6 +309,8 @@ def check(work, image):
         ('puzzle title stub', 0x4afe0, 0x4b00f),
         ('puzzle title data', 0x4ed3c, 0x4ed50),
         ('split screen stub', 0x4b010, 0x4b035),
+        ('device stub', 0x4b040, 0x4b146),
+        ('device data', 0x4ed50, 0x4edc2),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),
@@ -343,12 +353,15 @@ def check(work, image):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
-    for index, obj in OVERLAYS.items():
+    for index, overlay in OVERLAYS.items():
         size, fixups, padding = check_overlay(image, linked, index)
-        code, = [d for name, _, d, _, _ in segments(work / f'{obj}.OBJ')
-                 if name == f'{obj}_TEXT']
-        if len(code) != size:
-            raise ValueError(f'{obj} generated {len(code)} bytes, expected {size}')
+        generated = 0
+        for obj in overlay_objects(overlay):
+            code, = [d for name, _, d, _, _ in segments(work / f'{obj}.OBJ')
+                     if name == f'{overlay}_TEXT']
+            generated += len(code)
+        if generated != size:
+            raise ValueError(f'{overlay} generated {generated} bytes, expected {size}')
         paragraph = image.segments[index].paragraph
         print(f'Overlay {paragraph:04X}: {size} bytes, {fixups} ordered fixups and {padding} padding bytes exact')
         total += size
