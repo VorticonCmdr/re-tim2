@@ -2705,6 +2705,54 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 76)
                 linked[start+offset] ^= 1
 
+    def test_system_strings_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_segment(self.image, linked, 77), (37, 0))
+        self.assertEqual(check_overlay(self.image, linked, 77), (397, 15, 5))
+        stub = word(linked, 8) * 16 + 0x45b40
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (99792, 397, 30, 1))
+        self.assertEqual(word(linked, stub+34), 0)
+        self.assertEqual(self.map_entries(77), {0: 'LOAD_SYSTEM_STRINGS'})
+        start = fbov_directory(linked)[0] + 16 + offset
+        fixups = unpack_from('<15H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[77].fixups)
+        self.assertEqual([unpack_from('<BHH', linked, start+p-3) for p in fixups], [
+            (0x9a, 0x3d77, 0), (0x9a, 0x4306, 0), (0x9a, 0x12bf, 0),
+            (0x9a, 0x485, 8*8), (0x9a, 0x4d37, 0), (0x9a, 0x4306, 0),
+            (0x9a, 0x43c4, 0), (0x9a, 0x3d77, 0), (0x9a, 0x4820, 0),
+            (0x9a, 0x418e, 0), (0x9a, 0x43c4, 0), (0x9a, 0x4431, 0),
+            (0x9a, 0x43c4, 0), (0x9a, 0x418e, 0), (0x9a, 0x130c, 0)])
+        # Both callers are in the still-reserved resident segment 0A1F.
+        for site, path in [(0xf7d4, 0xa2), (0xfa72, 0x61e2)]:
+            self.assertEqual(unpack_from('<BHBHH', self.image.data, site-3),
+                             (0x68, path, 0x9a, 0x20, 0x45b4))
+
+    def test_system_strings_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'system strings data',
+                                             0x4ecbc, 0x4ecf2), (54, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        slots = unpack_from('<11H', linked, ds+0x3b6c)
+        self.assertEqual(slots, tuple(range(0x7cf8, 0x7d0e, 2)))
+        names = self.map_entries(83)
+        self.assertEqual([names[p] for p in slots], [
+            'CURRENT_LANGUAGE', 'NO_GOAL_TEXT', 'SAVE_HEADER', 'GUEST_NAME', 'EXIT_TEXT',
+            'MEMORY_ERROR', 'MEMORY_AVAILABLE', 'MEMORY_REQUIRED', 'EASY_START_DISK',
+            'EASY_START_SETUP', 'QUIT_PROMPT'])
+        self.assertEqual(names[0x7d0e], 'SYSTEM_BUFFER')
+        self.assertEqual(linked[ds+0x3b82:ds+0x3ba2], b'SYSTEM.RES\0rb\0rb\0SYSERR: 82594\n\0')
+
+    def test_system_strings_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 99792
+        for region, offset in [('code', 0), ('code', 396), ('fixups', 397), ('padding', 431)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 77 ' + region):
+                    check_overlay(self.image, linked, 77)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2819,6 +2867,7 @@ class LayoutTests(unittest.TestCase):
             (74, '45AA', 0x4aea0, 0x4aec9),
             (75, '45AD', 0x4aed0, 0x4af03),
             (76, '45B1', 0x4af10, 0x4af3e),
+            (77, '45B4', 0x4af40, 0x4af64),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

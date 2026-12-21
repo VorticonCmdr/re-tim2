@@ -27,7 +27,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
-4584, 458F, 4592, 4597, 45A0, 45A3, 45A6, 45AA, 45AD and 45B1 add `-Y`
+4584, 458F, 4592, 4597, 45A0, 45A3, 45A6, 45AA, 45AD, 45B1 and 45B4 add `-Y`
 for overlay callbacks.
 The parts bin, file dialog, music box, hint editor, player progress,
 level and sign-in modules also use `-a1` for byte alignment.
@@ -44,7 +44,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 76 it checks the
+and the frame data in DGROUP. For overlays 49 through 77 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -186,12 +186,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/loadsave.c (overlay 74) | 6C070–6C13F | 2 | 208 |
 | src/tour.c (overlay 75) | 6C150–6C403 | 4 | 692 |
 | src/userpref.c (overlay 76) | 6C450–6C7BB | 3 | 876 |
-| **Game code segments, including tables** | | **1,164** | **274,092** |
+| src/sysres.c (overlay 77) | 6C820–6C9AC | 1 | 397 |
+| **Game code segments, including tables** | | **1,165** | **274,489** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **282,281** |
+| **Code segments including overlay and string runtimes** | | | **282,678** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -289,6 +290,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 76 resident stub and entry table | 4AF10–4AF3E | | 47 |
 | Overlay 76 ordered fixups | 6C7BC–6C80F | | 84 |
 | Overlay 76 alignment padding | 6C810–6C81F | | 16 |
+| Overlay 77 resident stub and entry table | 4AF40–4AF64 | | 37 |
+| Overlay 77 ordered fixups | 6C9AD–6C9CA | | 30 |
+| Overlay 77 alignment padding | 6C9CB–6C9CF | | 5 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -320,6 +324,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/loadsave.c tab order, interface filename and alignment | 4EC04–4EC19 | | 22 |
 | src/tour.c tab order, filenames and replay format | 4EC1A–4EC53 | | 58 |
 | src/userpref.c defaults, language name, tab order and filenames | 4EC54–4ECBB | | 104 |
+| src/sysres.c message pointers, filename, file modes and error text | 4ECBC–4ECF1 | | 54 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -338,7 +343,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,897 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,912 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1276,8 +1281,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 99,792 bytes of payload for overlays
-49 through 76. Overlays 77 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 100,224 bytes of payload for overlays
+49 through 77. Overlays 78 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2636,6 +2641,38 @@ filenames with simulated dialog, language, sound and save services.
 It checked 64 combinations of the low five flag bits and sound state,
 language selection and wraparound, an unknown name, an empty list,
 Help, Done and interface load failure.
+
+### Segment 45B4 is complete
+
+FBOV row 77 describes a 37-byte resident stub at 45B4:0000–0024.
+The single routine in [sysres.c](src/sysres.c) matches from C with
+`bcc -c -mm -2 -O -G -Z -Y`.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0020 | `load_system_strings` |
+
+The original calls this loader at 0A1F:01E4 with `RESOURCE.001` and
+at 0A1F:0482 with the selected language archive. Both callers remain
+reserved in the partial link. A standalone `SYSTEM.RES` takes precedence.
+Otherwise the loader scans the archive for the resource name, skips
+the remaining three bytes of its 13-byte field and reads a 32-bit size.
+
+The loader frees the previous buffer and decodes the messages in place.
+It replaces a backslash and the following byte with CR/LF and turns
+physical carriage returns into string terminators. The table at DS:3B6C
+points to eleven slots at DS:7CF8–7D0D for the language name, default
+goal text, save header, guest name, exit message and memory prompts.
+
+The 432-byte payload at 6C820–6C9CF contains 397 code bytes, 15 ordered
+far-call fixups and five padding bytes. Its SHA-256 is
+`6de06c5265373768d814d43762b068b24054e700b89e15abbe5b2d5439b9369d`.
+
+An isolated DOSBox-X probe linked the rebuilt object with Borland's
+file runtime and substitutes for game allocation and shutdown. It
+verified all 66 messages across the base archive, four language packs
+and a standalone override. It also checked buffer replacement and
+the error path for a missing archive and an incomplete resource name.
 
 ### Extending the build
 

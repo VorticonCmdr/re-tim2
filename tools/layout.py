@@ -283,7 +283,8 @@ OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             58: 'GRAVITY', 59: 'INFO', 60: 'HELP', 61: 'PROGPART', 62: 'HTLOCK',
             63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE',
             67: 'PROGRESS', 68: 'PARTLOAD', 69: 'LEVEL', 70: 'TOOLS', 71: 'INTRO',
-            72: 'BACKDROP', 73: 'SIGNIN', 74: 'LOADSAVE', 75: 'TOUR', 76: 'USERPREF'}
+            72: 'BACKDROP', 73: 'SIGNIN', 74: 'LOADSAVE', 75: 'TOUR', 76: 'USERPREF',
+            77: 'SYSRES'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -309,6 +310,7 @@ CODE = {
         '_compare_huge': 0x1821, 'F_PADD@': 0x1a88,
         '__ExceptInit': 0x2a3e, '_farmalloc': 0x2df5,
         '_atoi': 0x3bfb, '_fclose': 0x3d77, '_fgets': 0x3eac, '_fopen': 0x418e,
+        '_fread': 0x4306, '_fseek': 0x43c4, '_ftell': 0x4431,
         '_fgetc': 0x4820, '_printf': 0x4d37,
         '_sprintf': 0x53c0, '_stricmp': 0x5494,
         '@$bdele$qpv': 0x1499, '@$bnew$qui': 0x1dd2, '___InitExceptBlock': 0x27ad,
@@ -493,8 +495,11 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_signin_done': 0x7ca0, '_loadsave_result': 0x7ca2,
        '_tour_result': 0x7ca4, '_tour_path': 0x7ca6,
        '_original_language': 0x7cf6, '_current_language': 0x7cf8,
-       '_save_header': 0x7cfc, '_guest_name': 0x7cfe,
-       '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
+       '_no_goal_text': 0x7cfa, '_save_header': 0x7cfc, '_guest_name': 0x7cfe,
+       '_exit_text': 0x7d00, '_memory_error': 0x7d02, '_memory_available': 0x7d04,
+       '_memory_required': 0x7d06, '_easy_start_disk': 0x7d08, '_easy_start_setup': 0x7d0a,
+       '_quit_prompt': 0x7d0c, '_system_buffer': 0x7d0e,
+       '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
        '_bitmap_error': 0x800a, '_bitmap_needed': 0x8014, '_split_rows': 0x8018, '_capture': 0x801a,
        '_caret_limit': 0x801e, '_bitmap_limit': 0x8020, '_expand_in_ems': 0x8022, '_local_heap': 0x8024,
@@ -634,11 +639,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:3B6B.
+                # The overlay data runs from DS:31E6 through DS:3BA1.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3b6c, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x3ba2, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

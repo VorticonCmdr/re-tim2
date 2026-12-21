@@ -292,6 +292,8 @@ def check(work, image):
         ('tour data', 0x4ec1a, 0x4ec54),
         ('preferences stub', 0x4af10, 0x4af3f),
         ('preferences data', 0x4ec54, 0x4ecbc),
+        ('system strings stub', 0x4af40, 0x4af65),
+        ('system strings data', 0x4ecbc, 0x4ecf2),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),
