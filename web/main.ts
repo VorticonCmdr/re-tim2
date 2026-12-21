@@ -67,48 +67,117 @@ function ensureAudio(): AudioContext | null {
 window.addEventListener("pointerdown", () => ensureAudio(), { passive: true });
 window.addEventListener("keydown", () => ensureAudio(), { passive: true });
 
-async function fetchOriginal(
-  filename: string,
-  index: number,
-  total: number
+function formatMB(bytes: number): string {
+  return (bytes / (1024 * 1024)).toFixed(1);
+}
+
+async function fetchWithProgress(
+  url: string,
+  onProgress: (loaded: number, total: number) => void
 ): Promise<Uint8Array> {
-  const url = `/game/${encodeURIComponent(filename)}`;
-  progressStatus.textContent = `Loading ${filename} (${index + 1}/${total})…`;
   const resp = await fetch(url);
   if (!resp.ok) {
-    throw new Error(`Failed to load ${url}: HTTP ${resp.status}`);
+    throw new Error(`Failed to fetch ${url}: HTTP ${resp.status}`);
   }
-  const buf = await resp.arrayBuffer();
-  const pct = Math.round(((index + 1) / total) * 85);
-  progressFill.style.width = `${pct}%`;
-  return new Uint8Array(buf);
+  const uncompHeader = Number(resp.headers.get("X-Uncompressed-Length") || 0);
+  const contentLen = Number(resp.headers.get("Content-Length") || 0);
+  const total = uncompHeader || contentLen || 0;
+
+  if (!resp.body) {
+    const buf = new Uint8Array(await resp.arrayBuffer());
+    onProgress(buf.length, buf.length);
+    return buf;
+  }
+
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.length;
+    onProgress(loaded, total);
+  }
+
+  const out = new Uint8Array(loaded);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
 }
 
 async function boot() {
   try {
-    progressStatus.textContent = "Initializing WebAssembly module…";
-    await initWasm();
-    progressFill.style.width = "10%";
-
-    const files = [
+    const wasmUrl = new URL("./pkg/tim2_web_bg.wasm", import.meta.url).toString();
+    const archiveFiles = [
       "RESOURCE.MAP",
       "RESOURCE.001",
       "ENGLISH.DAT",
       "RESOURCE.CFG",
       "TIM2.SX",
     ];
-    const [resMap, res001, engDat, resCfg, tim2Sx] = await Promise.all(
-      files.map((f, i) => fetchOriginal(f, i, files.length))
+
+    let wasmLoaded = 0;
+    let wasmTotal = 0;
+    let archivesDone = 0;
+
+    const updateBar = (phaseText?: string) => {
+      const wasmFrac = wasmTotal > 0 ? Math.min(1, wasmLoaded / wasmTotal) : wasmLoaded > 0 ? 0.5 : 0;
+      const archFrac = archivesDone / archiveFiles.length;
+      const pct = Math.round(wasmFrac * 55 + archFrac * 35);
+      progressFill.style.width = `${Math.max(3, pct)}%`;
+      if (phaseText) {
+        progressStatus.textContent = phaseText;
+      } else if (wasmTotal > 0) {
+        progressStatus.textContent = `Downloading WebAssembly… ${formatMB(wasmLoaded)} / ${formatMB(wasmTotal)} MB  |  Archives ${archivesDone}/${archiveFiles.length}`;
+      } else {
+        progressStatus.textContent = `Downloading WebAssembly… ${formatMB(wasmLoaded)} MB  |  Archives ${archivesDone}/${archiveFiles.length}`;
+      }
+    };
+
+    updateBar("Downloading WebAssembly & original archives…");
+
+    const wasmPromise = fetchWithProgress(wasmUrl, (loaded, total) => {
+      wasmLoaded = loaded;
+      wasmTotal = total;
+      updateBar();
+    });
+
+    const archivesPromise = Promise.all(
+      archiveFiles.map(async (f) => {
+        const resp = await fetch(`/game/${encodeURIComponent(f)}`);
+        if (!resp.ok) {
+          throw new Error(`Failed to load /game/${f}: HTTP ${resp.status}`);
+        }
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        archivesDone += 1;
+        updateBar();
+        return buf;
+      })
     );
 
-    progressFill.style.width = "95%";
+    const [wasmBytes, [resMap, res001, engDat, resCfg, tim2Sx]] = await Promise.all([
+      wasmPromise,
+      archivesPromise,
+    ]);
+
+    progressFill.style.width = "92%";
+    progressStatus.textContent = "Compiling WebAssembly module…";
+    await new Promise((r) => requestAnimationFrame(r));
+
+    await initWasm({ module_or_path: wasmBytes });
+
+    progressFill.style.width = "98%";
     progressStatus.textContent = "Starting Bevy engine…";
     await new Promise((r) => requestAnimationFrame(r));
 
     overlay.classList.add("hidden");
     canvas.focus();
 
-    // Note: Bevy's app.run() takes over via requestAnimationFrame and may throw
+    // Bevy's app.run() takes over via requestAnimationFrame and may throw
     // winit's control-flow exception intentionally on wasm.
     try {
       start_game(resMap, res001, "ENGLISH.DAT", engDat, resCfg, tim2Sx);

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build:wasm": "cargo build -p tim2-web --target wasm32-unknown-unknown --release --offline && wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/tim2_web.wasm",
+    "build:wasm": "cargo build -p tim2-web --target wasm32-unknown-unknown --release --offline && wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/tim2_web.wasm && (command -v wasm-opt >/dev/null 2>&1 && wasm-opt -Oz --strip-debug --strip-producers -all web/pkg/tim2_web_bg.wasm -o web/pkg/tim2_web_bg.wasm || true)",
     "build:wasm:dev": "cargo build -p tim2-web --target wasm32-unknown-unknown --offline && wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/debug/tim2_web.wasm",
     "dev": "vite --host",
     "build": "npm run build:wasm && vite build",
