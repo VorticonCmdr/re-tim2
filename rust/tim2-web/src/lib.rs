@@ -228,15 +228,21 @@ fn process_commands(mut state: NonSendMut<EngineState>) {
                     if state.engine.world.running {
                         state.engine.world.end_run();
                     }
+                    state.engine.tour = None;
+                    state.engine.h2h.active = false;
                     state.engine.mode = tim2_core::game::ScreenMode::MainMenu;
                 }
                 ControlCmd::OpenPicker => {
                     if state.engine.world.running {
                         state.engine.world.end_run();
                     }
+                    state.engine.tour = None;
+                    state.engine.h2h.active = false;
                     state.engine.mode = tim2_core::game::ScreenMode::PuzzlePicker;
                 }
                 ControlCmd::OpenWorkshop => {
+                    state.engine.tour = None;
+                    state.engine.h2h.active = false;
                     state.engine.start_workshop();
                 }
                 ControlCmd::ToggleRun => {

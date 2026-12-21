@@ -39,6 +39,7 @@ pub struct AssetCache {
     pub icon_banks: Vec<BitmapAsset>,
     pub part_info: Vec<(String, String)>,
     pub prog_choices: HashMap<u16, Vec<ProgChoice>>,
+    pub profesor_lines: Vec<String>,
 }
 
 impl AssetCache {
@@ -107,7 +108,14 @@ impl AssetCache {
         // Preload core UI interfaces & their referenced animations/bitmaps.
         let mut ui_anims = HashMap::new();
         let mut interfaces = HashMap::new();
-        for itf_name in ["MAINMENU.ITF", "CNTRLPNL.ITF", "PARTSBIN.ITF", "GOALBAR.ITF", "HEDTOHED.ITF"] {
+        for itf_name in [
+            "MAINMENU.ITF",
+            "CNTRLPNL.ITF",
+            "PARTSBIN.ITF",
+            "GOALBAR.ITF",
+            "HEDTOHED.ITF",
+            "TOUR.ITF",
+        ] {
             if let Some(d) = archive.get(itf_name) {
                 if let Ok(itf) = InterfaceAsset::from_bytes(d) {
                     let anm_key = itf.anim_name.to_ascii_uppercase();
@@ -133,8 +141,17 @@ impl AssetCache {
             }
         }
 
-        // Preload extra UI bitmaps used for backdrops, cursors, and handles.
-        for bmp_name in ["MAINBUTN.BMP", "CURSORS.BMP", "HANDLES.BMP"] {
+        // Preload extra UI bitmaps used for backdrops, cursors, handles, and Professor Tim.
+        for bmp_name in [
+            "MAINBUTN.BMP",
+            "CURSORS.BMP",
+            "HANDLES.BMP",
+            "SIGN_IN.BMP",
+            "PROFESR1.BMP",
+            "PROFESR2.BMP",
+            "PROFESR3.BMP",
+            "BUTTONS.BMP",
+        ] {
             if !bitmaps.contains_key(bmp_name) {
                 if let Some(bd) = archive.get(bmp_name) {
                     if let Ok(bmp) = BitmapAsset::from_bytes(bd) {
@@ -144,20 +161,22 @@ impl AssetCache {
             }
         }
 
-        // Preload `HANDLES.ANM` and its referenced bitmaps (`src/handles.c`).
-        if let Some(ad) = archive.get("HANDLES.ANM") {
-            if let Ok(anm) = AnimAsset::from_bytes(ad) {
-                for bn in &anm.bitmap_names {
-                    let bk = bn.to_ascii_uppercase();
-                    if !bitmaps.contains_key(&bk) {
-                        if let Some(bd) = archive.get(&bk) {
-                            if let Ok(bmp) = BitmapAsset::from_bytes(bd) {
-                                bitmaps.insert(bk, bmp);
+        // Preload `HANDLES.ANM`, `PROFESOR.ANM`, and `PROFESR2.ANM` (`src/handles.c`, `src/tour.c`).
+        for anm_name in ["HANDLES.ANM", "PROFESOR.ANM", "PROFESR2.ANM"] {
+            if let Some(ad) = archive.get(anm_name) {
+                if let Ok(anm) = AnimAsset::from_bytes(ad) {
+                    for bn in &anm.bitmap_names {
+                        let bk = bn.to_ascii_uppercase();
+                        if !bitmaps.contains_key(&bk) {
+                            if let Some(bd) = archive.get(&bk) {
+                                if let Ok(bmp) = BitmapAsset::from_bytes(bd) {
+                                    bitmaps.insert(bk, bmp);
+                                }
                             }
                         }
                     }
+                    ui_anims.insert(anm_name.to_string(), anm);
                 }
-                ui_anims.insert("HANDLES.ANM".to_string(), anm);
             }
         }
 
@@ -200,6 +219,10 @@ impl AssetCache {
             .get("PROGPART.RES")
             .map(parse_progpart_res)
             .unwrap_or_default();
+        let profesor_lines = archive
+            .get("PROFESOR.RES")
+            .map(parse_res_lines)
+            .unwrap_or_default();
 
         Ok(Self {
             archive,
@@ -224,6 +247,7 @@ impl AssetCache {
             icon_banks,
             part_info,
             prog_choices,
+            profesor_lines,
         })
     }
 

@@ -1,6 +1,7 @@
 use super::assets::AssetCache;
 use super::editor::{CustomLevelEntry, EditModal};
 use super::head2hed::{HeadToHeadState, H2H_TICKS_PER_SEC};
+use super::tour::TourPlayback;
 use crate::gfx::framebuffer::{Framebuffer, SoundEvent, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::gfx::render::render_world;
 use crate::res::level::LevelData;
@@ -42,6 +43,7 @@ pub enum ScreenMode {
     PuzzlePicker,
     Credits,
     HeadToHeadSetup,
+    GuidedTour,
     Playfield,
 }
 
@@ -115,6 +117,7 @@ pub struct Tim2Engine {
     pub pending_download: Option<(String, Vec<u8>)>,
     pub pending_upload_request: bool,
     pub h2h: HeadToHeadState,
+    pub tour: Option<TourPlayback>,
     drag: DragMode,
     hovered_menu_id: Option<u16>,
     pub(crate) sound_queue: Vec<SoundEvent>,
@@ -158,6 +161,7 @@ impl Tim2Engine {
             pending_download: None,
             pending_upload_request: false,
             h2h: HeadToHeadState::default(),
+            tour: None,
             drag: DragMode::None,
             hovered_menu_id: None,
             sound_queue: Vec::new(),
@@ -501,6 +505,9 @@ impl Tim2Engine {
             ScreenMode::HeadToHeadSetup => {
                 self.handle_h2h_setup_click(self.mouse_x, self.mouse_y);
             }
+            ScreenMode::GuidedTour => {
+                self.handle_tour_menu_click(self.mouse_x, self.mouse_y);
+            }
             ScreenMode::Playfield => {
                 self.handle_playfield_click(self.mouse_x, self.mouse_y, right_button);
             }
@@ -683,9 +690,17 @@ impl Tim2Engine {
                     self.start_h2h_match();
                 }
             }
+            ScreenMode::GuidedTour => {
+                if matches!(action, KeyAction::Escape) {
+                    self.mode = ScreenMode::MainMenu;
+                    self.fb.palette = self.assets.game_palette.clone();
+                }
+            }
             ScreenMode::Playfield => match action {
                 KeyAction::Escape => {
-                    if self.edit_modal != EditModal::None {
+                    if self.tour.is_some() {
+                        self.exit_tour();
+                    } else if self.edit_modal != EditModal::None {
                         self.edit_modal = EditModal::None;
                     } else if self.info_part.is_some() {
                         self.info_part = None;
@@ -824,6 +839,7 @@ impl Tim2Engine {
                 self.credits_scroll += 1;
             }
             ScreenMode::Playfield => {
+                self.tick_tour();
                 if self.h2h.active && self.h2h.turn_banner_ticks > 0 {
                     self.h2h.turn_banner_ticks -= 1;
                 }
@@ -892,17 +908,29 @@ impl Tim2Engine {
                     .unwrap_or(self.current_puzzle);
                 let _ = self.load_puzzle(next, true);
             }
-            16011 | 16015 => {
+            16011 => {
                 self.h2h.active = false;
+                self.tour = None;
                 self.start_workshop();
             }
             16012 => {
                 // 2-Player Head-to-Head setup (`src/head2hed.c`).
+                self.tour = None;
                 self.open_h2h_setup();
             }
-            16013 | 16014 => {
+            16013 => {
+                // Professor Tim's Guided Tours (`src/tour.c`).
+                self.open_tour_menu();
+            }
+            16014 => {
+                self.tour = None;
                 self.mode = ScreenMode::PuzzlePicker;
                 self.picker_scroll = 0;
+            }
+            16015 => {
+                // Puzzle Maker Walk-Through with Professor Tim (`mode == 6`, `PROFESOR.RES`).
+                self.h2h.active = false;
+                self.start_professor_walkthrough();
             }
             16016 => {
                 self.mode = ScreenMode::Credits;
@@ -962,6 +990,11 @@ impl Tim2Engine {
     }
 
     fn handle_playfield_click(&mut self, x: i32, y: i32, right_button: bool) {
+        // Professor Tim Guided Tour / Walk-Through overlay controls.
+        if self.tour.is_some() && self.handle_tour_overlay_click(x, y) {
+            return;
+        }
+
         // Head-to-Head round/match result modal.
         if self.h2h.active && self.h2h.round_modal.is_some() {
             if self.handle_h2h_modal_click(x, y) {
@@ -1103,7 +1136,7 @@ impl Tim2Engine {
                 } else if y < 340 {
                     self.show_hints = !self.show_hints;
                 } else {
-                    self.status_message = "Edit tips: Click a part for Lock/Goal handles; use FILE to save .LEV".into();
+                    self.start_professor_walkthrough();
                 }
                 return;
             }
@@ -1527,6 +1560,7 @@ impl Tim2Engine {
             ScreenMode::PuzzlePicker => self.render_puzzle_picker(),
             ScreenMode::Credits => self.render_credits(),
             ScreenMode::HeadToHeadSetup => self.render_h2h_setup(),
+            ScreenMode::GuidedTour => self.render_tour_menu(),
             ScreenMode::Playfield => self.render_playfield(),
         }
 
@@ -2130,7 +2164,7 @@ impl Tim2Engine {
             let header = if self.test_snapshot.is_some() {
                 format!("TEST MODE: {} (click EDIT to return)", self.world.name)
             } else if self.world.workshop_mode {
-                format!("EDIT MODE: {} (FILE to save/load, TEST to playtest)", self.world.name)
+                format!("EDIT: {}  [FILE: Save/Load | TEST: Playtest]", self.world.name)
             } else {
                 let solved_tag = if self.solved[self.current_puzzle] { " [SOLVED]" } else { "" };
                 format!("#{}: {}{}", self.current_puzzle + 1, self.world.name, solved_tag)
@@ -2229,6 +2263,11 @@ impl Tim2Engine {
         // Head-to-Head round / match victory modal.
         if self.h2h.active && self.h2h.round_modal.is_some() {
             self.render_h2h_modal();
+        }
+
+        // Professor Tim Guided Tour / Walk-Through overlay.
+        if self.tour.is_some() {
+            self.render_tour_overlay();
         }
 
         // Solved banner!

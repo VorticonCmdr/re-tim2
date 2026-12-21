@@ -351,7 +351,7 @@ impl Tim2Engine {
 
         self.fb.draw_text_wrapped(
             &self.assets.small_font,
-            "Each turn: pick 1 new part from bin + edit 1 part, or press END TURN.",
+            "Per turn: 1 bin part + 1 edit, or END TURN.",
             130, 328, 380, 18, 15, Some(0), true, true,
         );
     }

@@ -248,10 +248,10 @@ mod tests {
         engine.render(&mut rgba);
         assert!(rgba.chunks_exact(4).filter(|px| px[0] > 0 || px[1] > 0 || px[2] > 0).count() > 50_000);
 
-        // Puzzle Picker
+        // Guided Tour (`16013` matches `src/menu.c:214`)
         engine.on_mouse_down(120, 240, false); // button 16013
         engine.on_mouse_up(120, 240);
-        assert_eq!(engine.mode, ScreenMode::PuzzlePicker);
+        assert_eq!(engine.mode, ScreenMode::GuidedTour);
         engine.render(&mut rgba);
 
         // Load puzzle #1 (TLEV1)
@@ -689,5 +689,238 @@ mod tests {
         assert_eq!(engine.world.part(kw).unwrap().size.0, 48, "KeyAction::Grow should widen wall by 16px");
         engine.on_key(KeyAction::Shrink);
         assert_eq!(engine.world.part(kw).unwrap().size.0, 32, "KeyAction::Shrink should narrow wall by 16px");
+    }
+
+    #[test]
+    fn test_gravity_decrease_increase_and_puzzle_lock() {
+        use super::game::Tim2Engine;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // In normal puzzle mode: Gravity and Air Density must be read-only (`src/gravity.c:98-105`),
+        // while background color (`player_color`) remains editable.
+        engine.load_puzzle(0, true).expect("load TLEV1");
+        let g0 = engine.world.gravity;
+        let a0 = engine.world.air_density;
+        let c0 = engine.world.player_color;
+        engine.show_gravity = true;
+        // Click Gravity [-] (x=356, y=162) and [+] (x=396, y=162).
+        engine.on_mouse_down(356, 162, false);
+        assert_eq!(engine.world.gravity, g0, "gravity must stay locked in puzzle mode (-)");
+        engine.on_mouse_down(396, 162, false);
+        assert_eq!(engine.world.gravity, g0, "gravity must stay locked in puzzle mode (+)");
+        // Click Air [-] and [+].
+        engine.on_mouse_down(356, 202, false);
+        assert_eq!(engine.world.air_density, a0, "air density must stay locked in puzzle mode (-)");
+        engine.on_mouse_down(396, 202, false);
+        assert_eq!(engine.world.air_density, a0, "air density must stay locked in puzzle mode (+)");
+        // Background color [+] changes player_color even in puzzle mode.
+        engine.on_mouse_down(396, 242, false);
+        assert_ne!(engine.world.player_color, c0, "background color must change in puzzle mode");
+
+        // In Workshop mode: Gravity & Air Density both decrease AND increase cleanly!
+        engine.start_workshop();
+        engine.show_gravity = true;
+        let wg0 = engine.world.gravity;
+        let wa0 = engine.world.air_density;
+        engine.on_mouse_down(356, 162, false); // Gravity [-]
+        assert!(engine.world.gravity < wg0, "workshop gravity [-] must decrease");
+        let wg_down = engine.world.gravity;
+        engine.on_mouse_down(396, 162, false); // Gravity [+]
+        assert!(engine.world.gravity > wg_down, "workshop gravity [+] must increase");
+        engine.on_mouse_down(356, 202, false); // Air [-]
+        assert!(engine.world.air_density < wa0, "workshop air [-] must decrease");
+        let wa_down = engine.world.air_density;
+        engine.on_mouse_down(396, 202, false); // Air [+]
+        assert!(engine.world.air_density > wa_down, "workshop air [+] must increase");
+    }
+
+    #[test]
+    fn test_scenery_layer_picker_and_zorder() {
+        use super::game::Tim2Engine;
+        use super::sim::world::ResizeEdge;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.start_workshop();
+        assert!(!engine.world.pick_background);
+        assert!(engine.world.bin_slots.iter().any(|s| s.part_type == 0));
+
+        // Toggle into scenery picker (`pick_background == true`).
+        engine.world.toggle_background_picker();
+        assert!(engine.world.pick_background);
+        assert!(engine.world.bin_slots.iter().any(|s| s.part_type == 127));
+        assert!(engine.world.bin_slots.iter().any(|s| s.part_type == 121));
+        assert!(engine.world.bin_slots.iter().all(|s| s.part_type >= 110));
+
+        // Place Color Block (127) and Tiled Backdrop (121) — both resize 2D independently without overlap errors.
+        let blk = engine.world.spawn_created_part(127, 100, 100, Some(true));
+        if let Some(p) = engine.world.part_mut(blk) { p.size = (48, 48); p.default_size = (48, 48); p.span_a[0] = 5; }
+        let vine = engine.world.spawn_created_part(121, 110, 110, Some(true));
+        if let Some(p) = engine.world.part_mut(vine) { p.size = (64, 64); p.default_size = (64, 64); }
+        assert!(!engine.world.check_overlap(blk), "scenery parts must never trigger overlap");
+        assert!(engine.world.resize_part_to_edge(blk, ResizeEdge::Right, 100 + 128, &engine.assets.part_anims));
+        assert!(engine.world.resize_part_to_edge(blk, ResizeEdge::Bottom, 100 + 96, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(blk).unwrap().size.0, 128, "2D color block keeps width on Y resize");
+        assert!(engine.world.part(blk).unwrap().size.1 >= 80, "2D color block grows height");
+
+        // Z-order bring forward / send backward.
+        engine.world.bring_part_forward(blk);
+        assert_eq!(engine.world.static_ids.last().copied(), Some(blk));
+        engine.world.send_part_backward(blk);
+        assert_eq!(engine.world.static_ids.first().copied(), Some(blk));
+
+        // Hit-test respects foreground vs background layer filter.
+        assert_eq!(engine.world.hit_test(115, 115), Some(vine));
+        engine.world.toggle_background_picker();
+        assert_eq!(engine.world.hit_test(115, 115), None, "FG mode must ignore BG scenery");
+    }
+
+    #[test]
+    fn test_lev_binary_roundtrip() {
+        use super::game::Tim2Engine;
+        use super::res::level::LevelData;
+        use super::sim::part::{Goal, Hint};
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // 1. Built-in levels roundtrip byte-identically in structure.
+        for fname in ["TLEV1.LEV", "TLEV3.LEV"] {
+            let orig = engine.assets.load_level(fname).expect("load built-in level");
+            let bytes = orig.to_bytes();
+            let reparsed = LevelData::from_bytes(&bytes).expect("reparse exported .LEV");
+            assert_eq!(reparsed.static_parts.len(), orig.static_parts.len(), "static count for {}", fname);
+            assert_eq!(reparsed.bin_parts.len(), orig.bin_parts.len(), "bin count for {}", fname);
+            assert_eq!(reparsed.gravity, orig.gravity, "gravity for {}", fname);
+            assert_eq!(reparsed.air_density, orig.air_density, "air_density for {}", fname);
+            assert_eq!(reparsed.player_color, orig.player_color, "player_color for {}", fname);
+            assert_eq!(reparsed.goals_enabled, orig.goals_enabled, "goals_enabled for {}", fname);
+        }
+
+        // 2. Custom Workshop level export -> save -> reload roundtrip.
+        engine.start_workshop();
+        engine.world.name = "Test Machine".into();
+        engine.world.goal_text = "Put the ball in the basket".into();
+        engine.world.gravity = 320;
+        engine.world.air_density = 40;
+        engine.world.player_color = 9;
+        let ball = engine.world.spawn_created_part(44, 120, 100, Some(false));
+        let wall = engine.world.spawn_created_part(1, 104, 200, Some(true));
+        engine.world.toggle_part_lock(wall);
+        engine.world.hints.push(Hint { x: 100, y: 80, direction: 0, text: "Drop here".into() });
+        engine.world.goals.push(Goal { part_id: Some(ball), part_type: 44, first: 0, last: 0, count: 0, x: 100, y: 150, w: 80, h: 64 });
+        engine.world.goals_enabled = 1;
+
+        let saved_name = engine.save_current_to_custom("mytest", "Test Machine");
+        assert_eq!(saved_name, "MYTEST.LEV");
+        let serialized = engine.export_custom_levels();
+        engine.custom_levels.clear();
+        engine.import_custom_levels(&serialized);
+        assert_eq!(engine.custom_levels.len(), 1);
+        let loaded = LevelData::from_bytes(&engine.custom_levels[0].bytes).expect("decode custom lev");
+        assert_eq!(loaded.name, "Test Machine");
+        assert_eq!(loaded.gravity, 320);
+        assert_eq!(loaded.air_density, 40);
+        assert_eq!(loaded.player_color, 9);
+        assert_eq!(loaded.static_parts.len(), 1);
+        assert_ne!(loaded.static_parts[0].flags3 & 0x0040, 0, "locked wall must keep lock bit");
+        assert_eq!(loaded.bin_parts.len(), 1);
+        assert_eq!(loaded.hints[0].text, "Drop here");
+        assert_eq!(loaded.goals_enabled, 1);
+    }
+
+    #[test]
+    fn test_edit_test_puzzle_roundtrip() {
+        use super::game::Tim2Engine;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.start_workshop();
+        let locked_wall = engine.world.spawn_created_part(1, 104, 200, Some(true));
+        let _free_ball = engine.world.spawn_created_part(44, 120, 80, Some(false));
+        engine.world.toggle_part_lock(locked_wall);
+        assert!(engine.is_editing_mode());
+
+        // Enter TEST mode (`mode == 8`): unlocked ball moves into bin; locked wall stays fixed.
+        engine.toggle_test_puzzle();
+        assert!(engine.test_snapshot.is_some());
+        assert!(!engine.world.workshop_mode);
+        assert_eq!(engine.world.bin_slots.iter().filter(|s| s.part_type == 44).count(), 1);
+        assert!(engine.world.parts.iter().any(|p| p.part_type == 1 && (p.flags & 0x8000) != 0));
+
+        // Return to EDIT mode: restores full editable level with both parts on the field.
+        engine.toggle_test_puzzle();
+        assert!(engine.test_snapshot.is_none());
+        assert!(engine.world.workshop_mode);
+        assert_eq!(engine.world.parts.len(), 2);
+        assert!(engine.world.parts.iter().all(|p| (p.flags & 0x8000) == 0));
+    }
+
+    #[test]
+    fn test_head2hed_turn_rules_and_scoring() {
+        use super::game::{H2hRoundModal, Tim2Engine};
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.open_h2h_setup();
+        engine.h2h.name_a = "Alice".into();
+        engine.h2h.name_b = "Bob".into();
+        engine.h2h.match_length = 3; // majority = 2
+        engine.h2h.time_a_secs = 10;
+        engine.h2h.time_b_secs = 10;
+        engine.start_h2h_match();
+        assert!(engine.h2h.active);
+        assert_eq!(engine.h2h.current_player, 0);
+        assert!(engine.h2h.can_pick_from_bin());
+
+        // Turn quota: 1 bin pick + 1 edit per turn.
+        engine.h2h.record_bin_pick(100);
+        assert!(!engine.h2h.can_pick_from_bin());
+        assert!(engine.h2h.can_edit_part(100));
+        assert!(engine.h2h.can_edit_part(200));
+        engine.h2h.record_edit_part(200);
+        assert!(engine.h2h.can_edit_part(200));
+        assert!(!engine.h2h.can_edit_part(300));
+
+        // Timer expiry switches turn to Player 2 and resets quotas.
+        for _ in 0..(10 * 24 + 1) {
+            engine.tick();
+        }
+        assert_eq!(engine.h2h.current_player, 1);
+        assert!(engine.h2h.can_pick_from_bin());
+        assert!(engine.h2h.can_edit_part(300));
+
+        // Scoring to majority ends the match.
+        engine.h2h.current_player = 0;
+        assert_eq!(engine.h2h.on_round_won(), H2hRoundModal::RoundWon { winner: 0 });
+        assert_eq!(engine.h2h.score_a, 1);
+        assert_eq!(engine.h2h.on_round_won(), H2hRoundModal::MatchWon { winner: 0 });
+        assert_eq!(engine.h2h.score_a, 2);
+    }
+
+    #[test]
+    fn test_guided_tour_and_professor_assets() {
+        use super::game::{ScreenMode, Tim2Engine};
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        assert!(engine.assets.interfaces.contains_key("TOUR.ITF"), "TOUR.ITF loaded");
+        assert!(engine.assets.interfaces.contains_key("HEDTOHED.ITF"), "HEDTOHED.ITF loaded");
+        assert!(!engine.assets.profesor_lines.is_empty(), "PROFESOR.RES loaded");
+        assert!(
+            engine.assets.ui_anims.contains_key("PROFESOR.ANM")
+                || engine.assets.bitmaps.contains_key("PROFESR1.BMP"),
+            "Professor Tim artwork loaded"
+        );
+
+        let mut rgba = vec![0u8; 640 * 480 * 4];
+        engine.open_tour_menu();
+        assert_eq!(engine.mode, ScreenMode::GuidedTour);
+        engine.render(&mut rgba);
+        assert!(rgba.iter().any(|&b| b != 0), "tour menu rendered pixels");
+
+        for tid in 1..=6 {
+            engine.start_tour(tid);
+            assert_eq!(engine.mode, ScreenMode::Playfield);
+            engine.tick();
+            engine.render(&mut rgba);
+        }
+        engine.exit_tour();
+        assert_eq!(engine.mode, ScreenMode::GuidedTour);
+
+        engine.start_professor_walkthrough();
+        assert!(engine.world.workshop_mode);
+        assert!(engine.tour.is_some());
+        engine.render(&mut rgba);
     }
 }
