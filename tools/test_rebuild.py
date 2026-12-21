@@ -2566,6 +2566,47 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 73)
                 linked[start+offset] ^= 1
 
+    def test_loadsave_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(74, CODE)
+        self.assertEqual(check_segment(self.image, linked, 74), (42, 0))
+        self.assertEqual(check_overlay(self.image, linked, 74), (208, 8, 0))
+        stub = word(linked, 8) * 16 + 0x45aa0
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (97824, 208, 16, 2))
+        self.assertEqual([word(linked, stub+34+5*i) for i in range(count)], [0xa2, 0])
+        self.assertEqual(self.map_entries(74), {0: 'CHOOSE_LOAD_SAVE', 0xa2: 'LOADSAVE_EVENT'})
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        fixups = unpack_from('<8H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[74].fixups)
+        # The panel calls the chooser, which passes the other stub to run_dialog.
+        self.assertEqual(unpack_from('<BHH', linked, payload+0x6ad0+0x360), (0x9a, 0x25, 74*8))
+        self.assertEqual(unpack_from('<BHBH', linked, start+0x5d), (0x68, 74*8, 0x68, 0x20))
+        self.assertEqual([unpack_from('<BHH', linked, start+p-3) for p in fixups if p != 0x5e], [
+            (0x9a, 0x3c5, 23*8), (0x9a, 0x75, 50*8), (0x9a, 0x3e, 50*8),
+            (0x9a, 0x503, 9*8), (0x9a, 0x15ec, 22*8), (0x9a, 0xa, 23*8), (0x9a, 0x1233, 10*8)])
+
+    def test_loadsave_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'load/save data',
+                                             0x4ec04, 0x4ec1a), (22, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(unpack_from('<4H', linked, ds+0x3ab4), (14008, 14007, 14005, 0))
+        self.assertEqual(linked[ds+0x3abc:ds+0x3aca], b'LOADSAVE.ITF\0\0')
+        self.assertEqual(self.map_entries(83)[0x7ca2], 'LOADSAVE_RESULT')
+
+    def test_loadsave_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 97824
+        for region, offset in [('code', 0), ('code', 0xa2), ('code', 207),
+                               ('fixups', 208), ('fixups', 223)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 74 ' + region):
+                    check_overlay(self.image, linked, 74)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2677,6 +2718,7 @@ class LayoutTests(unittest.TestCase):
             (71, '45A0', 0x4ae00, 0x4ae29),
             (72, '45A3', 0x4ae30, 0x4ae5e),
             (73, '45A6', 0x4ae60, 0x4ae9d),
+            (74, '45AA', 0x4aea0, 0x4aec9),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

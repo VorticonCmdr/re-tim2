@@ -29,7 +29,7 @@ int file_dialog(int);
 void show_music_box(void);
 void show_gravity_box(void);
 void show_hint_lock_box(void);
-int ov74_25(void);
+int choose_load_save(void);
 void ov80_2a(void);
 
 int menu_edit = 1;
@@ -157,7 +157,7 @@ void panel_event(int id)
             level_state = 0;
         } else {
             update_mouse_bounds(0);
-            choice = ov74_25();
+            choice = choose_load_save();
         }
         if (choice == 1 && level_state && (head_a || head_b) &&
             !show_dialog(0, 31134, 31114, 31115, 0))

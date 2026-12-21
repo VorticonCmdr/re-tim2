@@ -27,7 +27,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
-4584, 458F, 4592, 4597, 45A0, 45A3 and 45A6 add `-Y` for overlay callbacks.
+4584, 458F, 4592, 4597, 45A0, 45A3, 45A6 and 45AA add `-Y` for overlay callbacks.
 The parts bin, file dialog, music box, hint editor, player progress,
 level and sign-in modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -43,7 +43,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 73 it checks the
+and the frame data in DGROUP. For overlays 49 through 74 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -182,12 +182,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/intro.c (overlay 71) | 6AE20–6B313 | 2 | 1,268 |
 | src/backdrop.c (overlay 72) | 6B3B0–6B5AF | 3 | 512 |
 | src/signin.c (overlay 73) | 6B5C0–6BF88 | 6 | 2,505 |
-| **Game code segments, including tables** | | **1,155** | **272,316** |
+| src/loadsave.c (overlay 74) | 6C070–6C13F | 2 | 208 |
+| **Game code segments, including tables** | | **1,157** | **272,524** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **280,505** |
+| **Code segments including overlay and string runtimes** | | | **280,713** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -277,6 +278,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 73 resident stub and entry table | 4AE60–4AE9D | | 62 |
 | Overlay 73 ordered fixups | 6BF89–6C064 | | 220 |
 | Overlay 73 alignment padding | 6C065–6C06F | | 11 |
+| Overlay 74 resident stub and entry table | 4AEA0–4AEC9 | | 42 |
+| Overlay 74 ordered fixups | 6C140–6C14F | | 16 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -305,6 +308,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/intro.c palette, screen and animation filenames and alignment | 4EB56–4EBBB | | 102 |
 | src/backdrop.c bitmap handle and frame | 4EBBC–4EBBF | | 4 |
 | src/signin.c filenames, tab order, literals and alignment | 4EBC0–4EC03 | | 68 |
+| src/loadsave.c tab order, interface filename and alignment | 4EC04–4EC19 | | 22 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -323,7 +327,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,811 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,819 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1261,8 +1265,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 97,824 bytes of payload for overlays
-49 through 73. Overlays 74 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 98,048 bytes of payload for overlays
+49 through 74. Overlays 75 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2522,6 +2526,33 @@ An isolated DOSBox-X probe exercised all six routines with synthetic
 saves and simulated file, widget, progress and sound services. It checked
 write failure, skipped names, row highlighting, scrolling, selection,
 name trimming, existing and new profiles, cancellation and timeout cleanup.
+
+### Segment 45AA is complete
+
+FBOV row 74 describes a 42-byte resident stub at 45AA:0000–0029.
+Both routines in [loadsave.c](src/loadsave.c) match from C with
+`bcc -c -mm -2 -O -G -Z -Y`.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0025 | `choose_load_save` |
+| 00A2 | 0020 | `loadsave_event` |
+
+The [control panel](src/panel.c) opens `LOADSAVE.ITF` to choose a
+command for the [file dialog](src/dosreq.c). The default button is
+Save when `level_state` is nonzero and Load otherwise. The tab order
+at DS:3AB4 is Cancel, Load, Save. The callback records the selected
+button at DS:7CA2 and maps event 65124 to Cancel. The chooser returns
+1 for Load, 2 for Save and 0 for cancellation or interface load failure.
+
+The 224-byte payload at 6C070–6C14F contains 208 code bytes and eight
+ordered fixups for seven far calls and the callback pointer, with no
+padding. Its SHA-256 is
+`580ebc3cf426ce934559c6409b4c8004b92ea9836a4aab592161cb3e001fbd3d`.
+
+An isolated DOSBox-X probe checked all 65,536 callback inputs and eight
+chooser scenarios using simulated dialog services. It verified the default
+button, tab order, command results, cleanup and interface failure path.
 
 ### Extending the build
 
