@@ -321,9 +321,29 @@ pub fn on_collide(
         mp.contact_part = Some(target_id);
         mp.edge = edge;
         mp.impact_angle = impact_angle;
+        // Super Ball (`59` — `src/behavior/type59.c:collide_59`): squash on bounce.
+        if mp.part_type == 59 {
+            let ang = (impact_angle as u16) & 0xFFFF;
+            if ang == 0 || ang == 0x8000 {
+                mp.frame = 2;
+            } else if ang == 0x4000 || ang == 0xC000 {
+                mp.frame = 1;
+            }
+        }
     }
 
     match target_type {
+        59 => {
+            if let Some(tp) = world.part_mut(target_id) {
+                let ang = (impact_angle.wrapping_add(0x8000) as u16) & 0xFFFF;
+                if ang == 0 || ang == 0x8000 {
+                    tp.frame = 2;
+                } else if ang == 0x4000 || ang == 0xC000 {
+                    tp.frame = 1;
+                }
+            }
+            true
+        }
         5 | 6 | 14 | 26 | 31 | 40 | 86 | 89 => {
             motors::on_collide(world, mover_id, target_id, target_type, edge, impact_angle)
         }
@@ -515,6 +535,13 @@ fn update_ball(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         return;
     }
+    if ptype == 59 {
+        // Super Ball (`src/behavior/type59.c:update_59`): restore round frame after bounce squash.
+        if p.frame != 0 {
+            p.frame = 0;
+        }
+        return;
+    }
     let scale = if matches!(ptype, 28 | 44 | 87) { 2 } else { 1 };
     let delta = if (p.flags & 1) != 0 {
         let d = p.pos.0 - p.prev_pos.0;
@@ -533,9 +560,6 @@ fn update_ball(world: &mut SimWorld, id: PartId, ptype: u16) {
         if p.frame >= 5 && p.frame <= 20 {
             p.frame = p.saved_frame + ((p.span_a[0] / 6) & 7);
         }
-    } else if ptype == 59 {
-        // Super Ball gains slight bounce height handled in physics; spin visually.
-        p.frame = (p.span_a[0] / 6) & 7;
     } else {
         p.frame = (p.span_a[0] / 6) & mask;
     }

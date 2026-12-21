@@ -153,6 +153,7 @@ fn continuous_contact(
 fn classify_edge(edge: &Edge, rel_mid_x: i32, side_a: &mut bool, side_b: &mut bool) {
     if between(rel_mid_x, edge.x1, edge.x2) {
         *side_a = true;
+        *side_b = true;
     } else if (edge.x1 < edge.x2 && edge.x1 <= rel_mid_x)
         || (edge.x1 >= edge.x2 && edge.x2 > rel_mid_x)
     {
@@ -353,7 +354,8 @@ fn test_candidate_edges(
         return false;
     }
     let mut hit = false;
-    for ci in 0..cn {
+    let c_edge_limit = if cand.part_type == 21 { 1.min(cn) } else { cn };
+    for ci in 0..c_edge_limit {
         let cnext = (ci + 1) % cn;
         let cx1 = cand.pos.0 + cand.vertices[ci].x;
         let cy1 = cand.pos.1 + cand.vertices[ci].y;
@@ -480,6 +482,9 @@ fn test_moving_edges(
         let edge_angle = moving.vertices[mi].angle as u16;
         let eff_angle = edge_angle.wrapping_add(0x8000);
         let quad = angle_quadrant(eff_angle);
+        if cand.part_type == 21 && eff_angle != cand.vertices[0].angle as u16 {
+            continue;
+        }
         if (travel_dir
             .wrapping_add(0x8000)
             .wrapping_sub(edge_angle)
@@ -490,6 +495,9 @@ fn test_moving_edges(
         }
         for ci in 0..cn {
             let k = (ci + 1) % cn;
+            if cand.part_type == 21 && k > 1 {
+                continue;
+            }
             let prev_va = cand.vertices[ci].angle as u16;
             let curr_va = cand.vertices[k].angle as u16;
             let d1 = prev_va.wrapping_sub(edge_angle).wrapping_add(0x8000) as i16;

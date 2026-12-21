@@ -23,6 +23,7 @@ pub struct BinSlot {
     pub default_size: (i32, i32),
     pub saved_frame: i32,
     pub saved_flags2: u16,
+    pub saved_ids: Vec<PartId>,
 }
 
 #[derive(Clone, Debug)]
@@ -869,6 +870,7 @@ impl SimWorld {
         let default_size = slot.default_size;
         let saved_frame = slot.saved_frame;
         let saved_flags2 = slot.saved_flags2;
+        let reused_id = slot.saved_ids.pop();
         if !self.workshop_mode {
             slot.count -= 1;
             if slot.count == 0 {
@@ -876,8 +878,11 @@ impl SimWorld {
             }
         }
 
-        let id = self.next_id;
-        self.next_id += 1;
+        let id = reused_id.unwrap_or_else(|| {
+            let id = self.next_id;
+            self.next_id += 1;
+            id
+        });
         let mt = mapped_type(ptype);
         let td = self.part_types[mt].clone();
         let mut p = Part {
@@ -968,6 +973,9 @@ impl SimWorld {
                     if o.links[5] == Some(id) { o.links[5] = None; }
                 }
                 super::behaviors::reset_part_behavior(self, oid);
+                if let Some(o) = self.part_mut(oid) {
+                    o.saved_frame = o.frame;
+                }
             }
         }
         // Clean up Belt (`8`) endpoint flags when removing a belt directly.
@@ -1052,8 +1060,12 @@ impl SimWorld {
         }
 
         if !self.workshop_mode {
+            let is_goal_part = self.goals.iter().any(|g| g.part_id == Some(id));
             if let Some(slot) = self.bin_slots.iter_mut().find(|s| s.part_type == p.part_type) {
                 slot.count += 1;
+                if is_goal_part {
+                    slot.saved_ids.push(id);
+                }
             } else {
                 let d = &self.part_types[mapped_type(p.part_type)];
                 let sz = if p.default_size.0 > 0 { p.default_size } else { (d.desc.size.0.max(16) as i32, d.desc.size.1.max(16) as i32) };
@@ -1064,6 +1076,7 @@ impl SimWorld {
                     default_size: sz,
                     saved_frame: 0,
                     saved_flags2: d.desc.flags2,
+                    saved_ids: if is_goal_part { vec![id] } else { Vec::new() },
                 });
             }
         }
@@ -1097,6 +1110,11 @@ impl SimWorld {
         for _ in 0..max_tries {
             super::behaviors::flip_part_behavior(self, id, effective_dir);
             self.reset_part(id, anims);
+            if ptype == 21 && !self.running {
+                if let Some(p) = self.part_mut(id) {
+                    p.saved_frame = p.frame;
+                }
+            }
             if effective_dir != 15 || !self.check_overlap(id) {
                 break;
             }
@@ -1526,6 +1544,7 @@ impl SimWorld {
                     default_size: sz,
                     saved_frame: if ty == 127 { 5 } else { 0 },
                     saved_flags2: d.desc.flags2,
+                    saved_ids: Vec::new(),
                 });
             }
         } else {
@@ -1554,6 +1573,7 @@ impl SimWorld {
                     default_size: sz,
                     saved_frame: 0,
                     saved_flags2: d.desc.flags2,
+                    saved_ids: Vec::new(),
                 });
             }
         }

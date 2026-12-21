@@ -189,6 +189,23 @@ pub fn on_collide(
             }
             true
         }
+        // Vacuum (`51` — `src/behavior/type51.c:collide_51`): swallows parts hitting active nozzle.
+        51 => {
+            let (state, flipped, vc) = match world.part(target_id) {
+                Some(t) => (t.state, (t.flags2 & 0x10) != 0, t.vertices.len().max(8) as i32),
+                None => return true,
+            };
+            let eff_edge = if flipped {
+                ((vc - edge - 2) % vc + vc) % vc
+            } else {
+                edge
+            };
+            if state != 0 && (eff_edge == 5 || (impact_angle as u16) == 0x8000) {
+                swallow_vacuum_victim(world, mover_id);
+                return false;
+            }
+            true
+        }
         // Remote Control Explosives (`55`): phazer pulse detonates.
         55 => {
             if world.part(mover_id).map(|p| p.part_type == 20).unwrap_or(false) {
@@ -344,7 +361,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 p.frame = 0;
             }
         }
-        // Vacuum (`51`): when powered, sucks nearby dynamic parts toward its nozzle!
+        // Vacuum (`51` — `src/behavior/type51.c:update_51`): sucks upward from below nozzle.
         51 => {
             let (state, pos, size, flipped) = match world.part(id) {
                 Some(p) => (p.state, p.pos, p.size, (p.flags2 & 0x10) != 0),
@@ -358,22 +375,56 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         p.frame = 1.min(count - 1);
                     }
                 }
-                let (nx, x0, x1) = if flipped {
-                    (pos.0 + size.0, pos.0 + size.0 - 8, pos.0 + size.0 + 180)
-                } else {
-                    (pos.0, pos.0 - 180, pos.0 + 8)
-                };
-                let victims = world.find_in_box(Some(id), 0x1000, x0, pos.1 - 20, x1, pos.1 + size.1 + 20);
+                let sw = size.0.max(59);
+                let sh = size.1.max(33);
+                let nozzle_x = pos.0 + if flipped { 0x2C } else { 0x10 };
+                let victims = world.find_in_box(Some(id), 0x1000, pos.0, pos.1, pos.0 + sw, pos.1 + sh + 64);
                 for vid in victims {
+                    let (vpos, vold_pos, vdef_w, vvel, vmass, vtype) = match world.part(vid) {
+                        Some(vp) => (vp.pos, vp.old_pos, vp.default_size.0, vp.vel, vp.mass, vp.part_type),
+                        None => continue,
+                    };
+                    if vpos.1 <= pos.1 + 0x1F {
+                        continue;
+                    }
                     if let Some(vp) = world.part_mut(vid) {
-                        let dx = nx - vp.pos.0;
-                        let dy = (pos.1 + size.1 / 2) - vp.pos.1;
-                        if dx.abs() < 20 && dy.abs() < 20 {
-                            vp.flags2 |= 0x2000;
-                        } else {
-                            let pull = 0x400 / vp.mass.max(20) * 40;
-                            vp.vel.0 += dx.signum() * pull.clamp(80, 0x600);
-                            vp.vel.1 += dy.signum() * (pull / 2).clamp(40, 0x300);
+                        vp.flags &= !1;
+                    }
+                    let v_mid_x = vpos.0 + (vdef_w >> 1);
+                    if (v_mid_x - nozzle_x).abs() <= 16 && vpos.1 < pos.1 + 0x21 {
+                        swallow_vacuum_victim(world, vid);
+                        continue;
+                    }
+                    if vvel.1 > -0x400 {
+                        let sep_y = (vpos.1 - (pos.1 + sh)).abs().min(64);
+                        let pull = ((speed_for_mass_51(vmass) as i64 * (80 - sep_y) as i64) >> 6) as i32;
+                        let new_vy = (vvel.1 - pull).max(-0x400);
+                        let mut new_vx = vvel.0;
+                        if vpos.1 != vold_pos.1 || new_vy < 0 {
+                            let half = pull >> 1;
+                            if v_mid_x < nozzle_x - 4 {
+                                if new_vx < 0x200 {
+                                    new_vx = (new_vx + half).min(0x200);
+                                }
+                            } else if v_mid_x > nozzle_x + 4 {
+                                if new_vx > -0x200 {
+                                    new_vx = (new_vx - half).max(-0x200);
+                                }
+                            } else if new_vx > 0 {
+                                new_vx = (new_vx - half).max(0);
+                            } else if new_vx < 0 {
+                                new_vx = (new_vx + half).min(0);
+                            }
+                        }
+                        if let Some(vp) = world.part_mut(vid) {
+                            vp.vel = (new_vx, new_vy);
+                        }
+                    }
+                    if vtype == 45 {
+                        if let Some(vp) = world.part_mut(vid) {
+                            vp.span_b[0] = 0;
+                            vp.state = 0;
+                            vp.frame = 0;
                         }
                     }
                 }
@@ -670,6 +721,36 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
     }
 }
 
+fn speed_for_mass_51(mass: i32) -> i32 {
+    if mass < 2 {
+        0xC00
+    } else if mass < 6 {
+        0xA00
+    } else if mass < 10 {
+        0x800
+    } else if mass < 21 {
+        0x600
+    } else if mass < 121 {
+        0x400
+    } else if mass < 151 {
+        0x200
+    } else if mass < 201 {
+        0x100
+    } else {
+        0x80
+    }
+}
+
+fn swallow_vacuum_victim(world: &mut SimWorld, vid: PartId) {
+    if let Some(vp) = world.part_mut(vid) {
+        if vp.part_type == 4 {
+            vp.state = 1;
+        } else {
+            vp.flags2 |= 0x2000;
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn blow_air(
     world: &mut SimWorld,
@@ -681,11 +762,14 @@ fn blow_air(
     base_push: i32,
     shift: u32,
 ) {
-    let sx = world.part(source_id).map(|p| p.pos.0).unwrap_or(0);
+    let (sx, sw) = world
+        .part(source_id)
+        .map(|p| (p.pos.0, p.size.0.max(p.default_size.0)))
+        .unwrap_or((0, 0));
     let targets = world.find_in_box(Some(source_id), 0x3000, x0, y0, x1, y1);
     for tid in targets {
-        let (ttype, tflags, tpos, tmass) = match world.part(tid) {
-            Some(t) => (t.part_type, t.flags, t.pos, t.mass.max(1)),
+        let (ttype, tflags, tpos, twidth, tmass) = match world.part(tid) {
+            Some(t) => (t.part_type, t.flags, t.pos, t.size.0.max(t.default_size.0), t.mass.max(1)),
             None => continue,
         };
         if ttype == 40 {
@@ -694,7 +778,12 @@ fn blow_air(
                 tp.span_b[0] = 20;
             }
         } else if (tflags & 0x4000) == 0 {
-            let falloff = (256 - (tpos.0 - sx).abs()).max(16);
+            let sep_x = if base_push > 0 {
+                (tpos.0 - (sx + sw)).max(0)
+            } else {
+                (sx - (tpos.0 + twidth)).max(0)
+            };
+            let falloff = (256 - sep_x).max(16);
             let push = ((base_push as i64 * falloff as i64) >> shift) / tmass as i64;
             if let Some(tp) = world.part_mut(tid) {
                 tp.vel.0 = (tp.vel.0 + push as i32).clamp(-0x2000, 0x2000);

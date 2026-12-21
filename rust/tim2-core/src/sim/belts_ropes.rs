@@ -450,6 +450,9 @@ pub fn attach_socket(world: &mut SimWorld, app_id: PartId) {
                 ap.links[4] = None;
             }
             super::behaviors::reset_part_behavior(world, old_id);
+            if let Some(op) = world.part_mut(old_id) {
+                op.saved_frame = op.frame;
+            }
         }
     }
     if let Some((tid, slot)) = target {

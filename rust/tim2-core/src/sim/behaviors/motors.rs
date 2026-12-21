@@ -540,11 +540,12 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
             }
             let count = world.anim_count(50).max(1) as i32;
+            let loop_start = world.anim_start(50, 3).max(1).min(count - 1);
             if let Some(p) = world.part_mut(id) {
                 if state != 0 {
                     p.frame += 1;
                     if p.frame >= count {
-                        p.frame = 1.min(count - 1);
+                        p.frame = loop_start;
                     }
                 } else {
                     p.frame = 0;

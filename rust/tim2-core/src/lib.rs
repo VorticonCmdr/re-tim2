@@ -1490,4 +1490,176 @@ mod tests {
         assert!(engine.world.part(tt_id).unwrap().ropes[1].is_none(), "deleting pulley must free teeter-totter slot 1");
         assert!(engine.world.part(cleat_id).unwrap().ropes[0].is_none(), "deleting pulley must free cleat slot 0");
     }
+
+    #[test]
+    fn test_tlev5_all_items_and_full_solution() {
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::attach_socket;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // Load Level #5 ("Switches and Plugs", `TLEV5.LEV`) in puzzle mode.
+        engine.load_puzzle(4, true).expect("load TLEV5.LEV");
+        assert_eq!(engine.world.name, "Switches and Plugs");
+
+        // Verify bin contains 1 Switch (21) and 2 Mixers (107), plus 5 pre-placed dynamic balls.
+        let bin_count = |w: &super::sim::SimWorld, pt: u16| -> i32 {
+            w.bin_slots.iter().filter(|s| s.part_type == pt).map(|s| s.count).sum()
+        };
+        assert_eq!(bin_count(&engine.world, 21), 1, "bin should have 1 Switch");
+        assert_eq!(bin_count(&engine.world, 107), 2, "bin should have 2 Mixers");
+        assert_eq!(engine.world.dynamic_ids.len(), 5, "playfield should have 5 pre-placed balls (head_b)");
+
+        // Find key pre-placed parts by (type, pos).
+        let find_part = |w: &super::sim::SimWorld, pt: u16, x: i32, y: i32| -> usize {
+            w.parts
+                .iter()
+                .find(|p| p.part_type == pt && p.pos == (x, y))
+                .unwrap_or_else(|| panic!("missing part type={pt} at ({x},{y})"))
+                .id
+        };
+        let plug_2 = find_part(&engine.world, 120, 477, 314);
+        let laser_green = find_part(&engine.world, 92, 458, 331);
+        let plug_11 = find_part(&engine.world, 120, 290, 147);
+        let motor_13 = find_part(&engine.world, 50, 224, 125);
+        let fan_15 = find_part(&engine.world, 24, 286, 100);
+        let sw_3 = find_part(&engine.world, 21, 328, 296);
+        let laser_blue = find_part(&engine.world, 93, 350, 293);
+        let vac_5 = find_part(&engine.world, 51, 265, 293);
+        let sw_16 = find_part(&engine.world, 21, 104, 72);
+        let toaster_17 = find_part(&engine.world, 81, 136, 63);
+        let vac_18 = find_part(&engine.world, 51, 45, 62);
+        let sw_19 = find_part(&engine.world, 21, 328, 40);
+        let opener_20 = find_part(&engine.world, 67, 359, 28);
+        let vac_21 = find_part(&engine.world, 51, 292, 7);
+        let baseball = find_part(&engine.world, 28, 106, 49);
+        let super_ball = find_part(&engine.world, 59, 328, 219);
+
+        assert_eq!(engine.world.part(plug_2).unwrap().frame, 2, "plug [2] has 1 outlet occupied (slot 1)");
+        assert_eq!(engine.world.part(plug_2).unwrap().saved_frame, 2);
+        assert_eq!(engine.world.part(plug_11).unwrap().frame, 3, "plug [11] has both outlets occupied");
+
+        // 1. Run the real TLEV5.LEV chain reaction with NO extra parts!
+        let mut saw_sb_squash = false;
+        let mut saw_bl_up_frame = false;
+        let mut saw_gl_right_frame = false;
+        let mut max_opener_frame = 0;
+        engine.world.begin_run();
+        for _ in 0..90 {
+            engine.world.step();
+            let sb = engine.world.part(super_ball).unwrap();
+            assert!(sb.frame <= 2, "Super Ball frame must stay in 0..=2, got {}", sb.frame);
+            if sb.frame == 2 {
+                saw_sb_squash = true;
+            }
+            let gl = engine.world.part(laser_green).unwrap();
+            if gl.state == 1 && (4..16).contains(&gl.frame) {
+                saw_gl_right_frame = true;
+            }
+            let bl = engine.world.part(laser_blue).unwrap();
+            if bl.state == 1 && (40..52).contains(&bl.frame) {
+                saw_bl_up_frame = true;
+            }
+            max_opener_frame = max_opener_frame.max(engine.world.part(opener_20).unwrap().frame);
+        }
+        assert!(saw_gl_right_frame, "Green laser [1] must cycle orientation-0 firing frames (4..16)");
+        assert!(engine.world.part(laser_green).unwrap().beam_path.len() >= 2, "Green laser [1] beam must not be blocked by Plug [2]");
+        assert_eq!(engine.world.part(motor_13).unwrap().state, 1, "Motor [13] should be powered by Plug [11]");
+        assert!(engine.world.part(motor_13).unwrap().frame >= 1, "Motor [13] should animate");
+        assert_eq!(engine.world.part(fan_15).unwrap().state, 1, "Fan [15] should be powered by Plug [11]");
+        assert_eq!(engine.world.part(sw_16).unwrap().state, 1, "Baseball must flip Switch [16] ON");
+        assert_eq!(engine.world.part(toaster_17).unwrap().state, 1, "Toaster [17] must be powered by Switch [16]");
+        assert_eq!(engine.world.part(toaster_17).unwrap().frame, 15, "Toaster [17] must cycle and pop cleanly");
+        assert_eq!(engine.world.part(vac_18).unwrap().state, 1, "Vacuum [18] must be powered by Switch [16]");
+        assert!((engine.world.part(baseball).unwrap().flags2 & 0x2000) != 0, "Vacuum [18] must swallow Baseball");
+        assert!(saw_sb_squash, "Super Ball must squash to frame 2 on Brick Wall [0] bounce");
+        assert_eq!(engine.world.part(sw_3).unwrap().state, 1, "Super Ball must flip upside-down Switch [3] ON");
+        assert!(saw_bl_up_frame, "Blue laser [4] must cycle UP-pointing firing frames (40..52)");
+        assert!(engine.world.part(laser_blue).unwrap().beam_path.len() >= 2, "Blue laser [4] should emit upward beam");
+        assert_eq!(engine.world.part(vac_5).unwrap().state, 1, "Vacuum [5] must be powered by Switch [3]");
+        assert_eq!(engine.world.part(sw_19).unwrap().state, 1, "Super Ball must flip upside-down Switch [19] ON");
+        assert_eq!(max_opener_frame, 35, "Can Opener [20] must advance to final frame 35 and stop");
+        assert_eq!(engine.world.part(vac_21).unwrap().state, 1, "Flipped Vacuum [21] must be powered by Switch [19]");
+        assert!((engine.world.part(super_ball).unwrap().flags2 & 0x2000) != 0, "Flipped Vacuum [21] must swallow Super Ball");
+        engine.world.end_run();
+
+        // 2. Test Fan [15] blowing LEFT and Toaster [17] launching a ball upward.
+        let blow_ball = engine.world.spawn_created_part(44, 200, 112, Some(false));
+        let toast_ball = engine.world.spawn_created_part(44, 152, 48, Some(false));
+        engine.world.reset_part(blow_ball, &engine.assets.part_anims);
+        engine.world.reset_part(toast_ball, &engine.assets.part_anims);
+        engine.world.begin_run();
+        let mut toast_launched = false;
+        let mut saw_sw3_on = false;
+        for _ in 0..70 {
+            engine.world.step();
+            if engine.world.part(toast_ball).unwrap().vel.1 < -0x400 {
+                toast_launched = true;
+            }
+            if engine.world.part(sw_3).unwrap().state == 1 {
+                saw_sw3_on = true;
+            }
+        }
+        assert!(engine.world.part(blow_ball).unwrap().vel.0 < 0, "Fan [15] should blow ball LEFT");
+        assert!(saw_sw3_on, "Switch [3] should turn ON");
+        assert!(toast_launched, "Toaster [17] must launch ball upward");
+        engine.world.end_run();
+        engine.world.return_part_to_bin(blow_ball);
+        engine.world.return_part_to_bin(toast_ball);
+
+        // 3. Test Vacuum [5] sucking up & swallowing a ball placed beneath its nozzle when powered,
+        //    AND toggling Switch [3] back OFF by dropping a ball DOWN onto it after it flipped ON.
+        engine.world.begin_run();
+        for _ in 0..30 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(sw_3).unwrap().state, 1);
+        let vac_ball = engine.world.spawn_created_part(44, 273, 336, Some(false));
+        engine.world.reset_part(vac_ball, &engine.assets.part_anims);
+        for _ in 0..20 {
+            engine.world.step();
+        }
+        assert!((engine.world.part(vac_ball).unwrap().flags2 & 0x2000) != 0, "Vacuum [5] must suck up and swallow ball beneath its nozzle");
+        let down_ball = engine.world.spawn_created_part(44, 330, 270, Some(false));
+        engine.world.reset_part(down_ball, &engine.assets.part_anims);
+        for _ in 0..10 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(sw_3).unwrap().state, 0, "Dropping a ball down on flipped Switch [3] must turn it OFF");
+        assert_eq!(engine.world.part(laser_blue).unwrap().state, 0, "Blue laser [4] must turn OFF");
+        assert_eq!(engine.world.part(vac_5).unwrap().state, 0, "Vacuum [5] must turn OFF");
+        // After bouncing back up off Brick Wall [0], the ball toggles Switch [3] back ON!
+        for _ in 0..10 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(sw_3).unwrap().state, 1, "Bouncing back up through Switch [3] must turn it ON again");
+        engine.world.end_run();
+        engine.world.return_part_to_bin(vac_ball);
+        engine.world.return_part_to_bin(down_ball);
+
+        // 4. Full Level #5 solution using ONLY real bin parts -> `goal_status == 2`!
+        let m1_slot = engine.world.bin_slots.iter().position(|s| s.part_type == 107).expect("mixer slot");
+        let m1 = engine.world.spawn_part_from_bin(m1_slot, 472, 260, &engine.assets.part_anims).expect("spawn mixer 1");
+        attach_socket(&mut engine.world, m1);
+
+        let sw_slot = engine.world.bin_slots.iter().position(|s| s.part_type == 21).expect("switch slot");
+        let sw_bin = engine.world.spawn_part_from_bin(sw_slot, 120, 280, &engine.assets.part_anims).expect("spawn switch");
+
+        let m2_slot = engine.world.bin_slots.iter().position(|s| s.part_type == 107).expect("mixer 2 slot");
+        let m2 = engine.world.spawn_part_from_bin(m2_slot, 153, 255, &engine.assets.part_anims).expect("spawn mixer 2");
+        attach_socket(&mut engine.world, m2);
+
+        assert!(engine.world.part(m1).unwrap().links[4] == Some(plug_2), "Mixer 1 must plug into always-ON Plug [2]");
+        assert!(engine.world.part(m2).unwrap().links[4] == Some(sw_bin), "Mixer 2 must plug into placed Switch");
+
+        engine.world.begin_run();
+        for _ in 0..60 {
+            engine.world.step();
+            if engine.world.goal_status == 2 {
+                break;
+            }
+        }
+        assert_eq!(engine.world.goal_status, 2, "Level #5 must be SOLVED (goal_status == 2) when both mixers run!");
+        assert!((1..=4).contains(&engine.world.part(m1).unwrap().frame));
+        assert!((1..=4).contains(&engine.world.part(m2).unwrap().frame));
+    }
 }
