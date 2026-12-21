@@ -1,7 +1,7 @@
 """Generate uninitialized 16-bit OMF reservations for unrecovered TIM2 addresses."""
 from struct import pack
 
-from bc40.dgroup import runtime_data
+from bc40.medium import CM_FAR, CM_RUNTIME
 
 # Segment IDs are indices into the FBOV table. Offsets are relative to the
 # segment paragraph. Compile fragments under a common name to share one CS.
@@ -25,17 +25,8 @@ SOURCES = {
 OVERLAY_MEMBERS = {'OVRHALT', 'OVRHP', 'OVRMAN', 'OVRSWAP', 'OVRUSER',
                    'OVRDETEC', 'OVRDAT', 'OVRDATA'}
 
-# CM.LIB uses source filenames in THEADR. Avoid colliding with the
-# game's STRINGS.OBJ (33D1). All three members contribute to both
-# _TEXT and _TEXTC, with their DATA following the rest of the runtime.
-CM_MEMBERS = {'ctor2.cpp': 'CTOR2', 'ctor3.cpp': 'CTOR3', 'strings.cpp': 'CSTRINGS'}
-STRING_SUPPORT = [
-    ('ctor2', 0xf26a, 0xf2ba),
-    ('ctor3', 0xf2ba, 0xf369),
-    ('cstrings', 0xf369, 0xf532),
-]
-# CVTFAK is linked in DGROUP order, before the C++ string members.
-RUNTIME_SUPPORT = [('cvtfak', 0xe6b3, 0xe6d2), *STRING_SUPPORT]
+# CM.LIB fills the rest of _TEXT after the overlay halt routines.
+CM_CODE = ('CM.LIB', 0x67f1, 0xf5f6)
 
 UNITS = {
     0: ('RUNTIME', [
@@ -307,35 +298,18 @@ CODE = {
         '_resource_131c': 0x131c, '_resource_1342': 0x1342,
         '_open_resources': 0x2a3, '_load_cd_data': 0x3ef, '_close_resources': 0x566,
         '_locate_resource': 0x6d2, '_read_far': 0xde2, '_resource_eof': 0x1082,
-        '_resource_setbuf': 0x1187, '_strcpy': 0x5472,
+        '_resource_setbuf': 0x1187,
         '_copy_tag': 0x132f, '_init_dac': 0x1356, '_stop_dac': 0x1384,
         '_set_sample_rate': 0x135d, '_pump_stream': 0x1364, '_prepare_stream': 0x136f,
         '_prime_stream': 0x1376, '_play_stream': 0x137d, '_stop_stream': 0x138b,
-        '_sample_position': 0x13a4, '_time': 0x217f,
+        '_sample_position': 0x13a4,
         '_open_output': 0xb20, '_close_output': 0xc9d, '_resource_read': 0xd10,
         '_resource_seek': 0xe6d, '_resource_tell': 0xf2a, '_read_byte': 0xfdc,
         '_resource_write': 0x10d5, '_write_byte': 0x1135, '_game_malloc': 0x127a,
-        '_game_calloc': 0x12bf, '_game_free': 0x130c, '__abort': 0x13f1, '_abort': 0x143a,
-        '___ErrorMessage': 0x173e,
-        '_chdir': 0x147f, '_setdisk': 0x18a4, '_mkdir': 0x1c7d, '_remove': 0x2036,
-        '_findfirst': 0x3f20, '_findnext': 0x3f57, '__getdcwd': 0x4906, '_rename': 0x516a,
-        '_exit': 0x17bf, '__exit': 0x17d2, 'F_LXMUL@': 0x180a, '_multiply_long': 0x180a, 'F_SCOPY@': 0x1842,
-        '_getdate': 0x185e, 'F_LDIV@': 0x18f0, '_divide_long': 0x18f0, 'F_LXLSH@': 0x199e,
-        'F_LUDIV@': 0x18f7, '_unsigned_divide_long': 0x18f7,
-        '_shift_left_long': 0x199e, 'F_LXRSH@': 0x19bf, '_shift_right_long': 0x19bf,
-        'F_LXURSH@': 0x19df, 'F_PADA@': 0x1a00, '__setupio': 0x20a2, '_tolower': 0x21ca, '_toupper': 0x21fa,
-        '_compare_huge': 0x1821, 'F_PADD@': 0x1a88,
-        '__ExceptInit': 0x2a3e, '_farmalloc': 0x2df5,
-        '_atoi': 0x3bfb, '_fclose': 0x3d77, '_fgets': 0x3eac, '_fopen': 0x418e,
-        '_fread': 0x4306, '_fseek': 0x43c4, '_ftell': 0x4431,
-        '_fgetc': 0x4820, '_printf': 0x4d37,
-        '_sprintf': 0x53c0, '_stricmp': 0x5494,
-        '@$bdele$qpv': 0x1499, '@$bnew$qui': 0x1dd2, '___InitExceptBlock': 0x27ad,
-        '_free': 0x3157, '_malloc': 0x3226, '_realloc': 0x337f,
-        '_memcpy': 0x49eb, '_memset': 0x4a32, '_memmove': 0x4a97, '_strlen': 0x54d4,
-        '@xalloc@raise$qv': 0x59e3, '@xmsg@$bctr$qrx6string': 0x5bc7,
-        '@xmsg@$bctr$qrx4xmsg': 0x5c6b, '@xmsg@$bdtr$qv': 0x5ced,
-        '@_ThrowException$qnvt1t1t1uiuiuipuc': 0x6d2e},
+        '_game_calloc': 0x12bf, '_game_free': 0x130c,
+        # Friendly aliases used by the assembly and VQT code for Borland helpers.
+        '_multiply_long': 0x180a, '_divide_long': 0x18f0, '_unsigned_divide_long': 0x18f7,
+        '_shift_left_long': 0x199e, '_shift_right_long': 0x19bf, '_compare_huge': 0x1821},
     1: {'_config_step': 0x6, '_change_language': 0x36b, '_list_languages': 0x49d},
     2: {'_cd_0001': 0x1, '_stop_cd': 0xe, '_cd_drive': 0x18, '_cd_play': 0x22,
         '_cd_pause': 0x106, '_cd_state': 0x11d, '_cd_015c': 0x15c, '_cd_busy': 0x2cb},
@@ -622,18 +596,9 @@ def generate(work, image):
                 specs.append((segment, cls, first-image.header-pos,
                               relative(before, pos-seg.base)))
             if obj == 'ctor2':
-                # Link the runtime data after __OvrSize and before CSTRINGS.
-                # Preserve the gaps between the corresponding _TEXT members.
-                cursor = UNITS[0][1][-1][2] - image.header
-                for member, address, size in runtime_data(work):
-                    if address is not None:
-                        if address != cursor:
-                            specs.append(('_TEXT', 'CODE', address-cursor, {}))
-                        cursor = address + size
-                    if specs:
-                        flush()
-                    objects.append(member)
-                specs.append(('_TEXT', 'CODE', STRING_SUPPORT[0][1]-image.header-cursor, {}))
+                # CM.LIB starts after __OvrSize in DGROUP. Its _TEXTC
+                # contributions are in the subsequent three string members.
+                objects.extend(CM_RUNTIME.values())
             if obj == 'ovrman':
                 # Declare OVRINFO segments in load order before the first
                 # library module. TLINK appends _EXEINFO_ with the directory.
@@ -667,8 +632,7 @@ def generate(work, image):
         if pos != end or labels:
             specs.append((segment, cls, end-pos, relative(labels, pos-seg.base)))
         if i == 30:
-            tail = image.segments[0].end - (STRING_SUPPORT[-1][2] - image.header)
-            specs.append(('_TEXT', 'CODE', tail, {}))
+            objects.extend(CM_FAR.values())
     # Borland's runtime BSS follows the application's globals.
     reserve(work / 'PREFIX.OBJ', [
         ('_BSS', 'BSS', 0x8d54-0x61e2, relative(BSS, 0x61e2)),

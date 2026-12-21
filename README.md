@@ -33,8 +33,8 @@ The parts bin, file dialog, music box, hint editor, player progress,
 level and sign-in modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
-compiler options described below. The build extracts the C++ string runtime and runtime
-data from `CM.LIB` on disk 18 and the resident overlay manager from
+compiler options described below. The build extracts 144 medium-model runtime
+objects from `CM.LIB` on disk 18 and the resident overlay manager from
 `OVERLAY.LIB` on disk 20. TASM assembles the medium-model startup code
 and data from `C0.ASM` and `RULES.ASI` on disk 21.
 TLINK writes `tim.exe` using the DOS guest date
@@ -206,9 +206,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
-| CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| CM.LIB CVTFAK floating-point format fallback | 0E6B3–0E6D1 | | 31 |
-| **Code segments including overlay and Borland runtimes** | | | **294,881** |
+| CM.LIB resident runtime | 067F1–0F5F5 | | 36,357 |
+| **Code segments including overlay and Borland runtimes** | | | **330,495** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -389,7 +388,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Stack alignment and initial stack | 541BC–5423F | | 132 |
 | Borland C0.ASM code | 05400–056A2 | | 675 |
 
-All 3,852 MZ relocation sites and all 3,070 overlay fixups in the partial
+All 3,930 MZ relocation sites and all 3,070 overlay fixups in the partial
 link match. The installed executable has 4,206 MZ relocation sites. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. The totals count only fully linked matches. The preliminary
@@ -409,6 +408,25 @@ The FBOV directory at 0x54240 points to 94 segment records at 0x4A310.
 The mapper parses 34 overlays, 311 stub entries and 3,070 overlay fixups.
 The calls listing shows candidates with a relocated far-call operand.
 It omits near calls and indirect dispatch.
+
+### Segment 0000 is partially complete
+
+The startup code at 0000:0000–02A2 and the range from 0000:13BC
+through A1F5 match. The 4,377 bytes still missing at 02A3–13BB
+include resource handling, heap wrappers and audio entry points.
+
+[The medium-model link order](tools/bc40/medium.py) selects 144
+unmodified members from disk 18's `CM.LIB`. They reproduce 36,357
+consecutive bytes at 0000:13F1–A1F5 and all 109 relocation records
+in that range, in order. The SHA-256 of these bytes is
+`e324cbef47acb475c3d80eba92484992da3c9f23552bec87ec94b132c37298e9`.
+
+The library contains multiple objects with the same source filename.
+The second occurrences of `memcmp.cas`, `memcpy.cas`, `memset.cas` and
+`strcmp.cas` supply the far-pointer routines at 0000:A132–A1F5.
+The library symbols also distinguish `atol` at 3BFB from `atoi` at
+3C6B. All six conversions in the solution editor call `atol` and
+store the low word of the result.
 
 ### Segment 1426 is complete
 
@@ -1082,7 +1100,7 @@ at DS:6138 through DS:619D hold six settings and three copies of
 `String reference out of range`. The string runtime calls the standard
 `malloc` and `free` at 0000:3226 and 0000:3157. The game calls separate
 [near heap wrappers](src/gameheap.h) at 0000:127A, 12BF and 130C.
-These external routines still have address reservations in segment 0000.
+The game wrappers still have address reservations in segment 0000.
 
 ### Segment 422B is complete
 
@@ -1331,7 +1349,7 @@ Two relocations adjust the handler at 405A:04F1 and the default hook at
 0000:13F0. The remaining 94 adjust the first word of each directory row.
 TLINK encodes those sites relative to 44F1 in ascending order. The
 [verifier](tools/rebuild.py) also follows the FBOV trailer's file pointer.
-The directory starts at file offset 4A310 in TIM2.EXE and 49510 in the
+The directory starts at file offset 4A310 in TIM2.EXE and 49B10 in the
 current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
@@ -2926,12 +2944,10 @@ their inverse lookup tables. It also supplies the video, resource and
 timer callbacks, palette and image tags, and keyboard translation tables.
 TASM emits the 71 far pointer fixups in ascending order.
 
-[The runtime data extractor](tools/bc40/dgroup.py) retains the data,
-public data symbols and local fixups from 35 CM.LIB members. It keeps
-each member's code segment size so that TLINK resolves pointers into
-`_TEXT` at the original addresses. CVTFAK is linked in full. The other
-34 members still have code reservations. The application BSS reservation
-ends at DS:8D54, where the runtime's exit table begins.
+Of the 144 medium-model library members, 35 supply runtime data before
+the three C++ string modules. TLINK resolves their local pointers into
+the linked `_TEXT` code. The application BSS reservation ends at
+DS:8D54, where the runtime's exit table begins.
 
 ### Segment 4BEE is complete
 
@@ -2946,7 +2962,7 @@ offset fixup to 0000:92B3, so the vector itself has no MZ relocation.
 The build now links the complete `cvtfak.asm` member from `CM.LIB`.
 All 31 bytes of the shared printf and scanf fallback match. It writes
 the floating-point format diagnostic to standard error and jumps to
-`_abort` at 0000:143A, which still has an address reservation.
+the linked `_abort` routine at 0000:143A.
 
 ### Segments 4BEF through 4EDC are complete
 

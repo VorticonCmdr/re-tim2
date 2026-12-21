@@ -3044,7 +3044,8 @@ class LayoutTests(unittest.TestCase):
         diagnostic = (linked[ds+prefix:ds+prefix+word(code, 9)] +
                       linked[ds+message:ds+message+word(code, 19)])
         self.assertEqual(diagnostic, b'printf : floating point formats not linked\r\n')
-        self.assertEqual((target + len(code) + word(code, 29)) & 0xffff, CODE[0]['_abort'])
+        self.assertEqual((target + len(code) + word(code, 29)) & 0xffff, 0x143a)
+        self.assertEqual(self.map_entries(0)[0x143a], 'ABORT')
 
     def test_conversion_vector_extent(self):
         linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
@@ -3151,6 +3152,23 @@ class LayoutTests(unittest.TestCase):
         pack_into('<I', linked, end+4, len(linked)-end-16)
         with self.assertRaisesRegex(ValueError, 'FBOV payload length differs'):
             check_overlay(self.image, linked, 82)
+
+    def test_medium_model_runtime(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'CM.LIB', 0x67f1, 0xf5f6),
+                         (36357, 109))
+        # CM.LIB repeats THEADR names for near and far string operations.
+        # Both sets of public symbols must come from the linker.
+        symbols = self.map_entries(0)
+        for offset, name in [(0x13f1, '_ABORT'), (0x3bfb, 'ATOL'), (0x3c6b, 'ATOI'),
+                             (0x49eb, 'MEMCPY'), (0x4a32, 'MEMSET'),
+                             (0xa132, '_FMEMCMP'), (0xa15a, '_FMEMCPY'),
+                             (0xa17e, '_FSETMEM'), (0xa1a4, '_FMEMSET'), (0xa1c6, '_FSTRCMP')]:
+            self.assertEqual(symbols[offset], name)
+            self.assertNotIn('_' + name.lower(), CODE[0])
+        calls = [off for _, para, off in self.image.calls()
+                 if para == 0 and 0x3bfb <= off < 0x3c7c]
+        self.assertEqual(calls, [0x3bfb] * 6)
 
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()

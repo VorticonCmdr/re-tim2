@@ -44,7 +44,7 @@ extern int use_above, use_below, use_gone, use_area, use_frame;
 extern char delay_text[5], first_text[4], last_text[4], count_text[3];
 extern char area_x[5], area_y[5], area_w[5], area_h[5];
 
-int atoi(const char *);
+long atol(const char *);
 int sprintf(char *, const char *, ...);
 void select_default_cursor(void);
 void run_dialog(int *, void (*)(unsigned), int);
@@ -216,7 +216,7 @@ void change_goal(int id)
             if (count_text[0]) {
                 set_toggle(COUNT, 1);
                 use_count = 1;
-                SELECTED.count = atoi(count_text);
+                SELECTED.count = (int)atol(count_text);
             } else {
                 set_toggle(COUNT, 0);
                 use_count = 0;
@@ -315,7 +315,7 @@ void change_goal(int id)
         break;
     case DELAY_EDIT - FIRST_CONTROL:
         if (goals_enabled && delay_text[0]) {
-            goal_delay = atoi(delay_text);
+            goal_delay = (int)atol(delay_text);
             set_toggle(DELAY, 1);
             delay_set = 1;
             use_delay = 1;
@@ -527,10 +527,10 @@ void change_goal(int id)
     }
     if (goal_slot) {
         if (first_text[0]) {
-            preview_frame = atoi(first_text);
-            SELECTED.first = atoi(first_text);
+            preview_frame = (int)atol(first_text);
+            SELECTED.first = (int)atol(first_text);
         }
-        if (last_text[0]) SELECTED.last = atoi(last_text);
+        if (last_text[0]) SELECTED.last = (int)atol(last_text);
     }
     set_widget_dirty(19023, 0, 2);
     set_widget_dirty(19002, 0, 2);
@@ -552,7 +552,7 @@ int add_goal(PartPtr part)
         goal_slot = i + 1;
         SELECTED.part = part;
         goals_enabled = 1;
-        if (count_text[0]) SELECTED.count = atoi(count_text);
+        if (count_text[0]) SELECTED.count = (int)atol(count_text);
     } else goal_slot = 0;
     return goal_slot;
 }

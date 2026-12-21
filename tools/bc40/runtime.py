@@ -33,18 +33,22 @@ def records(path):
         yield data[pos], data[pos+3:end-1]
 
 
-def extract_members(path, members):
+def extract_members(path, members, *, occurrence=1):
     """Map THEADR names to DOS basenames, preserving all records through MODEND."""
     data = path.read_bytes()
     if not data or data[0] != 0xf0:
         raise ValueError(f'Expected OMF library: {path}')
     missing = set(members)
+    seen = {}
     name = None
     for pos, end in record_spans(data):
         if data[pos] == 0x80:
             start = pos
             name = data[pos+4:pos+4+data[pos+3]].decode('ascii')
         elif data[pos] == 0x8a and name in missing:
+            seen[name] = seen.get(name, 0) + 1
+            if seen[name] != occurrence:
+                continue
             (path.parent / (members[name] + '.OBJ')).write_bytes(data[start:end])
             missing.remove(name)
             name = None

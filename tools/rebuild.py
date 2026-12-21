@@ -5,10 +5,11 @@ from pathlib import Path
 import shutil
 import tempfile
 
+from bc40.medium import CM_OBJECTS, CM_STRINGS, extract_runtime
 from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
-from layout import (CM_MEMBERS, generate, overlay_objects, OVERLAY_MEMBERS, OVERLAYS,
-                    RUNTIME_SUPPORT, segment_name, SOURCES, UNITS)
+from layout import (CM_CODE, generate, overlay_objects, OVERLAY_MEMBERS, OVERLAYS,
+                    segment_name, SOURCES, UNITS)
 from overlays import order_overlay_object
 from tim2 import (DGROUP_PARTS, GROUP_PARTS, Image, OVRINFO_PARTS, ROOT,
                   fbov_directory, word, relocation_records, relocations)
@@ -22,7 +23,7 @@ def dos_text(path, text):
 def prepare(work, image, tasm):
     extract(work, 18, 'MLIB', 'CM.LIB')
     extract(work, 21, 'START16', 'C0.ASM RULES.ASI')
-    extract_members(work / 'CM.LIB', CM_MEMBERS)
+    extract_runtime(work)
     extract(work, 20, 'XLIB16', 'OVERLAY.LIB')
     extract_members(work / 'OVERLAY.LIB', {name: name for name in OVERLAY_MEMBERS})
     install_compiler(work)
@@ -63,7 +64,7 @@ def prepare(work, image, tasm):
     # BCC derives the shared CODE segment name from the input filename.
     for index, (name, units) in UNITS.items():
         for obj, _, _ in units:
-            if obj.upper() in OVERLAY_MEMBERS or obj.upper() in CM_MEMBERS.values():
+            if obj.upper() in OVERLAY_MEMBERS or obj.upper() in CM_STRINGS.values():
                 continue
             assembly = ROOT / 'src' / (obj + '.asm')
             if assembly.is_file():
@@ -244,9 +245,13 @@ def check(work, image):
     start = word(linked, 8) * 16 + image.segments[46].base
     if linked[start:start+size] != data.ljust(size, b'\0'):
         raise ValueError('44EC: OVRDAT initializer or alignment differs')
+    runtime_size = sum(len(d) for obj in CM_OBJECTS
+                       for name, _, d, _, _ in segments(work / (obj + '.OBJ')) if name == '_TEXT')
+    if runtime_size != CM_CODE[2] - CM_CODE[1]:
+        raise ValueError(f'Unexpected CM.LIB _TEXT size: {runtime_size}')
+    total += runtime_size
+    ranges.append(CM_CODE)
     for index, (_, units) in UNITS.items():
-        if index == 0:
-            units = units + RUNTIME_SUPPORT
         for obj, first, last in units:
             blocks = list(segments(work / (obj.upper() + '.OBJ')))
             code, = [d for name, _, d, _, _ in blocks if name == segment_name(index)]
@@ -304,7 +309,7 @@ def check(work, image):
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
     # Partial runtime contributions also retain fixup order.
-    for unit in UNITS[0][1] + RUNTIME_SUPPORT:
+    for unit in UNITS[0][1] + [CM_CODE]:
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
     for index in (7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
