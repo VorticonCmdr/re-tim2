@@ -1032,6 +1032,12 @@ fn respond_to_contact(world: &mut SimWorld, id: PartId, depth: u8) {
     if (flags2 & 0x2000) != 0 {
         return;
     }
+    if (flags & 6) != 0 {
+        let mtype = world.part(id).map(|p| p.part_type).unwrap_or(0);
+        if mtype == 109 {
+            super::behaviors::air_fire::on_blimp_mover_collide(world, id);
+        }
+    }
     if (flags & 2) != 0 {
         if let Some(nid) = contact_part {
             if super::behaviors::on_collide(world, id, nid, edge, impact_angle) {

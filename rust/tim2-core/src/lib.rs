@@ -482,21 +482,24 @@ mod tests {
         assert_ne!(engine.world.part(pin).unwrap().state, 0, "Powered Fan (24) must spin Pinwheel (40)");
         engine.world.end_run();
 
-        // 5. Candle (138) lights Dynamite (19) -> Explosion (41) destroys Brick Wall (1).
+        // 5. Candle (138) lights Dynamite (19) -> Explosion (41) carves/destroys Brick Wall (1).
         engine.start_workshop();
         let candle = engine.world.spawn_created_part(138, 200, 200, Some(true));
+        engine.world.reset_part(candle, &engine.assets.part_anims);
         if let Some(c) = engine.world.part_mut(candle) { c.state = 1; }
-        let dyn_p = engine.world.spawn_created_part(19, 212, 200, Some(true));
+        let dyn_p = engine.world.spawn_created_part(19, 212, 198, Some(true));
         engine.world.reset_part(dyn_p, &engine.assets.part_anims);
         let wall = engine.world.spawn_created_part(1, 228, 200, Some(true));
         engine.world.begin_run();
         for _ in 0..50 {
             engine.world.step();
         }
-        assert_ne!(
-            engine.world.part(wall).unwrap().flags2 & 0x2000,
-            0,
-            "Dynamite explosion should destroy adjacent Brick Wall (1)"
+        let wp = engine.world.part(wall).unwrap();
+        assert!(
+            (wp.flags2 & 0x2000) != 0 || wp.size.0 < 32,
+            "Dynamite explosion should carve or destroy adjacent Brick Wall (1), flags2={:#x} size={:?}",
+            wp.flags2,
+            wp.size
         );
         engine.world.end_run();
 
@@ -2707,5 +2710,393 @@ mod tests {
         for id in [l_red, l_grn, mir, det, mixer, plug_g] {
             engine.world.return_part_to_bin(id);
         }
+    }
+
+    #[test]
+    fn test_batch4_fire_air_explosives_rockets() {
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::connect_rope;
+        use super::sim::behaviors::{on_collide, on_pull_checked};
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // 1. Bike Pump (16): mirrored edge check, outline update, blows dynamic ball,
+        //    extinguishes Candle (138), and spins Pinwheel (40).
+        engine.start_workshop();
+        let pump = engine.world.spawn_created_part(16, 200, 200, Some(true));
+        engine.world.reset_part(pump, &engine.assets.part_anims);
+        let p_w = engine.world.part(pump).unwrap().size.0.max(engine.world.part(pump).unwrap().default_size.0);
+        let p_mid_y = engine.world.part(pump).unwrap().size.1.max(engine.world.part(pump).unwrap().default_size.1) >> 1;
+        let ball = engine.world.spawn_created_part(9, 200 + p_w + 16, 200 + p_mid_y - 10, Some(false));
+        engine.world.reset_part(ball, &engine.assets.part_anims);
+        let candle = engine.world.spawn_created_part(138, 200 + p_w + 20, 200 + p_mid_y - 8, Some(false));
+        engine.world.reset_part(candle, &engine.assets.part_anims);
+        let c_flame = engine.world.anim_start(138, 2);
+        if let Some(cp) = engine.world.part_mut(candle) {
+            cp.state = 1;
+            cp.frame = c_flame;
+            cp.span_b[0] = 25;
+        }
+        let pin = engine.world.spawn_created_part(40, 200 + p_w + 48, 200 + p_mid_y - 16, Some(true));
+        engine.world.reset_part(pin, &engine.assets.part_anims);
+        let v0 = engine.world.part(pump).unwrap().vertices.clone();
+        // Flip pump horizontally and verify edge mirroring (edge 1 on flipped maps differently).
+        let vc = v0.len() as i32;
+        if let Some(pp) = engine.world.part_mut(pump) {
+            pp.flags2 |= 0x10;
+        }
+        on_collide(&mut engine.world, ball, pump, 1, 0);
+        assert_eq!(engine.world.part(pump).unwrap().state, 0, "flipped pump ignores non-mirrored top edge");
+        let mirrored_edge_for_0 = (vc - 0 - 2).rem_euclid(vc);
+        on_collide(&mut engine.world, ball, pump, mirrored_edge_for_0, 0);
+        assert_eq!(engine.world.part(pump).unwrap().state, 1, "flipped pump triggers on mirrored edge 0");
+        // Unflip so it blows RIGHT onto ball, candle, and pinwheel.
+        if let Some(pp) = engine.world.part_mut(pump) {
+            pp.flags2 &= !0x10;
+            pp.state = 1;
+        }
+        engine.world.reset_part(pump, &engine.assets.part_anims);
+        engine.world.begin_run();
+        engine.world.step();
+        assert_eq!(engine.world.part(pump).unwrap().frame, 1);
+        assert!(engine.world.part(ball).unwrap().vel.0 > 0, "Bike Pump (16) must blow ball RIGHT");
+        assert_eq!(engine.world.part(candle).unwrap().state, 0, "Bike Pump (16) must extinguish Candle (138)");
+        assert_eq!(engine.world.part(pin).unwrap().state, 1, "Bike Pump (16) must spin Pinwheel (40)");
+        engine.world.end_run();
+
+        // 2. Cannon (18): reset_18 sets exact outline/contact & fires Cannonball (43) at fires[orient].
+        engine.start_workshop();
+        let c_starts = [
+            engine.world.anim_start(18, 1),
+            engine.world.anim_start(18, 4),
+            engine.world.anim_start(18, 7),
+            engine.world.anim_start(18, 34),
+            engine.world.anim_start(18, 41),
+            engine.world.anim_start(18, 47),
+        ];
+        let c_fires = [
+            engine.world.anim_start(18, 29),
+            engine.world.anim_start(18, 30),
+            engine.world.anim_start(18, 31),
+            engine.world.anim_start(18, 39),
+            engine.world.anim_start(18, 44),
+            engine.world.anim_start(18, 51),
+        ];
+        let cannon = engine.world.spawn_created_part(18, 200, 200, Some(true));
+        if let Some(cp) = engine.world.part_mut(cannon) {
+            cp.frame = c_starts[1];
+            cp.saved_frame = c_starts[1];
+        }
+        engine.world.reset_part(cannon, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(cannon).unwrap().contact, (43, 14), "Cannon orient 1 contact");
+        assert!(!engine.world.part(cannon).unwrap().vertices.is_empty(), "Cannon must have outline vertices");
+        if let Some(cp) = engine.world.part_mut(cannon) {
+            cp.state = 1;
+        }
+        engine.world.begin_run();
+        let mut fired_ball = None;
+        for _ in 0..40 {
+            engine.world.step();
+            if let Some(bp) = engine.world.parts.iter().find(|p| p.part_type == 43) {
+                fired_ball = Some(bp.id);
+                assert_eq!(engine.world.part(cannon).unwrap().frame, c_fires[1], "Cannon must fire at exact fire frame");
+                break;
+            }
+        }
+        let bid = fired_ball.expect("Cannon (18) must spawn Cannonball (43)");
+        assert!(!engine.world.part(bid).unwrap().vertices.is_empty(), "Fired Cannonball (43) must have outline");
+        assert!(engine.world.part(bid).unwrap().vel.0 > 0, "Cannon orient 1 must shoot RIGHT");
+        engine.world.end_run();
+
+        // 3. Dynamite (19): fuse lights via span_b > 20, burns to frame_end == -1, spawns Explosion (41), hides.
+        engine.start_workshop();
+        let dyn19 = engine.world.spawn_created_part(19, 200, 200, Some(true));
+        engine.world.reset_part(dyn19, &engine.assets.part_anims);
+        assert!(!engine.world.part(dyn19).unwrap().vertices.is_empty(), "Dynamite must have outline");
+        if let Some(dp) = engine.world.part_mut(dyn19) {
+            dp.span_b[0] = 25;
+        }
+        engine.world.begin_run();
+        for _ in 0..50 {
+            engine.world.step();
+        }
+        assert_ne!(engine.world.part(dyn19).unwrap().flags2 & 0x2000, 0, "Dynamite (19) must hide after detonating");
+        assert!(engine.world.parts.iter().any(|p| p.part_type == 41), "Dynamite (19) must spawn Explosion (41)");
+        engine.world.end_run();
+
+        // 4. Remote Control (22) & RC Explosives (55): impact_angle==0 only, pull_22 rules, spawns TWO explosions.
+        engine.start_workshop();
+        let rc = engine.world.spawn_created_part(22, 100, 100, Some(true));
+        engine.world.reset_part(rc, &engine.assets.part_anims);
+        assert!(!engine.world.part(rc).unwrap().vertices.is_empty(), "Remote Control must have outline");
+        let exp55 = engine.world.spawn_created_part(55, 250, 200, Some(true));
+        engine.world.reset_part(exp55, &engine.assets.part_anims);
+        assert!(!engine.world.part(exp55).unwrap().vertices.is_empty(), "RC Explosives must have outline");
+        if let Some(rp) = engine.world.part_mut(rc) {
+            rp.links[1] = Some(exp55);
+        }
+        let dummy = engine.world.spawn_created_part(9, 100, 60, Some(false));
+        assert!(on_pull_checked(&mut engine.world, dummy, rc, 0, 2, 10, 100), "pull_22 must block UP (2)");
+        on_collide(&mut engine.world, dummy, rc, 0, 0x4000);
+        assert_eq!(engine.world.part(rc).unwrap().state, 0, "collide_22 must ignore non-zero impact_angle");
+        on_collide(&mut engine.world, dummy, rc, 1, 0);
+        assert_eq!(engine.world.part(rc).unwrap().state, 1, "collide_22 triggers on impact_angle==0");
+        engine.world.begin_run();
+        for _ in 0..40 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(rc).unwrap().state, 2, "Remote Control must reach state 2");
+        assert!(on_pull_checked(&mut engine.world, dummy, rc, 0, 4, 10, 100), "pull_22 must block DOWN once pressed");
+        assert_ne!(engine.world.part(exp55).unwrap().flags2 & 0x2000, 0, "RC Explosives (55) must hide after blast");
+        let blast_count = engine.world.parts.iter().filter(|p| p.part_type == 41).count();
+        assert_eq!(blast_count, 2, "RC Explosives (55) must spawn TWO Explosions (41)");
+        engine.world.end_run();
+
+        // 5. Explosion (41): splits a long horizontal Brick Wall (1) into TWO segments & pushes ball radially.
+        engine.start_workshop();
+        let long_wall = engine.world.spawn_created_part(1, 104, 200, Some(true));
+        if let Some(w) = engine.world.part_mut(long_wall) {
+            w.size = (256, 16);
+            w.default_size = (256, 16);
+            w.extent = (256, 16);
+            w.set_rect_vertices();
+        }
+        let pushed_ball = engine.world.spawn_created_part(9, 250, 190, Some(false));
+        engine.world.reset_part(pushed_ball, &engine.assets.part_anims);
+        let blast = engine.world.spawn_created_part(41, 196, 182, Some(true));
+        if let Some(b) = engine.world.part_mut(blast) {
+            b.flags |= 0x10;
+            b.sync_fixed_from_pos();
+        }
+        engine.world.begin_run();
+        engine.world.step();
+        let walls: Vec<_> = engine
+            .world
+            .parts
+            .iter()
+            .filter(|p| p.part_type == 1 && (p.flags2 & 0x2000) == 0)
+            .collect();
+        assert_eq!(walls.len(), 2, "Explosion (41) must split long horizontal wall into 2 surviving segments");
+        assert!(walls.iter().all(|w| w.size.0 < 256), "Both split wall segments must be shorter than original");
+        assert!(engine.world.part(pushed_ball).unwrap().vel.0 > 0, "Explosion (41) must push right-side ball RIGHT");
+        engine.world.end_run();
+
+        // 6. Rocket (36): stays in its single orientation sub-sequence, thrusts upward, lights fuse in exhaust box.
+        engine.start_workshop();
+        let r_s1 = engine.world.anim_start(36, 12);
+        let rocket = engine.world.spawn_created_part(36, 200, 200, Some(false));
+        engine.world.reset_part(rocket, &engine.assets.part_anims);
+        let r_shelf = engine.world.spawn_created_part(1, 200, 280, Some(true));
+        if let Some(sp) = engine.world.part_mut(r_shelf) {
+            sp.size = (80, 16);
+            sp.default_size = (80, 16);
+            sp.set_rect_vertices();
+        }
+        let dyn_below = engine.world.spawn_created_part(19, 240, 270, Some(true));
+        engine.world.reset_part(dyn_below, &engine.assets.part_anims);
+        if let Some(rp) = engine.world.part_mut(rocket) {
+            rp.state = 1;
+        }
+        engine.world.begin_run();
+        let mut saw_thrust = false;
+        for _ in 0..40 {
+            engine.world.step();
+            let rp = engine.world.part(rocket).unwrap();
+            assert!(rp.frame < r_s1, "UP Rocket (36) must stay inside orient-0 frames (< {}), got {}", r_s1, rp.frame);
+            if rp.vel.1 < 0 {
+                saw_thrust = true;
+            }
+        }
+        assert!(saw_thrust, "UP Rocket (36) must thrust upward");
+        assert_eq!(engine.world.part(dyn_below).unwrap().state, 1, "Rocket exhaust must light dynamite fuse below");
+        engine.world.end_run();
+
+        // 7. Missile (70): armed contact detonates into 4 Explosions (41).
+        engine.start_workshop();
+        let m_armed = engine.world.anim_start(70, 3);
+        let missile = engine.world.spawn_created_part(70, 200, 200, Some(false));
+        engine.world.reset_part(missile, &engine.assets.part_anims);
+        let m_wall = engine.world.spawn_created_part(1, 180, 150, Some(true));
+        engine.world.reset_part(m_wall, &engine.assets.part_anims);
+        if let Some(mp) = engine.world.part_mut(missile) {
+            mp.state = 1;
+            mp.frame = m_armed + 1;
+            mp.contact_part = Some(m_wall);
+        }
+        engine.world.begin_run();
+        engine.world.step();
+        let m_blasts = engine.world.parts.iter().filter(|p| p.part_type == 41).count();
+        assert_eq!(m_blasts, 4, "Missile (70) must detonate into 4 Explosions (41)");
+        engine.world.end_run();
+
+        // 8. Aladdin's Lamp (45) & Flint & Tinder (78): outlines, edge-filtered Flint trigger, flame loops.
+        engine.start_workshop();
+        let lamp = engine.world.spawn_created_part(45, 200, 200, Some(false));
+        engine.world.reset_part(lamp, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(lamp).unwrap().contact, (48, 3));
+        assert!(!engine.world.part(lamp).unwrap().vertices.is_empty());
+        let flint = engine.world.spawn_created_part(78, 300, 200, Some(true));
+        engine.world.reset_part(flint, &engine.assets.part_anims);
+        let f_ball = engine.world.spawn_created_part(9, 300, 180, Some(false));
+        on_collide(&mut engine.world, f_ball, flint, 1, 0);
+        assert_eq!(engine.world.part(flint).unwrap().state, 0, "Flint (78) must ignore edge 1");
+        on_collide(&mut engine.world, f_ball, flint, 0, 0);
+        assert_eq!(engine.world.part(flint).unwrap().state, 1, "Flint (78) must spark on edge 0");
+        let lamp_s2 = engine.world.anim_start(45, 2);
+        let flint_s7 = engine.world.anim_start(78, 7);
+        if let Some(lp) = engine.world.part_mut(lamp) { lp.state = 1; }
+        engine.world.begin_run();
+        for _ in 0..40 {
+            engine.world.step();
+        }
+        assert!(engine.world.part(lamp).unwrap().frame >= lamp_s2, "Lit Lamp (45) must stay in flame frames");
+        assert!(engine.world.part(flint).unwrap().frame >= flint_s7, "Lit Flint (78) must stay in flame frames");
+        engine.world.end_run();
+
+        // 9. Match-on-a-Spring (75): directional pull_75, detaches rope into Peg (72), lights fuse.
+        engine.start_workshop();
+        let m75 = engine.world.spawn_created_part(75, 200, 200, Some(true));
+        engine.world.reset_part(m75, &engine.assets.part_anims);
+        let peg_other = engine.world.spawn_created_part(23, 280, 200, Some(true));
+        engine.world.reset_part(peg_other, &engine.assets.part_anims);
+        let _r75 = connect_rope(&mut engine.world, 10, m75, 0, &[], peg_other, 0).expect("rope 75");
+        assert!(on_pull_checked(&mut engine.world, peg_other, m75, 0, 8, 10, 100), "unflipped 75 blocks dir 8");
+        assert!(!on_pull_checked(&mut engine.world, peg_other, m75, 0, 16, 10, 100), "unflipped 75 fires on dir 16");
+        assert_eq!(engine.world.part(m75).unwrap().state, 1);
+        engine.world.begin_run();
+        for _ in 0..25 {
+            engine.world.step();
+        }
+        assert!(engine.world.part(m75).unwrap().ropes[0].is_none(), "Match-on-a-Spring (75) must detach rope");
+        assert!(engine.world.parts.iter().any(|p| p.part_type == 72), "Match-on-a-Spring (75) must spawn Peg (72)");
+        engine.world.end_run();
+
+        // 10. Coffee Pot (62): heats up when state=1, boils at frame >= s4 pushing ball & cooling when state=0.
+        engine.start_workshop();
+        let pot = engine.world.spawn_created_part(62, 200, 200, Some(false));
+        engine.world.reset_part(pot, &engine.assets.part_anims);
+        assert!(!engine.world.part(pot).unwrap().vertices.is_empty());
+        let pot_ball = engine.world.spawn_created_part(9, 175, 175, Some(false));
+        engine.world.reset_part(pot_ball, &engine.assets.part_anims);
+        let pot_s4 = engine.world.anim_start(62, 4);
+        engine.world.begin_run();
+        for _ in 0..25 {
+            if let Some(pp) = engine.world.part_mut(pot) {
+                pp.state = 1;
+            }
+            engine.world.step();
+        }
+        assert!(engine.world.part(pot).unwrap().frame >= pot_s4, "Heated Coffee Pot (62) must boil");
+        assert!(engine.world.part(pot_ball).unwrap().vel.0 < 0, "Unflipped boiling Coffee Pot must push steam LEFT");
+        engine.world.end_run();
+
+        // 11. Anti-Gravity Pad (69): sets flags3 & 0x800 for aligned part above & animates frame > 0.
+        engine.start_workshop();
+        let pad = engine.world.spawn_created_part(69, 200, 300, Some(true));
+        engine.world.reset_part(pad, &engine.assets.part_anims);
+        let over = engine.world.spawn_created_part(9, 200, 200, Some(false));
+        engine.world.reset_part(over, &engine.assets.part_anims);
+        let off = engine.world.spawn_created_part(9, 350, 200, Some(false));
+        engine.world.reset_part(off, &engine.assets.part_anims);
+        engine.world.begin_run();
+        engine.world.step();
+        assert!(engine.world.part(pad).unwrap().frame > 0, "Anti-Gravity Pad (69) must animate when active");
+        assert!(engine.world.part(over).unwrap().vel.1 < 0, "Aligned ball above Anti-Gravity Pad must rise");
+        assert!(engine.world.part(off).unwrap().vel.1 > 0, "Unaligned ball must still fall with gravity");
+        engine.world.end_run();
+
+        // 12. Nitroglycerine (74): explodes on collision spawning Explosion (41).
+        engine.start_workshop();
+        let nitro = engine.world.spawn_created_part(74, 200, 200, Some(false));
+        engine.world.reset_part(nitro, &engine.assets.part_anims);
+        assert!(!engine.world.part(nitro).unwrap().vertices.is_empty());
+        let n_ball = engine.world.spawn_created_part(9, 200, 170, Some(false));
+        on_collide(&mut engine.world, n_ball, nitro, 0, 0);
+        assert_ne!(engine.world.part(nitro).unwrap().flags2 & 0x2000, 0, "Nitroglycerine (74) must hide on collision");
+        assert!(engine.world.parts.iter().any(|p| p.part_type == 41), "Nitroglycerine (74) must spawn Explosion (41)");
+
+        // 13. Hot Air Balloon (79): pull_79 blocks when lit, rises when lit, detaches rope into 49 when shot.
+        engine.start_workshop();
+        let hab = engine.world.spawn_created_part(79, 200, 200, Some(false));
+        engine.world.reset_part(hab, &engine.assets.part_anims);
+        let hab_cleat = engine.world.spawn_created_part(23, 217, 320, Some(true));
+        engine.world.reset_part(hab_cleat, &engine.assets.part_anims);
+        let _r79 = connect_rope(&mut engine.world, 10, hab, 0, &[], hab_cleat, 0).expect("rope 79");
+        if let Some(hp) = engine.world.part_mut(hab) {
+            hp.state = 1;
+        }
+        assert!(on_pull_checked(&mut engine.world, hab_cleat, hab, 0, 4, 10, 10000), "pull_79 blocks when lit");
+        let pulse = engine.world.spawn_created_part(20, 180, 200, Some(false));
+        engine.world.begin_run();
+        engine.world.step();
+        assert!(engine.world.part(hab).unwrap().vel.1 < 0, "Lit Hot Air Balloon (79) must rise");
+        on_collide(&mut engine.world, pulse, hab, 0, 0);
+        assert_eq!(engine.world.part(hab).unwrap().state, 2);
+        engine.world.step();
+        assert!(engine.world.part(hab).unwrap().ropes[0].is_none(), "Shot Hot Air Balloon must detach rope");
+        assert!(engine.world.parts.iter().any(|p| p.part_type == 49), "Shot Hot Air Balloon must spawn type 49 end");
+        engine.world.end_run();
+
+        // 14. Fireworks (80): launches upward, bursts in air with vel==(0,0), activates Mouse Motor (6).
+        engine.start_workshop();
+        let fw = engine.world.spawn_created_part(80, 200, 200, Some(false));
+        engine.world.reset_part(fw, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(fw).unwrap().contact, (13, 75));
+        let fw_shelf = engine.world.spawn_created_part(1, 180, 286, Some(true));
+        engine.world.reset_part(fw_shelf, &engine.assets.part_anims);
+        let fw_mouse = engine.world.spawn_created_part(6, 200, 50, Some(true));
+        engine.world.reset_part(fw_mouse, &engine.assets.part_anims);
+        if let Some(fp) = engine.world.part_mut(fw) {
+            fp.state = 1;
+        }
+        let fw_burst = engine.world.anim_start(80, 6);
+        engine.world.begin_run();
+        let mut saw_launch = false;
+        let mut saw_burst = false;
+        for _ in 0..90 {
+            engine.world.step();
+            let fp = engine.world.part(fw).unwrap();
+            if fp.vel.1 < 0 {
+                saw_launch = true;
+            }
+            if saw_launch && fp.frame >= fw_burst && fp.vel.1 >= 0 {
+                saw_burst = true;
+            }
+        }
+        assert!(saw_launch, "Fireworks (80) must launch upward");
+        assert!(saw_burst, "Fireworks (80) must burst and stop");
+        assert_ne!(engine.world.part(fw).unwrap().flags2 & 0x2000, 0, "Fireworks (80) must hide after bursting");
+        assert_eq!(
+            engine.world.part(fw_mouse).unwrap().state,
+            1,
+            "Fireworks burst must wake Mouse Motor (6), fw={:?} size={:?} mouse={:?}",
+            engine.world.part(fw).unwrap().pos,
+            engine.world.part(fw).unwrap().size,
+            engine.world.part(fw_mouse).unwrap().pos
+        );
+        engine.world.end_run();
+
+        // 15. Blimp (109): unflipped cruises LEFT, flipped cruises RIGHT, wall turn via mover collide,
+        //     deflates on state=1, explodes on state=2.
+        engine.start_workshop();
+        let blimp_l = engine.world.spawn_created_part(109, 250, 150, Some(false));
+        engine.world.reset_part(blimp_l, &engine.assets.part_anims);
+        let blimp_r = engine.world.spawn_created_part(109, 250, 250, Some(false));
+        if let Some(bp) = engine.world.part_mut(blimp_r) {
+            bp.flags2 |= 0x10;
+        }
+        engine.world.reset_part(blimp_r, &engine.assets.part_anims);
+        engine.world.begin_run();
+        engine.world.step();
+        assert!(engine.world.part(blimp_l).unwrap().vel.0 < 0, "Unflipped Blimp (109) must cruise LEFT");
+        assert!(engine.world.part(blimp_r).unwrap().vel.0 > 0, "Flipped Blimp (109) must cruise RIGHT");
+        super::sim::behaviors::air_fire::on_blimp_mover_collide(&mut engine.world, blimp_l);
+        assert_eq!(engine.world.part(blimp_l).unwrap().state, 4, "Unflipped Blimp wall hit sets turn state 4");
+        if let Some(bp) = engine.world.part_mut(blimp_r) {
+            bp.state = 2;
+        }
+        engine.world.step();
+        assert!(engine.world.parts.iter().any(|p| p.part_type == 41), "Exploding Blimp (109) must spawn Explosion (41)");
+        engine.world.end_run();
     }
 }

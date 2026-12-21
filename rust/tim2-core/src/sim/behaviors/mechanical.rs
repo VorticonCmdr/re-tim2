@@ -694,13 +694,27 @@ fn enter_pipe(world: &mut SimWorld, mover_id: PartId, start_id: PartId, incoming
         m.prev_pos = m.pos;
         m.old_pos = m.pos;
         m.sync_fixed_from_pos();
-        if m.part_type == 109 {
+        if m.part_type == 70 {
+            if m.state != 0 {
+                m.state = 4;
+            }
+            m.contact_part = None;
+        }
+    }
+    if mtype == 109 {
+        let s_turn_l = world.anim_start(109, 3);
+        let s_turn_r = world.anim_start(109, 4);
+        if let Some(m) = world.part_mut(mover_id) {
+            if m.frame == s_turn_r || m.frame == s_turn_l {
+                m.frame = m.prev_frame;
+            }
             if out == 0 {
-                m.flags2 &= !0x10;
-            } else if out == 1 {
                 m.flags2 |= 0x10;
+            } else if out == 1 {
+                m.flags2 &= !0x10;
             }
         }
+        super::air_fire::reset(world, mover_id, 109);
     }
     false
 }

@@ -385,14 +385,8 @@ pub fn on_pull_checked(
         3 | 11 | 17 | 72 | 108 | 139 => {
             ropes_levers::on_pull_checked(world, puller_id, target_id, target_type, slot, direction, mass, force)
         }
-        4 => air_fire::on_pull_checked(world, puller_id, target_id, target_type, direction, force),
-        75 | 79 => {
-            air_fire::on_pull(world, puller_id, target_id, target_type, direction);
-            false
-        }
-        22 => {
-            air_fire::on_pull(world, puller_id, target_id, target_type, direction);
-            false
+        4 | 22 | 75 | 79 => {
+            air_fire::on_pull_checked(world, puller_id, target_id, target_type, direction, force)
         }
         27 | 29 => electric_light::on_pull_checked(world, target_id, target_type, direction),
         31 | 89 | 90 => {
@@ -574,46 +568,54 @@ pub fn activate_nearby(world: &mut SimWorld, source_id: PartId, left: i32, right
     let x1 = sx + right;
     let y0 = sy + top;
     let y1 = sy + bottom;
-    let nearby = world.find_in_box(Some(source_id), 0x3000, x0, y0, x1, y1);
-    for qid in nearby {
-        let (qtype, qpos, qflags3, qcontact, qstate) = match world.part(qid) {
-            Some(q) => (q.part_type, q.pos, q.flags3, q.contact, q.state),
-            None => continue,
-        };
-        // Fuse contact check for flammable/fuse parts (`flags3 & 4`).
-        if (qflags3 & 4) != 0 && qstate == 0 {
-            let fx = qpos.0 + qcontact.0;
-            let fy = qpos.1 + qcontact.1;
-            if fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1 {
-                if let Some(q) = world.part_mut(qid) {
-                    q.state = 1;
-                }
-            } else {
-                // Also allow close flame overlap on candle/cannon/dynamite/rocket/missile/fireworks.
-                if let Some(q) = world.part_mut(qid) {
-                    q.state = 1;
-                }
+
+    // Pass 1 (`find_contacts`): light fuse parts (`flags3 & 4`) whose contact point lies inside `[x0..=x1, y0..=y1]`.
+    let fuse_ids: Vec<PartId> = world
+        .static_ids
+        .iter()
+        .chain(world.dynamic_ids.iter())
+        .copied()
+        .filter(|&qid| {
+            if qid == source_id {
+                return false;
+            }
+            let Some(q) = world.part(qid) else { return false };
+            if (q.flags2 & 0x2000) != 0 || (q.flags3 & 0x4000) != 0 {
+                return false;
+            }
+            if (q.flags3 & 4) == 0 || q.state != 0 {
+                return false;
+            }
+            let fx = q.pos.0 + q.contact.0;
+            let fy = q.pos.1 + q.contact.1;
+            fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1
+        })
+        .collect();
+    for qid in fuse_ids {
+        if let Some(q) = world.part_mut(qid) {
+            if q.state == 0 {
+                q.state = 1;
             }
         }
+    }
+
+    // Pass 2 (`find_in_box`): pop balloons, heat coffee pots, detonate nitro, ignite blimps, startle cat.
+    let nearby = world.find_in_box(Some(source_id), 0x3000, x0, y0, x1, y1);
+    for qid in nearby {
+        let qtype = match world.part(qid) {
+            Some(q) => q.part_type,
+            None => continue,
+        };
         match qtype {
-            4 => {
-                // Balloon pops on flame.
-                if let Some(q) = world.part_mut(qid) {
-                    q.state = 1;
-                }
-            }
-            62 => {
-                // Coffee pot starts boiling!
+            4 | 62 => {
                 if let Some(q) = world.part_mut(qid) {
                     q.state = 1;
                 }
             }
             74 => {
-                // Nitroglycerine detonates!
                 air_fire::detonate_nitro(world, qid);
             }
             109 => {
-                // Blimp catches fire / explodes.
                 if let Some(q) = world.part_mut(qid) {
                     q.state = 2;
                 }
