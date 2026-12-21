@@ -17,8 +17,24 @@ or place a copy or symlink at `build/TASM.EXE`. The tools, disks and game
 stay local.
 Set `DOSBOX_X` to the emulator executable if `dosbox-x` is outside PATH.
 
+The standalone build works without `game/`. It generates the link order
+and segment classes from [layout.py](tools/layout.py), then checks the
+linked executable against the SHA-256 above and validates its FBOV
+directory against the source intervals. A successful build writes
+`build/TIM2.EXE` and `build/TIM2.MAP`.
+
 ```sh
 python3 -B tools/rebuild.py
+python3 -B tools/test_rebuild.py StandaloneBuildTests
+```
+
+For detailed verification, `--verify` compares the freshly linked result
+with `game/TIM2.EXE` before publishing it. Use `--verify /path/to/TIM2.EXE`
+to supply the same reference elsewhere. The full regression suite and
+address listings below use the installed copy in `game/`.
+
+```sh
+python3 -B tools/rebuild.py --verify
 python3 -B tools/test_rebuild.py
 python3 -B tools/tim2.py --segments
 python3 -B tools/tim2.py --calls
@@ -42,14 +58,12 @@ TLINK writes `tim.exe` using the DOS guest date
 November 8, 1994 to reproduce the embedded name and date. The batch file
 renames the output to TIM2.EXE inside the temporary directory.
 
-The verifier checks object lengths, all 28 nonempty resident code segments,
+The optional comparison checks object lengths, all 28 nonempty resident code segments,
 nine far data segments, overlay information and DGROUP. For all 34 overlays
 it checks the resident stubs, separate code, ordered fixups and padding.
 It then compares the complete executable, including both headers and all
-alignment bytes. Only a successful build writes `build/TIM2.EXE` and
-`build/TIM2.MAP`. The installed executable supplies layout information
-and reference bytes for comparison. No original code is copied into the
-build and no linked bytes are patched.
+alignment bytes. No original code is copied into the build and no linked
+bytes are patched.
 
 ## Verified regions
 
@@ -3190,6 +3204,6 @@ compilation units. Preserve the order of their initialized data before
 the part tables.
 
 For resident code, UNITS in tools/layout.py lists contiguous file
-intervals. The generator rejects missing or overlapping contributions.
+intervals. The post-link layout check rejects missing or overlapping contributions.
 Fragments sharing a code segment are compiled under a common DOS source
 filename. Keep initialized data in DGROUP order when splitting a module.

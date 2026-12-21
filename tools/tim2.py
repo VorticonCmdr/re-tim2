@@ -1,4 +1,4 @@
-"""Read the installed TIM2 MZ and its embedded Borland FBOV directory."""
+"""Read a verified TIM2 MZ and its embedded Borland FBOV directory."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -82,8 +82,9 @@ class Overlay(NamedTuple):
 class Image:
     def __init__(self, path=TARGET):
         data = self.data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != SHA256:
-            raise ValueError(f'{path} is not the installed TIM2 target ({SHA256})')
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != SHA256:
+            raise ValueError(f'{path} has SHA-256 {digest}, expected {SHA256}')
         self.header = word(data, 8) * 16
         self.fbov, table, count = fbov_directory(data)
         self.table = table

@@ -1,4 +1,4 @@
-"""Rebuild TIM2.EXE and verify every byte against the installed target."""
+"""Rebuild TIM2.EXE from source and check its known SHA-256."""
 import argparse
 import os
 from pathlib import Path
@@ -8,10 +8,10 @@ import tempfile
 from bc40.medium import CM_OBJECTS, CM_STRINGS, extract_runtime
 from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
-from layout import (CM_CODE, generate, overlay_objects, OVERLAY_MEMBERS, OVERLAYS,
-                    segment_name, SOURCES, UNITS)
+from layout import (CM_CODE, FAR_DATA_SEGMENTS, OVERLAY_MEMBERS, OVERLAYS, SOURCES,
+                    UNITS, check_layout, generate, overlay_objects, segment_name)
 from overlays import order_overlay_object, order_video_object
-from tim2 import (DGROUP_PARTS, GROUP_PARTS, Image, OVRINFO_PARTS, ROOT,
+from tim2 import (DGROUP_PARTS, GROUP_PARTS, Image, OVRINFO_PARTS, ROOT, SHA256, TARGET,
                   fbov_directory, word, relocation_records, relocations)
 import trigtab
 
@@ -20,7 +20,7 @@ def dos_text(path, text):
     path.write_bytes(text.replace('\n', '\r\n').encode('ascii'))
 
 
-def prepare(work, image, tasm):
+def prepare(work, tasm):
     extract(work, 18, 'MLIB', 'CM.LIB')
     extract(work, 21, 'START16', 'C0.ASM RULES.ASI')
     extract_runtime(work)
@@ -28,7 +28,7 @@ def prepare(work, image, tasm):
     extract_members(work / 'OVERLAY.LIB', {name: name for name in OVERLAY_MEMBERS})
     install_compiler(work)
     shutil.copyfile(tasm, work / 'TASM.EXE')
-    objects = generate(work, image)
+    objects = generate(work)
     dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',tim,tim2\n')
     for header in (ROOT / 'src').glob('*.h'):
         dos_text(work / header.name.upper(), header.read_text())
@@ -97,7 +97,7 @@ def prepare(work, image, tasm):
             else:
                 source = '\n'.join((ROOT / 'src' / (part + '.c')).read_text()
                                    for part in SOURCES.get(obj, (obj,)))
-            if image.segments[index].flags == 0:
+            if index in FAR_DATA_SEGMENTS:
                 # Keep each far state block in its own load segment outside DGROUP.
                 filename = 'fardata'
                 flags += f' -zC_TEXT -zR{segment_name(index)} -zTFAR_DATA -zS -a1'
@@ -354,14 +354,26 @@ def check(work, image):
     print(f'TIM2.EXE matches all {len(linked):,} bytes of the installed executable')
 
 
+def verify_build(work, reference=None):
+    # Image validates the pinned SHA-256 before parsing the directory.
+    # With a reference, check() also diagnoses differences down to the object.
+    image = Image(reference if reference is not None else work / 'TIM2.EXE')
+    check_layout(image)
+    if reference is not None:
+        check(work, image)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dosbox', default=os.getenv('DOSBOX_X', 'dosbox-x'),
                         help='DOSBox-X executable (default: DOSBOX_X or dosbox-x on PATH)')
     parser.add_argument('--tasm', type=Path, default=os.getenv('TASM', ROOT / 'build' / 'TASM.EXE'),
                         help='DOS Turbo Assembler (default: TASM or build/TASM.EXE)')
+    parser.add_argument('--verify', nargs='?', type=Path, const=TARGET, metavar='EXE',
+                        help='after linking, compare against an original EXE (default: game/TIM2.EXE)')
     args = parser.parse_args()
-    image = Image()
+    if args.verify is not None and not args.verify.is_file():
+        parser.error(f'Missing reference {args.verify}. Omit --verify to build without it.')
     emulator = shutil.which(args.dosbox)
     if not emulator:
         parser.error('Set DOSBOX_X or supply --dosbox /path/to/dosbox-x')
@@ -369,7 +381,7 @@ def main():
         parser.error('Set TASM or supply --tasm /path/to/TASM.EXE for the assembly modules')
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        prepare(work, image, args.tasm)
+        prepare(work, args.tasm)
         emulator = str(Path(emulator).resolve())
         run_batch(work, emulator)
         if (work / 'READY.TXT').exists():
@@ -380,11 +392,12 @@ def main():
                 print(text)
         if not (work / 'TIM2.EXE').exists():
             raise SystemExit('Compile or link failed')
-        check(work, image)
+        verify_build(work, args.verify)
         output = ROOT / 'build'
         output.mkdir(exist_ok=True)
         for name in ['TIM2.EXE', 'TIM2.MAP']:
             shutil.copyfile(work / name, output / name)
+        print(f'TIM2.EXE verified SHA-256 {SHA256}')
 
 
 if __name__ == '__main__':

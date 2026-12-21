@@ -1,12 +1,35 @@
-"""Regression checks for the installed target and the full Borland rebuild."""
+"""Regression checks for the standalone build and comparison with the installed target."""
+from pathlib import Path
 import re
 from struct import pack, pack_into, unpack_from
+import tempfile
 import unittest
 
-from layout import CM_CODE, OVERLAYS, UNITS
-from rebuild import check_ordered_range, check_overlay, check_relocation_order, check_segment, compare
+from layout import CM_CODE, OVERLAYS, UNITS, check_layout
+from rebuild import (check_ordered_range, check_overlay, check_relocation_order,
+                     check_segment, compare, verify_build)
 from tim2 import DGROUP_PARTS, Image, ROOT, fbov_directory, relocation_records, word
 from trigtab import arctangent, cosine
+
+
+class StandaloneBuildTests(unittest.TestCase):
+    def test_build_without_reference(self):
+        verify_build(ROOT / 'build')
+
+    def test_corrupt_output_without_reference(self):
+        data = bytearray((ROOT / 'build' / 'TIM2.EXE').read_bytes())
+        data[-1] ^= 1
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / 'TIM2.EXE').write_bytes(data)
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                verify_build(work)
+
+    def test_far_data_class(self):
+        image = Image(ROOT / 'build' / 'TIM2.EXE')
+        image.segments[31] = image.segments[31]._replace(flags=1)
+        with self.assertRaisesRegex(ValueError, 'segment class'):
+            check_layout(image)
 
 
 class LayoutTests(unittest.TestCase):

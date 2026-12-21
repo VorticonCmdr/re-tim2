@@ -527,6 +527,8 @@ DGROUP_CLASSES = {'DATA', 'BSS', 'INITDATA', 'EXITDATA'}
 # so only the leading definition should introduce padding.
 BYTE, WORD, PARAGRAPH = 0x28, 0x48, 0x68
 CODE_ALIGNMENT = {16: WORD, 17: PARAGRAPH, 26: WORD, 27: WORD}
+RESIDENT_SEGMENTS = range(40)
+FAR_DATA_SEGMENTS = range(31, 40)
 
 
 def reserve(path, specs, alignment=None):
@@ -564,15 +566,35 @@ def relative(labels, origin):
     return {key: value-origin for key, value in labels.items()}
 
 
-def generate(work, image):
+def check_layout(image):
+    """Verify the source intervals against a finished executable's FBOV directory."""
+    if list(OVERLAYS) != list(image.overlays):
+        raise ValueError('Overlay modules must cover the full FBOV directory in order')
+    for i in RESIDENT_SEGMENTS:
+        seg = image.segments[i]
+        if seg.flags != (0 if i in FAR_DATA_SEGMENTS else 1):
+            raise ValueError(f'Unexpected segment class for {segment_name(i)}')
+        pos = image.header + seg.base + seg.start
+        units = UNITS.get(i, (None, []))[1]
+        if i == 0:
+            units = units + [CM_CODE]
+        for obj, first, last in units:
+            if first != pos:
+                raise ValueError(f'Noncontiguous {segment_name(i)} at {obj}')
+            pos = last
+        if pos != image.header + seg.base + seg.end:
+            raise ValueError(f'Incomplete {segment_name(i)}')
+
+
+def generate(work):
     # TLINK creates one FBOV row per segment, including empty ones.
     # Declare the resident segments before C0M so that _FARDATA, its
     # last far data slot, follows the other eight far state segments.
-    order = [(segment_name(i), 'CODE' if i < 31 else 'FAR_DATA', 0, RUNTIME_ALIASES if i == 0 else {})
-             for i in range(40)]
+    order = [(segment_name(i), 'FAR_DATA' if i in FAR_DATA_SEGMENTS else 'CODE',
+              0, RUNTIME_ALIASES if i == 0 else {}) for i in RESIDENT_SEGMENTS]
     alignment = {segment_name(i): value for i, value in CODE_ALIGNMENT.items()}
     alignment['TRIG_TEXT'] = WORD
-    alignment.update({segment_name(i): PARAGRAPH for i in range(31, 40)})
+    alignment.update({segment_name(i): PARAGRAPH for i in FAR_DATA_SEGMENTS})
     reserve(work / 'ORDER.OBJ', order, alignment)
     objects = ['ORDER']
     specs = []
@@ -583,15 +605,8 @@ def generate(work, image):
         objects.append(name)
         specs.clear()
 
-    if list(OVERLAYS) != list(image.overlays):
-        raise ValueError('Overlay modules must cover the full FBOV directory in order')
-    for i in range(40):
-        seg = image.segments[i]
-        pos = seg.base + seg.start
-        units = UNITS.get(i, (None, []))[1]
-        for obj, first, last in units:
-            if first != image.header + pos:
-                raise ValueError(f'Noncontiguous {segment_name(i)} at {obj}')
+    for i in RESIDENT_SEGMENTS:
+        for obj, _, _ in UNITS.get(i, (None, []))[1]:
             if obj == 'ctor2':
                 # CM.LIB starts after __OvrSize in DGROUP. Its _TEXTC
                 # contributions are in the subsequent three string members.
@@ -625,11 +640,6 @@ def generate(work, image):
                 objects.append('PREFIX')
             if obj == 'language':
                 objects.append('RESDATA')
-            pos = last-image.header
-        # The remaining _TEXT space is supplied with the runtime data.
-        end = CM_CODE[1] - image.header if i == 0 else seg.base + seg.end
-        if pos != end:
-            raise ValueError(f'Incomplete {segment_name(i)}')
         if i == 30:
             objects.extend(CM_FAR.values())
     # Borland's runtime BSS follows the application's globals.
