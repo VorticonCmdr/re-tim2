@@ -93,6 +93,7 @@ pub struct SimWorld {
     pub player_color: u8,
     pub pick_background: bool,
     pub show_background: bool,
+    pub holiday_flags: [bool; 4],
     snapshot: Option<SavedSnapshot>,
     history: Vec<SavedSnapshot>,
     next_id: PartId,
@@ -126,6 +127,7 @@ impl SimWorld {
             player_color: 3,
             pick_background: false,
             show_background: true,
+            holiday_flags: [true, true, true, true],
             snapshot: None,
             history: Vec::new(),
             next_id: 0,
@@ -1369,6 +1371,14 @@ impl SimWorld {
                 136, 137, 138, 139, 148,
             ];
             for &ty in palette_types {
+                // Filter seasonal holiday parts (`src/partbin.c:388-395`, `src/calendar.c:init_holidays`).
+                match ty {
+                    33 if !self.holiday_flags[0] => continue, // Valentine's
+                    65 if !self.holiday_flags[1] => continue, // St. Patrick's
+                    32 if !self.holiday_flags[2] => continue, // Halloween
+                    34 if !self.holiday_flags[3] => continue, // Christmas
+                    _ => {}
+                }
                 let d = &self.part_types[mapped_type(ty)];
                 let sz = (d.desc.size.0.max(16) as i32, d.desc.size.1.max(16) as i32);
                 self.bin_slots.push(BinSlot {

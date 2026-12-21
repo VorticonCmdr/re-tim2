@@ -2,6 +2,7 @@ use super::assets::AssetCache;
 use super::editor::{CustomLevelEntry, EditModal};
 use super::head2hed::{HeadToHeadState, H2H_TICKS_PER_SEC};
 use super::musicbox::MusicBoxState;
+use super::profiles::{BinSolvedModal, PreferencesState, SignInState};
 use super::tour::TourPlayback;
 use crate::gfx::framebuffer::{Framebuffer, SoundEvent, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::gfx::render::render_world;
@@ -46,6 +47,8 @@ pub enum ScreenMode {
     Credits,
     HeadToHeadSetup,
     GuidedTour,
+    SignIn,
+    Preferences,
     Playfield,
 }
 
@@ -124,6 +127,12 @@ pub struct Tim2Engine {
     pub music_box: MusicBoxState,
     pub cd_audio: CdAudioState,
     pub(crate) cd_cmd_queue: Vec<CdAudioCmd>,
+    pub signin: SignInState,
+    pub prefs: PreferencesState,
+    pub bin_solved_modal: Option<BinSolvedModal>,
+    pub puzzle_splash_ticks: u32,
+    pub profiles_dirty: bool,
+    pub pending_language: Option<String>,
     drag: DragMode,
     hovered_menu_id: Option<u16>,
     pub(crate) sound_queue: Vec<SoundEvent>,
@@ -171,6 +180,12 @@ impl Tim2Engine {
             music_box: MusicBoxState::default(),
             cd_audio: CdAudioState::default(),
             cd_cmd_queue: Vec::new(),
+            signin: SignInState::default(),
+            prefs: PreferencesState::default(),
+            bin_solved_modal: None,
+            puzzle_splash_ticks: 0,
+            profiles_dirty: false,
+            pending_language: None,
             drag: DragMode::None,
             hovered_menu_id: None,
             sound_queue: Vec::new(),
@@ -237,6 +252,9 @@ impl Tim2Engine {
         self.mode = ScreenMode::Playfield;
         if puzzle_mode {
             self.play_level_music(self.world.sound_id);
+            self.puzzle_splash_ticks = 48; // 2s title splash (`src/puzzdisp.c`)
+        } else {
+            self.puzzle_splash_ticks = 0;
         }
         self.status_message = if puzzle_mode {
             format!("Puzzle {}: {}", idx + 1, self.world.name)
@@ -265,6 +283,9 @@ impl Tim2Engine {
         if self.mode == ScreenMode::HeadToHeadSetup && self.h2h.editing_name != 0 {
             return true;
         }
+        if self.mode == ScreenMode::SignIn && self.signin.editing_name {
+            return true;
+        }
         match &self.edit_modal {
             EditModal::FileDialog { focus_field, .. } => *focus_field != 0,
             EditModal::GoalEditor { editing_text, .. } => *editing_text != 0,
@@ -282,6 +303,12 @@ impl Tim2Engine {
                 self.h2h.name_a.push(ch);
             } else if self.h2h.editing_name == 2 && self.h2h.name_b.len() < 12 {
                 self.h2h.name_b.push(ch);
+            }
+            return;
+        }
+        if self.mode == ScreenMode::SignIn && self.signin.editing_name {
+            if self.signin.new_name.len() < 18 {
+                self.signin.new_name.push(ch);
             }
             return;
         }
@@ -320,6 +347,10 @@ impl Tim2Engine {
             } else if self.h2h.editing_name == 2 {
                 self.h2h.name_b.pop();
             }
+            return;
+        }
+        if self.mode == ScreenMode::SignIn && self.signin.editing_name {
+            self.signin.new_name.pop();
             return;
         }
         match &mut self.edit_modal {
@@ -520,6 +551,12 @@ impl Tim2Engine {
             ScreenMode::GuidedTour => {
                 self.handle_tour_menu_click(self.mouse_x, self.mouse_y);
             }
+            ScreenMode::SignIn => {
+                self.handle_signin_click(self.mouse_x, self.mouse_y);
+            }
+            ScreenMode::Preferences => {
+                self.handle_preferences_click(self.mouse_x, self.mouse_y);
+            }
             ScreenMode::Playfield => {
                 self.handle_playfield_click(self.mouse_x, self.mouse_y, right_button);
             }
@@ -702,7 +739,7 @@ impl Tim2Engine {
                     self.start_h2h_match();
                 }
             }
-            ScreenMode::GuidedTour => {
+            ScreenMode::GuidedTour | ScreenMode::SignIn | ScreenMode::Preferences => {
                 if matches!(action, KeyAction::Escape) {
                     self.mode = ScreenMode::MainMenu;
                     self.fb.palette = self.assets.game_palette.clone();
@@ -859,6 +896,9 @@ impl Tim2Engine {
                 self.credits_scroll += 1;
             }
             ScreenMode::Playfield => {
+                if self.puzzle_splash_ticks > 0 {
+                    self.puzzle_splash_ticks -= 1;
+                }
                 self.tick_tour();
                 if self.h2h.active && self.h2h.turn_banner_ticks > 0 {
                     self.h2h.turn_banner_ticks -= 1;
@@ -890,7 +930,12 @@ impl Tim2Engine {
                         } else {
                             self.show_solved_banner = true;
                             if !self.world.workshop_mode && self.test_snapshot.is_none() && self.current_puzzle < TOTAL_PUZZLES {
+                                let was_solved = self.solved[self.current_puzzle];
                                 self.solved[self.current_puzzle] = true;
+                                if !was_solved {
+                                    self.profiles_dirty = true;
+                                    self.check_bin_solved_trophy(self.current_puzzle);
+                                }
                             }
                             // Authentic puzzle-solved sound (`src/solved.c:39`).
                             self.sound_queue.push(SoundEvent::PlaySfx(3617));
@@ -943,9 +988,9 @@ impl Tim2Engine {
                 self.open_tour_menu();
             }
             16014 => {
+                // Multi-player Sign-In (`src/signin.c`).
                 self.tour = None;
-                self.mode = ScreenMode::PuzzlePicker;
-                self.picker_scroll = 0;
+                self.open_signin();
             }
             16015 => {
                 // Puzzle Maker Walk-Through with Professor Tim (`mode == 6`, `PROFESOR.RES`).
@@ -957,15 +1002,11 @@ impl Tim2Engine {
                 self.credits_scroll = 0;
             }
             16008 => {
-                self.status_message = "Space: Run/Stop | R: Reset | H: Hints | F: Flip | Del: Remove".into();
+                self.status_message = "Space: Run/Stop | R: Reset | Z: Rewind | H: Hints | F: Flip | Del: Remove".into();
             }
             16018 => {
-                self.sound_enabled = !self.sound_enabled;
-                self.status_message = if self.sound_enabled {
-                    "Sound: ON".into()
-                } else {
-                    "Sound: OFF".into()
-                };
+                // Preferences dialog (`src/userpref.c`).
+                self.open_preferences();
             }
             _ => {}
         }
@@ -1010,6 +1051,18 @@ impl Tim2Engine {
     }
 
     fn handle_playfield_click(&mut self, x: i32, y: i32, right_button: bool) {
+        // Dismiss puzzle title splash on click (`src/puzzdisp.c`).
+        if self.puzzle_splash_ticks > 0 {
+            self.puzzle_splash_ticks = 0;
+            return;
+        }
+        // Bin Solved Trophy modal (`src/binsolve.c`).
+        if self.bin_solved_modal.is_some() {
+            if (270..=370).contains(&x) && (272..=300).contains(&y) {
+                self.bin_solved_modal = None;
+            }
+            return;
+        }
         // Professor Tim Guided Tour / Walk-Through overlay controls.
         if self.tour.is_some() && self.handle_tour_overlay_click(x, y) {
             return;
@@ -1588,6 +1641,8 @@ impl Tim2Engine {
             ScreenMode::Credits => self.render_credits(),
             ScreenMode::HeadToHeadSetup => self.render_h2h_setup(),
             ScreenMode::GuidedTour => self.render_tour_menu(),
+            ScreenMode::SignIn => self.render_signin(),
+            ScreenMode::Preferences => self.render_preferences(),
             ScreenMode::Playfield => self.render_playfield(),
         }
 
@@ -2348,6 +2403,16 @@ impl Tim2Engine {
         // Professor Tim Guided Tour / Walk-Through overlay.
         if self.tour.is_some() {
             self.render_tour_overlay();
+        }
+
+        // Bin Solved Trophy modal (`src/binsolve.c`).
+        if self.bin_solved_modal.is_some() {
+            self.render_bin_solved_modal();
+        }
+
+        // Puzzle Title Splash banner (`src/puzzdisp.c`).
+        if self.puzzle_splash_ticks > 0 {
+            self.render_puzzle_splash();
         }
 
         // Solved banner!

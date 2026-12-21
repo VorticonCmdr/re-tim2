@@ -513,6 +513,18 @@ btnFullscreen.addEventListener("click", () => {
   canvas.focus();
 });
 
+(window as any).__tim2SwitchLanguage = async (filename: string) => {
+  try {
+    const resp = await fetch(`/game/${encodeURIComponent(filename)}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = new Uint8Array(await resp.arrayBuffer());
+    switch_language_data(filename, data);
+    langSelect.value = filename;
+  } catch (err) {
+    console.error("Failed to switch language:", err);
+  }
+};
+
 langSelect.addEventListener("change", async () => {
   const filename = langSelect.value;
   try {

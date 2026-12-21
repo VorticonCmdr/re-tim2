@@ -43,6 +43,7 @@ pub struct AssetCache {
     pub profesor_lines: Vec<String>,
     pub music_tracks: Vec<(i32, String)>,
     pub sound_names: Vec<(i32, String)>,
+    pub binsolve_lines: Vec<String>,
 }
 
 impl AssetCache {
@@ -120,6 +121,8 @@ impl AssetCache {
             "TOUR.ITF",
             "MUSICBOX.ITF",
             "CREDITS.ITF",
+            "BINSOLVE.ITF",
+            "SIGNIN.ITF",
         ] {
             if let Some(d) = archive.get(itf_name) {
                 if let Ok(itf) = InterfaceAsset::from_bytes(d) {
@@ -237,6 +240,10 @@ impl AssetCache {
             .get("SOUND.RES")
             .map(parse_id_name_res)
             .unwrap_or_default();
+        let binsolve_lines = archive
+            .get("BINSOLVE.RES")
+            .map(parse_res_lines)
+            .unwrap_or_default();
 
         Ok(Self {
             archive,
@@ -264,6 +271,7 @@ impl AssetCache {
             profesor_lines,
             music_tracks,
             sound_names,
+            binsolve_lines,
         })
     }
 

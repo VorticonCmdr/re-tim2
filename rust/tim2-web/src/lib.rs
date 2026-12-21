@@ -17,6 +17,7 @@ use tim2_core::res::ResourceArchive;
 use wasm_bindgen::prelude::*;
 
 const SAVE_KEY: &str = "tim2_wasm_progress_v1";
+const PROFILES_KEY: &str = "tim2_profiles_v1";
 const CUSTOM_LEVELS_KEY: &str = "tim2_custom_levels_v1";
 const TICK_INTERVAL_SECS: f64 = 1.0 / 24.0;
 
@@ -80,6 +81,9 @@ pub fn start_game(
     }
     if let Some(custom) = load_local_storage(CUSTOM_LEVELS_KEY) {
         engine.import_custom_levels(&custom);
+    }
+    if let Some(profs) = load_local_storage(PROFILES_KEY) {
+        engine.import_profiles(&profs);
     }
     let last_saved = engine.export_progress();
 
@@ -418,6 +422,14 @@ fn tick_and_upload(
         let data = state.engine.export_custom_levels();
         save_local_storage(CUSTOM_LEVELS_KEY, &data);
     }
+    if state.engine.profiles_dirty {
+        state.engine.profiles_dirty = false;
+        let data = state.engine.export_profiles();
+        save_local_storage(PROFILES_KEY, &data);
+    }
+    if let Some(lang_file) = state.engine.pending_language.take() {
+        call_js_switch_language(&lang_file);
+    }
     // Bridge `.LEV` file downloads / uploads to browser.
     if let Some((fname, bytes)) = state.engine.take_download_request() {
         call_js_download_file(&fname, &bytes);
@@ -493,6 +505,14 @@ fn call_js_request_upload() {
     let Ok(val) = Reflect::get(&win, &JsValue::from_str("__tim2RequestUpload")) else { return; };
     if let Ok(func) = val.dyn_into::<Function>() {
         let _ = func.call0(&JsValue::NULL);
+    }
+}
+
+fn call_js_switch_language(filename: &str) {
+    let Some(win) = web_sys::window() else { return; };
+    let Ok(val) = Reflect::get(&win, &JsValue::from_str("__tim2SwitchLanguage")) else { return; };
+    if let Ok(func) = val.dyn_into::<Function>() {
+        let _ = func.call1(&JsValue::NULL, &JsValue::from_str(filename));
     }
 }
 
