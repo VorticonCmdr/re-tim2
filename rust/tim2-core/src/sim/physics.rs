@@ -274,9 +274,7 @@ fn apply_acceleration(world: &mut SimWorld, id: PartId) {
         ),
         None => return,
     };
-    if (flags2 & 0x2000) != 0 || (flags3 & 0x4000) != 0 {
-        return;
-    }
+    let should_accel = (flags2 & 0x2000) == 0 && (flags3 & 0x4000) == 0;
     let mt = mapped_type(ptype);
     let td_acc = world.part_types[mt].acceleration;
     let td_term = world.part_types[mt].terminal_velocity.max(0x400);
@@ -286,15 +284,18 @@ fn apply_acceleration(world: &mut SimWorld, id: PartId) {
         td_acc
     };
     if let Some(p) = world.part_mut(id) {
-        if (p.flags3 & 0x0800) != 0 {
-            p.vel.1 -= acc;
-        } else {
-            p.vel.1 += acc;
+        if should_accel {
+            if (p.flags3 & 0x0800) != 0 {
+                p.vel.1 -= acc;
+            } else {
+                p.vel.1 += acc;
+            }
+            p.vel.0 = p.vel.0.clamp(-td_term, td_term);
+            p.vel.1 = p.vel.1.clamp(-td_term, td_term);
+            let manhattan = p.vel.0.abs() + p.vel.1.abs();
+            p.force = p.mass.saturating_mul(manhattan);
         }
-        p.vel.0 = p.vel.0.clamp(-td_term, td_term);
-        p.vel.1 = p.vel.1.clamp(-td_term, td_term);
-        let manhattan = p.vel.0.abs() + p.vel.1.abs();
-        p.force = p.mass.saturating_mul(manhattan);
+        // Always clear per-tick contact/carry bits even while inside a pipe (`src/motion.asm:L1e25`).
         p.flags &= !0x0049;
         p.flags3 &= !0x0010;
     }

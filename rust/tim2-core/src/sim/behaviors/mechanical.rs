@@ -175,14 +175,7 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
         // Accelerator Tube (`88` — `src/behavior/type88.c:reset_88`).
         88 => {
             let split = world.anim_start(88, 21).max(1);
-            let is_horiz = if let Some(p) = world.part_mut(id) {
-                let h = p.frame >= split;
-                if (h && p.size.0 > p.size.1) || (!h && p.size.1 > p.size.0) {
-                    p.size = (p.size.1, p.size.0);
-                    p.default_size = p.size;
-                }
-                h
-            } else {
+            let Some(is_horiz) = world.part(id).map(|p| p.frame >= split) else {
                 return;
             };
             world.set_part_outline(id, usize::from(is_horiz));
@@ -766,6 +759,7 @@ fn pipe_ends(world: &SimWorld, p: &Part, direction: i32) -> (i32, (i32, i32), (i
             else if direction == 1 { ax = p.size.0; bx = 0; }
         } else {
             ax = 0; bx = 0;
+            ay = -100;
             if direction == 2 { ay = 0; by = p.size.1; }
             else if direction == 3 { ay = p.size.1; by = 0; }
         }

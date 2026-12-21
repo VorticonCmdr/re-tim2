@@ -2238,7 +2238,9 @@ mod tests {
             p.flags2 &= !0x30;
         }
         engine.world.reset_part(p88, &engine.assets.part_anims);
-        let p88_h = engine.world.part(p88).unwrap().size.1;
+        let p88_sz = engine.world.part(p88).unwrap().size;
+        assert_eq!(p88_sz, (40, 48), "vertical accelerator tube (88) must keep size (40, 48)");
+        let p88_h = p88_sz.1;
         // Cross (98) entry dir 2 at (16,0) -> place at (180, 164 + p88_h).
         let p98 = engine.world.spawn_created_part(98, 180, 164 + p88_h, Some(true));
         engine.world.reset_part(p98, &engine.assets.part_anims);
@@ -2252,6 +2254,21 @@ mod tests {
         let sb = engine.world.part(small_ball).unwrap();
         assert_ne!(sb.flags3 & 0x4000, 0, "ball must be in-transit inside pipe (flags3 & 0x4000)");
         assert_eq!(sb.vel, (0, 0x2000), "powered pipe exit must set downward speed 0x2000");
+        // Verify in-pipe countdown clears flags3 & 0x4000 after stepping (src/motion.asm:L1e25).
+        engine.world.begin_run();
+        let mut exited_pipe = false;
+        for _ in 0..40 {
+            if let Some(p) = engine.world.part_mut(small_ball) {
+                p.flags |= 8;
+            }
+            engine.world.step();
+            if (engine.world.part(small_ball).unwrap().flags3 & 0x4000) == 0 {
+                exited_pipe = true;
+                break;
+            }
+        }
+        engine.world.end_run();
+        assert!(exited_pipe, "ball must exit pipe when span_b[0] counts down to 0");
 
         // Oversized ball entering elbow gets trapped (flags2 |= 0x2000).
         let big_ball = engine.world.spawn_created_part(0, 90, 104, Some(false));
@@ -3784,6 +3801,115 @@ mod tests {
         assert_eq!(
             engine.world.goal_status, 2,
             "Level #18 must be SOLVED with left glove at (184, 259) flipped right! gloves={gloves:?} balloons={balloons:?}"
+        );
+    }
+
+    #[test]
+    fn test_tlev21_large_pipes_and_accelerator_tube() {
+        let archive = load_game_archive();
+        let mut engine = crate::game::Tim2Engine::new(archive).expect("init engine");
+        engine.set_enhanced_mode(true);
+        engine.load_puzzle(20, true).expect("load TLEV21");
+        engine.puzzle_splash_ticks = 0;
+
+        // 1. Pre-placed horizontal Accelerator Tube (type 88) must keep size (48, 38).
+        let pre_acc = engine
+            .world
+            .parts
+            .iter()
+            .find(|p| p.part_type == 88)
+            .map(|p| (p.id, p.pos, p.size, p.default_size, p.frame, p.flags2))
+            .expect("pre-placed accelerator tube in TLEV21");
+        assert_eq!(pre_acc.2, (48, 38), "horizontal accelerator tube size");
+        assert_eq!(pre_acc.3, (48, 38), "horizontal accelerator tube default_size");
+
+        // 2. Test 1: Pre-placed right pipe run carries the right Bowling Ball into the right steel cage.
+        let right_ball = engine
+            .world
+            .parts
+            .iter()
+            .find(|p| p.part_type == 0 && p.pos.0 > 300)
+            .map(|p| p.id)
+            .expect("right bowling ball");
+        let left_ball = engine
+            .world
+            .parts
+            .iter()
+            .find(|p| p.part_type == 0 && p.pos.0 < 200)
+            .map(|p| p.id)
+            .expect("left bowling ball");
+
+        engine.toggle_run();
+        let mut saw_in_pipe = false;
+        let mut saw_exit_up = false;
+        for _ in 0..300 {
+            engine.world.step();
+            if let Some(rb) = engine.world.part(right_ball) {
+                if (rb.flags3 & 0x4000) != 0 {
+                    saw_in_pipe = true;
+                } else if saw_in_pipe && rb.vel.1 < 0 {
+                    saw_exit_up = true;
+                }
+            }
+        }
+        let ui_mid = engine.export_ui_state_json();
+        assert!(saw_in_pipe, "right bowling ball must enter the right pipe chain");
+        assert!(saw_exit_up, "right bowling ball must exit the pipe chain upward");
+        assert!(
+            ui_mid.contains("\"satisfied\":true"),
+            "right bowling ball must satisfy 1 of the 2 steel cage goals! ui={ui_mid} rb={:?}",
+            engine.world.part(right_ball).map(|p| (p.pos, p.vel, p.flags3))
+        );
+        engine.toggle_run();
+
+        // 3. Test 2: Full solution with all 3 bin parts placed at canonical Level #21 positions.
+        let s57 = engine.world.bin_slots.iter().position(|s| s.part_type == 57).expect("type 57 in bin");
+        let id57 = engine.world.spawn_part_from_bin(s57, 56, 291, &engine.assets.part_anims).expect("spawn 57");
+        for _ in 0..4 {
+            if engine.world.part(id57).unwrap().frame == 3 {
+                break;
+            }
+            engine.world.flip_part(id57, 15, &engine.assets.part_anims);
+        }
+        assert_eq!(engine.world.part(id57).unwrap().frame, 3, "left curved pipe rotated to frame 3");
+
+        let s88 = engine.world.bin_slots.iter().position(|s| s.part_type == 88).expect("type 88 in bin");
+        let id88 = engine.world.spawn_part_from_bin(s88, 120, 323, &engine.assets.part_anims).expect("spawn 88");
+        let split88 = engine.world.anim_start(88, 21).max(1);
+        for _ in 0..4 {
+            let p = engine.world.part(id88).unwrap();
+            if p.frame >= split88 && (p.flags2 & 0x30) == 0 {
+                break;
+            }
+            engine.world.flip_part(id88, 15, &engine.assets.part_anims);
+        }
+        {
+            let p = engine.world.part(id88).unwrap();
+            assert!(p.frame >= split88 && (p.flags2 & 0x30) == 0, "bin accelerator tube horizontal right");
+            assert_eq!(p.size, (48, 38), "placed horizontal accelerator tube size");
+        }
+
+        let s97 = engine.world.bin_slots.iter().position(|s| s.part_type == 97).expect("type 97 in bin");
+        let id97 = engine.world.spawn_part_from_bin(s97, 168, 323, &engine.assets.part_anims).expect("spawn 97");
+        if let Some(p) = engine.world.part_mut(id97) {
+            p.size = (48, 38);
+            p.default_size = (48, 38);
+        }
+        engine.world.reset_part(id97, &engine.assets.part_anims);
+
+        engine.toggle_run();
+        for _ in 0..400 {
+            engine.world.step();
+            if engine.world.goal_status == 2 {
+                break;
+            }
+        }
+        assert_eq!(
+            engine.world.goal_status, 2,
+            "Level #21 must be SOLVED with all 3 bin pipes placed! lb={:?} rb={:?} ui={}",
+            engine.world.part(left_ball).map(|p| (p.pos, p.vel, p.flags2, p.flags3)),
+            engine.world.part(right_ball).map(|p| (p.pos, p.vel, p.flags2, p.flags3)),
+            engine.export_ui_state_json()
         );
     }
 }
