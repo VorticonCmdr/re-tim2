@@ -3,7 +3,7 @@
 
 void vertex_angles(PartPtr);
 
-int default_create(PartPtr p)
+int default_collide(PartPtr p)
 {
     (void)p;
     return 1;
@@ -47,14 +47,18 @@ void default_flip(PartPtr p, int direction)
     flag_part(p, 2);
 }
 
-void default_draw(PartPtr p, int pass)
+void default_resize(PartPtr p)
 {
     (void)p;
-    (void)pass;
 }
 
-int default_result(PartPtr p)
+void default_pull(PartPtr p, PartPtr other, int slot, int direction, int mass, long force)
 {
     (void)p;
-    return 0;
+    (void)other;
+    (void)slot;
+    (void)direction;
+    (void)mass;
+    (void)force;
+    _AX = 0;
 }

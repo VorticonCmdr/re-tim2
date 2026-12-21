@@ -38,7 +38,9 @@ original command line, source language, or compiler patch level.
   model word at 0x56A1 is 0x8002, medium (far code, near data).
 * The startup data matches 161 of 162 bytes. At 0x4B185 the EXE has the
   final digit of 1993 and the supplied C0M.OBJ has the final digit of 1994.
-  The supplied START16.PAK source C0.ASM itself says 1993.
+  The full reconstruction assembles C0.ASM from disk 21's START16.PAK
+  with `/m /mx /q /d__MEDIUM__` and matches all 162 bytes. This probe
+  continues to compare the prebuilt object.
 * The OMF scan compares CODE segments with at least 16 fixed bytes,
   skipping link-time operands and allowing TLINK's far-call relaxation.
   It counts a location once when a block matches uniquely. CM.LIB gives

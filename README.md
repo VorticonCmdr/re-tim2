@@ -33,8 +33,10 @@ The parts bin, file dialog, music box, hint editor, player progress,
 level and sign-in modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
-compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
-on disk 18 and the resident overlay manager from `OVERLAY.LIB` on disk 20.
+compiler options described below. The build extracts the C++ string runtime and runtime
+data from `CM.LIB` on disk 18 and the resident overlay manager from
+`OVERLAY.LIB` on disk 20. TASM assembles the medium-model startup code
+and data from `C0.ASM` and `RULES.ASI` on disk 21.
 TLINK writes `tim.exe` using the DOS guest date
 November 8, 1994 to reproduce the embedded name and date. The batch file
 renames the output to `PARTIAL.EXE` inside the temporary directory.
@@ -44,12 +46,12 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For all 34 overlays (49 through 82) it checks the
+and all of DGROUP in 45D5. For all 34 overlays (49 through 82) it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
 **Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
-reservations for missing code and data. Its companion PARTIAL.MAP lists
+reservations for missing code. Its companion PARTIAL.MAP lists
 both recovered symbols and unresolved routines represented by address
 labels. The build reads the target for layout and comparison only. It
 does not fill gaps with original code or patch the linked bytes.
@@ -319,10 +321,14 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 82 resident stub and entry table | 4B040–4B145 | | 262 |
 | Overlay 82 ordered fixups | 6F922–6F9A3 | | 130 |
 | Overlay 82 alignment padding | 6F9A4–6F9CF | | 44 |
+| Borland C0.ASM startup data | 4B150–4B1F1 | | 162 |
+| src/resdata.c resource manager settings and strings | 4B1F2–4B49B | | 682 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
 | TIM string and handle animation IDs | 4B5CC–4B5E9 | | 30 |
+| src/gamevars.c game and editor defaults | 4B5EA–4B609 | | 32 |
+| src/partdefs.c part index, descriptors and level number | 4B60A–4E225 | | 11,292 |
 | Sound settings, ID tables and buffer defaults | 4E226–4E2DB | | 182 |
 | Goal bar and two-player setup data | 4E2DC–4E335 | | 90 |
 | src/dlgdata.c | 4E336–4E3A3 | | 110 |
@@ -365,17 +371,22 @@ Offsets below are inclusive file offsets in the installed executable.
 | Recording, replay and keymap file modes, stream buffer pointer and name | 4F3AE–4F3CA | | 29 |
 | Interface chunk tag and default edit text | 4F3CC–4F3D7 | | 12 |
 | Drive, directory and wildcard strings | 4F3D8–4F3EF | | 24 |
+| src/gfxdata.asm codec, graphics and input tables | 4F3F0–50A47 | | 5,720 |
 | VQT callbacks, bitmap and screen chunk names, and padding | 50A48–50A92 | | 75 |
 | Audio driver tags, defaults and volume curve | 50A94–50B80 | | 237 |
 | Overlay size | 50B82–50B85 | | 4 |
+| CM.LIB runtime data | 50B86–51287 | | 1,794 |
 | CM.LIB string settings and range error messages | 51288–512ED | | 102 |
+| CM.LIB conversion and scanning tables | 512EE–512F5 | | 8 |
 | Overlay startup callback | 512F6–512FB | | 6 |
+| CM.LIB startup callbacks | 512FC–51325 | | 42 |
 | Overlay exit callback | 51326–5132B | | 6 |
-| Borland C0M.OBJ code | 05400–056A2 | | 675 |
+| CM.LIB exit callback | 5132C–51331 | | 6 |
+| Application and runtime BSS | 51332–541BB | | 11,914 |
+| Borland C0.ASM code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 3,070 overlay fixups in the partial
-link match. The Borland startup data still has a one-byte copyright year
-difference at 0x4B185. See the
+All 3,851 MZ relocation sites and all 3,070 overlay fixups in the partial
+link match. The installed executable has 4,206 MZ relocation sites. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. The totals count only fully linked matches. The preliminary
 library scans that skip linker operands are separate.
@@ -591,14 +602,14 @@ FBOV index 14 spans 2354:0003 through 2354:C3D0 inclusive. The 82 objects
 in [src/behavior](src/behavior) share BEHAVE_TEXT. The 50,126 bytes and
 708 ordered MZ relocation records match. The original and rebuilt code
 have SHA-256 `b576d1d05ccb3214a90fc37a7c096ea4cd90bc91f13cc1df44cfedc3d9bedd36`.
-The verifier separately checks 886 bytes at DS:3C72..3FE7.
+The DGROUP check includes 886 bytes at DS:3C72..3FE7.
 
 The original part table at DS:04BA contains near pointers to 72-byte
 descriptors. The first eight slots of each descriptor are far pointers
 for collision, update, reset, flip, resize, pull, draw and creation.
 The tests follow 276 references from 91 type IDs to 256 distinct functions
 in this segment. The other 34 functions are helpers. The descriptors
-themselves remain outside the partial build.
+are defined in [src/partdefs.c](src/partdefs.c).
 
 | Entry | Source | Behavior |
 | --- | --- | --- |
@@ -1306,7 +1317,7 @@ Two relocations adjust the handler at 405A:04F1 and the default hook at
 0000:13F0. The remaining 94 adjust the first word of each directory row.
 TLINK encodes those sites relative to 44F1 in ascending order. The
 [verifier](tools/rebuild.py) also follows the FBOV trailer's file pointer.
-The directory starts at file offset 4A310 in TIM2.EXE and 48310 in the
+The directory starts at file offset 4A310 in TIM2.EXE and 49510 in the
 current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
@@ -2875,6 +2886,39 @@ edge intersection code and simulated game services. Its 308 checks
 included a two-section pipe, all eight gear contact directions, conflicting
 gear rotations, beam clipping and all seven color masks in four orientations.
 
+### Segment 45D5 is complete
+
+FBOV index 83 covers the main data group at 45D5:0000–906B. The 36,972
+bytes at file offsets 4B150–541BB and all 1,147 ordered MZ relocation
+records match. The segment SHA-256 is
+`c415bc67e1a1dc6f6f879c2d73cf79c2001ebc6c208c6411c629a2139b445a86`.
+TLINK emits 25,058 initialized bytes followed by 11,914 zero bytes of
+BSS. The separately aligned stack starts at 4EDC:0000.
+
+Assembling disk 21's startup source with `/m /mx /q /d__MEDIUM__`
+reproduces the 1993 copyright year at DS:0035. The prebuilt C0M.OBJ
+on disk 18 has 1994 there. [resdata.c](src/resdata.c) supplies the
+resource strings and [gamevars.c](src/gamevars.c) sets the stack size
+and initial game settings.
+
+[partdefs.c](src/partdefs.c) keeps the 281 near pointers at DS:04BA
+and 149 descriptors at DS:06EC in one compilation unit. This preserves
+BCC's reverse fixup order within each data record. Of the 1,062 populated
+callback slots, 93 point at the resident stubs for overlay 82. The level
+number follows the last descriptor at DS:30D4.
+
+[gfxdata.asm](src/gfxdata.asm) generates position prefix codes and
+their inverse lookup tables. It also supplies the video, resource and
+timer callbacks, palette and image tags, and keyboard translation tables.
+TASM emits the 71 far pointer fixups in ascending order.
+
+[The runtime data extractor](tools/bc40/dgroup.py) retains the data,
+public data symbols and local fixups from 35 CM.LIB members. It keeps
+each member's code segment size so that TLINK resolves pointers into
+`_TEXT` at the original addresses. The code bodies of those members
+remain unfilled in this partial link. The application BSS reservation
+ends at DS:8D54, where the runtime's exit table begins.
+
 ### Extending the build
 
 The complete overlay list follows FBOV order in `OVERLAYS`.
@@ -2886,6 +2930,6 @@ For resident code, add a C module to src/ and its file interval
 to UNITS in tools/layout.py. Remove any superseded CODE labels. The
 generator emits OMF reservations and public addresses for the remaining
 gaps. Fragments sharing a code segment are compiled under a common DOS
-source filename. Place any new initialized data in DGROUP order and add
-its range to the verifier. Check the first differing byte before changing
+source filename. When recovering a module with initialized data,
+replace its existing DGROUP contribution in place. Check the first differing byte before changing
 compiler options or introducing a new reservation.

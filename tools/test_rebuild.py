@@ -122,7 +122,7 @@ class LayoutTests(unittest.TestCase):
             (0x2f17, 'COPY_PART'), (0x33c6, 'SIZE_PART'),
             (0x366f, 'VERTEX_ANGLES'), (0x3cce, 'CONSTRAIN_ROPE'),
             (0x482a, 'SAVE_FRAME_HISTORY'), (0x4a0a, 'RESTORE_MACHINE'),
-            (0x4e54, 'DEFAULT_CREATE'), (0x4f3c, 'FIND_NEIGHBORS'),
+            (0x4e54, 'DEFAULT_COLLIDE'), (0x4f3c, 'FIND_NEIGHBORS'),
             (0x56ff, 'MOVE_CONTENTS'),
         ]:
             self.assertEqual(entries[offset], name)
@@ -2985,6 +2985,53 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 82)
                 linked[start+offset] ^= 1
 
+    def test_dgroup(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        seg = self.image.segments[83]
+        self.assertEqual((seg.paragraph, seg.start, seg.end, seg.flags), (0x45d5, 0, 0x906c, 0))
+        self.assertEqual(check_segment(self.image, linked, 83), (36972, 1147))
+        ds = word(linked, 8) * 16 + seg.base
+        self.assertIn(b'Copyright 1993 Borland Intl.', linked[ds:ds+0xa2])
+        self.assertEqual(unpack_from('<4H', linked, ds+0x619e), (0x92b3, 0x92b8, 0x92b8, 0x92b8))
+        # Only far startup and shutdown entries have a relocated segment word.
+        callbacks = range(0x61a6, 0x61e2, 6)
+        records = {off for off, para in relocation_records(linked) if para == seg.paragraph}
+        self.assertEqual([p for p in callbacks if p+4 in records], [0x61a6, 0x61ac, 0x61be, 0x61d6, 0x61dc])
+        self.assertEqual(linked[ds+0x61e2:ds+seg.end], bytes(11914))
+        names = self.map_entries(83)
+        for offset, name in [(0x214, 'FRAME_SCRATCH'), (0x4a2, '_STKLEN'),
+                             (0x4ba, 'PART_TYPES'), (0x6ec, 'DESCRIPTORS'),
+                             (0x30d4, 'LEVEL_NUMBER'), (0x502e, 'SOLID_SPAN'),
+                             (0x5ba4, '_NFILE'), (0x5bd2, '_HEAPLEN'),
+                             (0x612a, '_ARGV'), (0x8d54, '_ATEXITTBL')]:
+            self.assertEqual(names[offset], name)
+
+    def test_part_descriptors(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        for i, pointer in enumerate(unpack_from('<281H', linked, ds+0x4ba)):
+            if i in (203, 205, 271, 280):
+                index = 121
+            elif 111 <= i <= 115 or 128 <= i <= 135 or 140 <= i <= 147 or i >= 149:
+                index = 110
+            else:
+                index = i
+            self.assertEqual(pointer, 0x6ec + 72*index, i)
+        # Each populated callback slot needs one far pointer relocation.
+        sites = set()
+        for row in range(0x6ec, 0x30d4, 72):
+            for p in range(row, row+32, 4):
+                offset, para = unpack_from('<HH', linked, ds+p)
+                if offset or para:
+                    sites.add(p+2)
+                    self.assertIn(para, (0x1562, 0x1a31, 0x2354, 0x45c4))
+                    if para == 0x45c4:
+                        self.image.destination(para, offset)
+            self.assertEqual(linked[ds+row+46:ds+row+72], bytes(26))
+        self.assertEqual(len(sites), 1062)
+        self.assertEqual(sites, {off for off, para in relocation_records(linked)
+                                 if para == 0x45d5 and 0x6ec <= off < 0x30d4})
+
     def test_complete_overlay_set(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         end, table, count = fbov_directory(linked)
@@ -3044,7 +3091,7 @@ class LayoutTests(unittest.TestCase):
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
                                  (24, 0x3a7f), (25, 0x3ad7), (26, 0x3c60), (29, 0x405a),
                                  (30, 0x417f), (31, 0x422b), (35, 0x444a), (42, 0x44d7),
-                                 (47, 0x44f1)]:
+                                 (47, 0x44f1), (83, 0x45d5)]:
             with self.subTest(index=index):
                 linked = bytearray(original)
                 sites = [table + i*4 for i, (_, para) in enumerate(relocation_records(linked))
@@ -3126,6 +3173,7 @@ class LayoutTests(unittest.TestCase):
             (80, '45BE', 0x4afe0, 0x4b00e),
             (81, '45C1', 0x4b010, 0x4b034),
             (82, '45C4', 0x4b040, 0x4b145),
+            (83, '45D5', 0x4b150, 0x541bb),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

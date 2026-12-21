@@ -19,7 +19,8 @@ def dos_text(path, text):
 
 
 def prepare(work, image, tasm):
-    extract(work, 18, 'MLIB', 'C0M.OBJ CM.LIB')
+    extract(work, 18, 'MLIB', 'CM.LIB')
+    extract(work, 21, 'START16', 'C0.ASM RULES.ASI')
     extract_members(work / 'CM.LIB', CM_MEMBERS)
     extract(work, 20, 'XLIB16', 'OVERLAY.LIB')
     extract_members(work / 'OVERLAY.LIB', {name: name for name in OVERLAY_MEMBERS})
@@ -29,7 +30,11 @@ def prepare(work, image, tasm):
     dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',tim,partial\n')
     for header in (ROOT / 'src').glob('*.h'):
         dos_text(work / header.name.upper(), header.read_text())
-    commands = ['@echo off']
+    # Disk 21's startup source has the 1993 copyright string used in TIM2.
+    dos_text(work / 'GFXDATA.ASM', (ROOT / 'src/gfxdata.asm').read_text())
+    commands = ['@echo off', 'tasm /m /mx /q /d__MEDIUM__ c0,c0m > c0.log',
+                'if errorlevel 1 goto done', 'tasm /m2 gfxdata.asm > gfxdata.log',
+                'if errorlevel 1 goto done']
     for name in OVERLAYS.values():
         # -Y directs function pointers through the resident overlay stub.
         flags = '-c -mm -2 -O -G -Z -Y'
@@ -50,7 +55,7 @@ def prepare(work, image, tasm):
                 dos_text(work / f'{obj}.ASM', source.with_suffix('.asm').read_text())
                 command = f'tasm /m3 {obj}.asm'
             commands.extend([f'{command} > {obj}.log', 'if errorlevel 1 goto done'])
-    for obj in ('RUNSTATE', 'DLGDATA', 'TIPDATA'):
+    for obj in ('RESDATA', 'RUNSTATE', 'GAMEVARS', 'PARTDEFS', 'DLGDATA', 'TIPDATA'):
         dos_text(work / f'{obj}.C', (ROOT / 'src' / f'{obj.lower()}.c').read_text())
         commands.extend([f'bcc -c -mm -2 -O -G -Z -zC_TEXT {obj}.c > {obj}.log',
                          'if errorlevel 1 goto done'])
@@ -245,95 +250,43 @@ def check(work, image):
                 total += len(code)
             ranges.append((obj, first, last))
     ranges.extend([
-        ('string data', 0x51288, 0x512ee),
         ('ovr state', 0x4a170, 0x4a610),
         ('motion stub', 0x4a610, 0x4a69e),
         ('dialog stub', 0x4a6a0, 0x4a71a),
-        ('dialog data', 0x4e336, 0x4e3a4),
         ('tooltip stub', 0x4a720, 0x4a75e),
-        ('tooltip data', 0x4e3a4, 0x4e3de),
         ('menu stub', 0x4a760, 0x4a799),
-        ('menu data', 0x4e3de, 0x4e41a),
         ('parts bin stub', 0x4a7a0, 0x4a801),
-        ('parts bin data', 0x4e41a, 0x4e46a),
         ('control panel stub', 0x4a810, 0x4a853),
-        ('control panel data', 0x4e46a, 0x4e4a6),
         ('file dialog stub', 0x4a860, 0x4a8d5),
-        ('file dialog data', 0x4e4a6, 0x4e61c),
         ('music box stub', 0x4a8e0, 0x4a919),
-        ('music box data', 0x4e61c, 0x4e66a),
         ('puzzle solved stub', 0x4a920, 0x4a94a),
-        ('puzzle solved data', 0x4e66a, 0x4e680),
         ('gravity stub', 0x4a950, 0x4a984),
-        ('gravity data', 0x4e680, 0x4e69c),
         ('part info stub', 0x4a990, 0x4a9c4),
-        ('part info data', 0x4e69c, 0x4e6c2),
         ('help stub', 0x4a9d0, 0x4aa2c),
-        ('help data', 0x4e6c2, 0x4e722),
         ('programmable part stub', 0x4aa30, 0x4aa73),
-        ('programmable part data', 0x4e722, 0x4e86a),
         ('hint and lock stub', 0x4aa80, 0x4aaaa),
-        ('hint and lock data', 0x4e86a, 0x4e882),
         ('professor stub', 0x4aab0, 0x4aafd),
-        ('professor data', 0x4e882, 0x4e9ba),
         ('solution editor stub', 0x4ab00, 0x4ab8e),
-        ('solution editor data', 0x4e9ba, 0x4ea46),
         ('hint editor stub', 0x4ab90, 0x4ac05),
-        ('hint editor data', 0x4ea46, 0x4ea96),
         ('screen capture stub', 0x4ac10, 0x4ac35),
         ('progress stub', 0x4ac40, 0x4ace2),
-        ('progress data', 0x4ea96, 0x4eb1e),
         ('part loader stub', 0x4acf0, 0x4ad1f),
-        ('part loader data', 0x4eb1e, 0x4eb3e),
         ('level stub', 0x4ad20, 0x4ad6d),
-        ('level data', 0x4eb3e, 0x4eb56),
         ('tools stub', 0x4ad70, 0x4adfe),
         ('intro stub', 0x4ae00, 0x4ae2a),
-        ('intro data', 0x4eb56, 0x4ebbc),
         ('backdrop stub', 0x4ae30, 0x4ae5f),
-        ('backdrop data', 0x4ebbc, 0x4ebc0),
         ('sign-in stub', 0x4ae60, 0x4ae9e),
-        ('sign-in data', 0x4ebc0, 0x4ec04),
         ('load/save stub', 0x4aea0, 0x4aeca),
-        ('load/save data', 0x4ec04, 0x4ec1a),
         ('tour stub', 0x4aed0, 0x4af04),
-        ('tour data', 0x4ec1a, 0x4ec54),
         ('preferences stub', 0x4af10, 0x4af3f),
-        ('preferences data', 0x4ec54, 0x4ecbc),
         ('system strings stub', 0x4af40, 0x4af65),
-        ('system strings data', 0x4ecbc, 0x4ecf2),
         ('credits stub', 0x4af70, 0x4afa9),
-        ('credits data', 0x4ecf2, 0x4ed22),
         ('bin completion stub', 0x4afb0, 0x4afda),
-        ('bin completion data', 0x4ed22, 0x4ed3c),
         ('puzzle title stub', 0x4afe0, 0x4b00f),
-        ('puzzle title data', 0x4ed3c, 0x4ed50),
         ('split screen stub', 0x4b010, 0x4b035),
         ('device stub', 0x4b040, 0x4b146),
-        ('device data', 0x4ed50, 0x4edc2),
-        ('run state', 0x4b5a6, 0x4b5cc),
-        ('main data', 0x4b49c, 0x4b4a4),
-        ('ovr size', 0x50b82, 0x50b86),
-        ('ovr init', 0x512f6, 0x512fc),
-        ('ovr exit', 0x51326, 0x5132c),
+        ('DGROUP', 0x4b150, 0x541bc),
     ])
-    ranges.append(('literals', 0x4b4a4, 0x4b5a5))
-    ranges.append(('field data', 0x4b5cc, 0x4b5ea))
-    ranges.append(('sound data', 0x4e226, 0x4e2dc))
-    ranges.append(('turn data', 0x4e2dc, 0x4e336))
-    ranges.append(('part data', 0x4edc2, 0x4f138))
-    ranges.append(('bitmap flags', 0x4f138, 0x4f13a))
-    ranges.append(('EMS data', 0x4f13a, 0x4f232))
-    ranges.append(('mouse data', 0x4f232, 0x4f242))
-    ranges.append(('config data', 0x4f242, 0x4f395))
-    ranges.append(('text data', 0x4f396, 0x4f39d))
-    ranges.append(('anim tags', 0x4f39e, 0x4f3ad))
-    ranges.append(('event data', 0x4f3ae, 0x4f3cb))
-    ranges.append(('iface data', 0x4f3cc, 0x4f3d8))
-    ranges.append(('file data', 0x4f3d8, 0x4f3f0))
-    frame_data = ('frame data', 0x50a48, 0x50a93)
-    ranges.append(frame_data)
-    ranges.append(('driver data', 0x50a94, 0x50b81))
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
@@ -342,14 +295,12 @@ def check(work, image):
         raise ValueError('Unexpected relocation outside the recovered regions')
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    # The two initialized VQT callbacks live in DGROUP.
-    check_ordered_range(image, linked, *frame_data)
     # Partial runtime contributions also retain fixup order.
     for unit in UNITS[0][1] + STRING_SUPPORT:
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
     for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-                  29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, *OVRINFO_PARTS):
+                  29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, *OVRINFO_PARTS, 83):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')

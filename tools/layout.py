@@ -1,6 +1,8 @@
 """Generate uninitialized 16-bit OMF reservations for unrecovered TIM2 addresses."""
 from struct import pack
 
+from bc40.dgroup import runtime_data
+
 # Segment IDs are indices into the FBOV table. Offsets are relative to the
 # segment paragraph. Compile fragments under a common name to share one CS.
 # BCC normally emits fixups in reverse order per OMF data record. TASM
@@ -298,7 +300,9 @@ def overlay_objects(name):
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
-    0: {'_open_resources': 0x2a3, '_load_cd_data': 0x3ef, '_close_resources': 0x566,
+    0: {'_resource_125d': 0x125d, '_resource_fc7': 0xfc7, '_resource_1234': 0x1234,
+        '_resource_131c': 0x131c, '_resource_1342': 0x1342,
+        '_open_resources': 0x2a3, '_load_cd_data': 0x3ef, '_close_resources': 0x566,
         '_locate_resource': 0x6d2, '_read_far': 0xde2, '_resource_eof': 0x1082,
         '_resource_setbuf': 0x1187, '_strcpy': 0x5472,
         '_copy_tag': 0x132f, '_init_dac': 0x1356, '_stop_dac': 0x1384,
@@ -332,7 +336,8 @@ CODE = {
     1: {'_config_step': 0x6, '_change_language': 0x36b, '_list_languages': 0x49d},
     2: {'_cd_0001': 0x1, '_stop_cd': 0xe, '_cd_drive': 0x18, '_cd_play': 0x22,
         '_cd_pause': 0x106, '_cd_state': 0x11d, '_cd_015c': 0x15c, '_cd_busy': 0x2cb},
-    4: {'_open_sound_stream': 0xc43, '_close_sound_stream': 0xea5, '_read_sound_stream': 0xf77,
+    4: {'_video_noop': 0x2136, '_video_395e': 0x395e,
+        '_open_sound_stream': 0xc43, '_close_sound_stream': 0xea5, '_read_sound_stream': 0xf77,
         '_sound_stream_size': 0x1073, '_seek_sound_stream': 0x1097, '_stop_timer': 0x3f9a,
         '_setup_vga': 0x211c, '_capture_box': 0x538e, '_restore_box': 0x5dbe,
         '_copy_box': 0x48ea, '_present_page': 0x4d23, '_get_pixel': 0x5d5a,
@@ -364,23 +369,6 @@ CODE = {
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
 }
-DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
-        '_idle_ticks': 0x49a,
-        '_pick_background': 0x49c, '_level_state': 0x49e, '_speed_rating': 0x4a0,
-        '__stklen': 0x4a2, '_bin_color': 0x4a4, '_outline_style': 0x4a6, '_line_color': 0x4a8,
-        '_edit_cursor': 0x4aa, '_box_volume': 0x4ac, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
-        '_mode': 0x4b4, '_bin_mode': 0x4b6, '_backdrop_active': 0x4b8,
-        '_part_types': 0x4ba, '_level_number': 0x30d4,
-        '_text_color': 0x4550, '_text_background': 0x4551, '_text_mode': 0x4552, '_port_enabled': 0x4553,
-        '_port_left': 0x4554, '_port_right': 0x4556, '_port_top': 0x4558,
-        '_port_bottom': 0x455a, '_fill_style': 0x455c, '_fill_color': 0x455d,
-        '_pen_color': 0x455e, '_game_page': 0x4562, '_page_base': 0x4564, '_work_page': 0x4566,
-        '_third_page': 0x4560, '_color_mask': 0x4571, '_timer_ready': 0x51b2,
-        '_keyboard_ready': 0x5252, '_mouse_ready': 0x5824, '__argv': 0x612a,
-        '_draw_page': 0x4568, '_video_mode': 0x456d, '_screen_width': 0x4c3a, '_screen_height': 0x4c3c,
-        '_screen_rows': 0x4c42, '_solid_span': 0x502e, '_fast_pixel': 0x505e,
-        '_frame_bytes': 0x503a, '_cursor_ticks': 0x51b3,
-        '__nfile': 0x5ba4, '__heaplen': 0x5bd2}
 BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_path_buffer': 0x66c6, '_state_6716': 0x6716, '_pool_base': 0x6718,
        '_base_path': 0x671a, '_line_depth': 0x67a0, '_regions': 0x67a2,
@@ -607,7 +595,7 @@ def generate(work, image):
     alignment.update({segment_name(i): PARAGRAPH for i in range(31, 40)})
     reserve(work / 'ORDER.OBJ', order, alignment)
     # C0M defines the first 0x2a3 bytes of _TEXT and 0xa2 bytes of _DATA.
-    objects = ['ORDER', 'C0M', 'PREFIX']
+    objects = ['ORDER', 'C0M', 'PREFIX', 'RESDATA']
     specs = []
 
     def flush():
@@ -632,17 +620,25 @@ def generate(work, image):
                 specs.append((segment, cls, first-image.header-pos,
                               relative(before, pos-seg.base)))
             if obj == 'ctor2':
-                # __OvrSize ends at DS:5A36. CSTRINGS supplies the last
-                # 102 bytes of _DATA, including three range error messages.
-                specs.append(('_DATA', 'DATA', 0x6138-0x5a36, {'___xalloc': 0x5c3a-0x5a36}))
+                # Link the runtime data after __OvrSize and before CSTRINGS.
+                # Preserve the gaps between the corresponding _TEXT members.
+                cursor = UNITS[0][1][-1][2] - image.header
+                for member, address, size in runtime_data(work):
+                    if address is not None:
+                        if address != cursor:
+                            specs.append(('_TEXT', 'CODE', address-cursor, {}))
+                        cursor = address + size
+                    if specs:
+                        flush()
+                    objects.append(member)
+                specs.append(('_TEXT', 'CODE', STRING_SUPPORT[0][1]-image.header-cursor, {}))
             if obj == 'ovrman':
                 # Declare OVRINFO segments in load order before the first
                 # library module. TLINK appends _EXEINFO_ with the directory.
                 for part in ('_OVRDATA_', '_STUB_', '_EXTSEG_', '_EMSSEG_', '_VDISKSEG_'):
                     specs.append((part, 'OVRINFO', 0, {}))
             if obj == 'vqt':
-                # Reserve the graphics globals before the VQT callbacks.
-                specs.append(('_DATA', 'DATA', 0x58f8-0x42a0, {}))
+                objects.append('GFXDATA')
             if obj == 'vqtfile':
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
@@ -653,8 +649,7 @@ def generate(work, image):
                 for name in OVERLAYS.values():
                     objects.extend(f'/o {obj} /o-' for obj in overlay_objects(name))
             if obj == 'sound':
-                # Sound defaults and ID tables occupy DS:30D6..318B.
-                specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))
+                objects.extend(['GAMEVARS', 'PARTDEFS'])
             if obj == 'input':
                 # Last turn and the simulation constants precede the TIM string.
                 objects.append('RUNSTATE')
@@ -665,24 +660,17 @@ def generate(work, image):
             objects.append(obj.upper())
             pos = last-image.header
             labels = {k: v for k, v in labels.items() if k not in before}
-        # Leave space for the exception helpers in the three _TEXTC
-        # objects. Their _TEXT contributions arrive together at index 30.
-        end = STRING_SUPPORT[0][1] - image.header if i == 0 else seg.base + seg.end
+        # The remaining _TEXT space is supplied with the runtime data.
+        end = pos if i == 0 else seg.base + seg.end
         if pos != end or labels:
             specs.append((segment, cls, end-pos, relative(labels, pos-seg.base)))
         if i == 30:
             tail = image.segments[0].end - (STRING_SUPPORT[-1][2] - image.header)
             specs.append(('_TEXT', 'CODE', tail, {}))
-    # MAIN starts at DS:034C with the overlay buffer override.
+    # Borland's runtime BSS follows the application's globals.
     reserve(work / 'PREFIX.OBJ', [
-        ('_DATA', 'DATA', 0x34c-0xa2, relative(DATA, 0xa2)),
-        ('_BSS', 'BSS', 0x906c-0x61e2, relative(BSS, 0x61e2)),
+        ('_BSS', 'BSS', 0x8d54-0x61e2, relative(BSS, 0x61e2)),
     ])
-    # OVRUSER supplies the first startup and shutdown callbacks.
-    specs.append(('_INIT_', 'INITDATA', 0x30-6, {}))
-    specs.append(('_EXIT_', 'EXITDATA', 0xc-6, {}))
-    # Keep the final two runtime tables distinct for the FBOV directory.
-    specs.append(('_CVTSEG', 'DATA', 2, {}))
-    specs.append(('_SCNSEG', 'DATA', 6, {}))
-    flush()
+    if specs:
+        flush()
     return objects

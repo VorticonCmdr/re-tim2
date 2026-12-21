@@ -118,11 +118,12 @@ void draw_part(PartPtr p, int layer)
         part_types[p->type]->draw(p, layer);
 }
 
-void draw_belt(PartPtr p)
+void draw_belt(PartPtr p, int pass)
 {
     Belt *belt = p->buffer;
     int x1, y1, x2, y2;
 
+    (void)pass;
     if (belt->first && belt->last) {
         x1 = belt->ends[0].x - origin_x;
         y1 = belt->ends[0].y - origin_y;
@@ -139,12 +140,13 @@ void draw_belt(PartPtr p)
     }
 }
 
-void draw_rope(PartPtr p)
+void draw_rope(PartPtr p, int pass)
 {
     Rope *rope = p->ropes[0];
     int x1, y1, x2, y2, curved, slack;
     PartPtr a, b;
 
+    (void)pass;
     a = rope->first;
     if (a) {
         if ((b = a->connection.links[rope->first_slot]) == 0)
@@ -189,12 +191,13 @@ void draw_rope(PartPtr p)
     }
 }
 
-void draw_tiled_part(PartPtr p)
+void draw_tiled_part(PartPtr p, int pass)
 {
     int frames, start, x, y, dx, dy, count, i, flip;
     Rect r;
     int anim;
 
+    (void)pass;
     anim = part_anims[p->type];
     if (!anim)
         return;
