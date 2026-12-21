@@ -1,15 +1,7 @@
-/* DS:00A2. Resource manager filenames, language selection and setup. */
+/* DS:01B2. CD audio, resource files and setup. */
 #include "sound.h"
 
-char resource_archive[] = "RESOURCE.001";
-char resource_new[80] = "RESOURCE.NEW";
-char language_strings[] =
-    "SYSTEM.RES\0rt\0LANGUAGE\0.dat\0rb\0ENGLISH.DAT\0rb\0"
-    "SYSERR:  ENGLISH.DAT\n\0rt\0.NEW\0wt\0LANGUAGE\0LANGUAGE\0"
-    " language = %s\n\0.dat\0KEYBOARD.MAP\0CURSOR.RES\0cursors.bmp\0"
-    "*.DAT\0LANGUAGE.RES\0wt\0rb";
-
-/* DS:01B2. Multiple sound IDs can select the same physical track. */
+/* Multiple sound IDs can select the same physical track. */
 CDTrack cd_tracks[] = {
     {1001,  2}, {1007,  3}, {1002,  4}, {1003,  5},
     {1004,  6}, {1005,  7}, {1006,  8}, {1013,  9},

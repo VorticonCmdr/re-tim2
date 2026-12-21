@@ -44,6 +44,7 @@ UNITS = {
         ('ovrhalt', 0x67bc, 0x67f0),
         ('ovrhp', 0x67f0, 0x67f1),
     ]),
+    1: ('LANGUAGE', [('language', 0xf5f6, 0xfc31)]),
     2: ('CDAUDIO', [('cdaudio', 0xfc31, 0xff25)]),
     3: ('MSCDEX', [('mscdex', 0xff25, 0x101d6)]),
     7: ('TOGGLE', [('toggle', 0x1966a, 0x19766)]),
@@ -307,7 +308,6 @@ def overlay_objects(name):
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
-    1: {'_config_step': 0x6, '_change_language': 0x36b, '_list_languages': 0x49d},
     4: {'_video_noop': 0x2136, '_video_395e': 0x395e,
         '_open_sound_stream': 0xc43, '_close_sound_stream': 0xea5, '_read_sound_stream': 0xf77,
         '_sound_stream_size': 0x1073, '_seek_sound_stream': 0x1097, '_stop_timer': 0x3f9a,
@@ -340,7 +340,8 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
 }
-BSS = {'_cd_current': 0x61f0, '_cd_available': 0x61f2, '_cd_requested': 0x61f4,
+BSS = {'_language_archive': 0x61e2,
+       '_cd_current': 0x61f0, '_cd_available': 0x61f2, '_cd_requested': 0x61f4,
        '_cd_suspended': 0x61f6, '_cd_track': 0x61f8,
        '_cached_handle': 0x64dc, '_cached_resource': 0x64de, '_write_failed': 0x64e0,
        '_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_resource_files': 0x64e6,
@@ -630,7 +631,9 @@ def generate(work, image):
             objects.append(obj.upper())
             if obj == 'c0m':
                 # Startup defines the first 0xa2 bytes of _DATA.
-                objects.extend(['PREFIX', 'RESDATA'])
+                objects.append('PREFIX')
+            if obj == 'language':
+                objects.append('RESDATA')
             pos = last-image.header
             labels = {k: v for k, v in labels.items() if k not in before}
         # The remaining _TEXT space is supplied with the runtime data.

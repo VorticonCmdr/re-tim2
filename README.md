@@ -44,7 +44,7 @@ renames the output to `PARTIAL.EXE` inside the temporary directory.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
-and order of each relocation record across twenty-four complete code
+and order of each relocation record across twenty-five complete code
 segments, nine far data segments, the overlay information in 44D7
 and all of DGROUP in 45D5. For all 34 overlays (49 through 82) it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
@@ -64,6 +64,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | --- | --- | ---: | ---: |
 | src/resfile.c | 056A3–06754 | 36 | 4,274 |
 | src/audioapi.asm including alignment | 06755–067BB | 10 | 103 |
+| src/language.c | 0F5F6–0FC30 | 4 | 1,595 |
 | src/cdaudio.c | 0FC31–0FF24 | 8 | 756 |
 | src/mscdex.asm | 0FF25–101D5 | 10 | 689 |
 | src/toggle.c | 1966A–19765 | 2 | 252 |
@@ -206,13 +207,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/ignite.c (overlay 82) | 6E20C–6E334 | 1 | 297 |
 | src/gears.c (overlay 82) | 6E335–6E9AD | 9 | 1,657 |
 | src/lasers.c (overlay 82) | 6E9AE–6F921 | 16 | 3,956 |
-| **Game code segments, including tables** | | **1,292** | **292,483** |
+| **Game code segments, including tables** | | **1,296** | **294,078** |
 | Borland C0.ASM code | 05400–056A2 | | 675 |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB resident runtime | 067F1–0F5F5 | | 36,357 |
-| **Code segments including overlay and Borland runtimes** | | | **336,992** |
+| **Code segments including overlay and Borland runtimes** | | | **338,587** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -328,7 +329,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 82 ordered fixups | 6F922–6F9A3 | | 130 |
 | Overlay 82 alignment padding | 6F9A4–6F9CF | | 44 |
 | Borland C0.ASM startup data | 4B150–4B1F1 | | 162 |
-| src/resdata.c resource settings, strings and CD track map | 4B1F2–4B49B | | 682 |
+| src/language.c archive names and language strings | 4B1F2–4B301 | | 272 |
+| src/resdata.c resource settings, strings and CD track map | 4B302–4B49B | | 410 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -392,7 +394,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Application and runtime BSS | 51332–541BB | | 11,914 |
 | Stack alignment and initial stack | 541BC–5423F | | 132 |
 
-All 3,946 MZ relocation records and all 3,070 overlay fixups in the
+All 4,028 MZ relocation records and all 3,070 overlay fixups in the
 partial link match. After checking the set of sites, the verifier compares
 the entire MZ sequence with the corresponding records from the original
 4,206, including their order across segments. See the
@@ -423,8 +425,8 @@ then the code references resume. [The link order](tools/layout.py)
 preserves these boundaries while the initial segment declarations
 keep the load addresses fixed.
 
-The remaining code segments are 0A1F, 0ADD, 131D and 1358. Together
-they account for 39,631 bytes and 260 MZ relocations.
+The remaining code segments are 0ADD, 131D and 1358. Together
+they account for 38,036 bytes and 178 MZ relocations.
 
 ### Segment 0000 is complete
 
@@ -473,6 +475,37 @@ The second occurrences of `memcmp.cas`, `memcpy.cas`, `memset.cas` and
 The library symbols also distinguish `atol` at 3BFB from `atoi` at
 3C6B. All six conversions in the solution editor call `atol` and
 store the low word of the result.
+
+### Segment 0A1F is complete
+
+FBOV entry 1 spans 0A1F:0006–0640. All four routines in
+[language.c](src/language.c) compile together with the standard
+`bcc -c -mm -2 -O -G -Z` options. All 1,595 bytes at file offsets
+0F5F6–0FC30 and all 82 ordered MZ relocation records match. The
+segment SHA-256 is
+`abc4f6d71bdef49cb6b38a798fdd3e4b7ddade9b8a9f75fe0ca7e2220b8ec61b`.
+
+| Offset | Routine | Purpose |
+| --- | --- | --- |
+| 0006–01EF | `config_step` | Read the language setting during startup and handle fallback to English |
+| 01F0–036A | `save_language` | Rewrite the configuration through a temporary .NEW file |
+| 036B–049C | `change_language` | Switch archives, refresh the keyboard and cursors, reload messages and preserve guest status |
+| 049D–0640 | `list_languages` | Extract display names from SYSTEM.RES in each language pack and write LANGUAGE.RES |
+
+[Startup](src/startup.c) calls `config_step(1)` before resource
+initialization to load the system messages. [Game initialization](src/init.c)
+later calls `config_step(0)` to apply the selected language. Both paths
+use the archive name at DS:61E2. The same compilation unit supplies the
+272 initialized bytes at DS:00A2–01B1, including the default archive
+name, temporary filename buffer and strings.
+
+A standalone DOS test used copies of RESOURCE.CFG and all four installed
+language packs. It linked the recovered resource, keyboard and system
+message routines with substitutes for directory enumeration, cursor
+services, player state and memory management. The test skipped an invalid
+archive, listed all four name and filename pairs, switched among the
+languages and reloaded Spanish on startup. The saved configuration
+differed only in the language value.
 
 ### Segment 0A83 is complete
 
@@ -1421,7 +1454,7 @@ Two relocations adjust the handler at 405A:04F1 and the default hook at
 0000:13F0. The remaining 94 adjust the first word of each directory row.
 TLINK encodes those sites relative to 44F1 in ascending order. The
 [verifier](tools/rebuild.py) also follows the FBOV trailer's file pointer.
-The directory starts at file offset 4A310 in TIM2.EXE and 49B10 in the
+The directory starts at file offset 4A310 in TIM2.EXE and 49D10 in the
 current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
@@ -2774,8 +2807,8 @@ The base interface in `RESOURCE.001` omits widgets 29019–29021. All
 four installed language packs include them. The selector reads pairs
 of display names and filenames from `LANGUAGE.RES` starting at string
 15001. It wraps in both directions and requests a language change only
-if the final index differs from the original. The resident helpers at
-0A1F:049D and 0A1F:036B remain reserved in the partial link.
+if the final index differs from the original. The dialog calls [list_languages and
+change_language](src/language.c) at 0A1F:049D and 0A1F:036B.
 
 The 976-byte payload at 6C450–6C81F contains 876 code bytes including
 the 20-entry jump table, 42 ordered fixups for 41 far calls and one
@@ -2798,9 +2831,9 @@ The single routine in [sysres.c](src/sysres.c) matches from C with
 | --- | --- | --- |
 | 0000 | 0020 | `load_system_strings` |
 
-The original calls this loader at 0A1F:01E4 with `RESOURCE.001` and
-at 0A1F:0482 with the selected language archive. Both callers remain
-reserved in the partial link. A standalone `SYSTEM.RES` takes precedence.
+[The resident language routines](src/language.c) call this loader at
+0A1F:01E4 with `RESOURCE.001` and at 0A1F:0482 with the selected language
+archive. A standalone `SYSTEM.RES` takes precedence.
 Otherwise the loader scans the archive for the resource name, skips
 the remaining three bytes of its 13-byte field and reads a 32-bit size.
 

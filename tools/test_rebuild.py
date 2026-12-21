@@ -38,6 +38,7 @@ class LayoutTests(unittest.TestCase):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         for index, bounds, expected in [
             (0, (0, 0, 0xa1f6), (41462, 118)),
+            (1, (0x0a1f, 6, 0x641), (1595, 82)),
             (2, (0x0a83, 1, 0x2f5), (756, 10)),
             (3, (0x0ab2, 5, 0x2b6), (689, 0)),
             (7, (0x1426, 10, 0x106), (252, 1)),
@@ -135,6 +136,31 @@ class LayoutTests(unittest.TestCase):
                              (0x1376, 10), (0x137d, 11), (0x1384, 2), (0x138b, 12)]:
             self.assertEqual(linked[base+off:base+off+7],
                              pack('<BHBHB', 0xb8, command, 0xe8, 0x1392 - off - 6, 0xcb))
+
+    def test_language_selection(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        self.assertEqual(self.check_function_map(1, 4), {
+            6: 'CONFIG_STEP', 0x1f0: 'SAVE_LANGUAGE', 0x36b: 'CHANGE_LANGUAGE',
+            0x49d: 'LIST_LANGUAGES',
+        })
+        # find_config loads messages early, init_game applies the language later.
+        main = base + self.image.segments[8].base
+        for site, early in [(0x89e, 1), (0x327, 0)]:
+            self.assertEqual(unpack_from('<BBBHH', linked, main+site),
+                             (0x6a, early, 0x9a, 6, 0x0a1f))
+        code = base + self.image.segments[1].base
+        hotspots = [off for off, para in relocation_records(linked)
+                    if para == 0x0a1f and word(linked, code+off) == 0x422b]
+        self.assertEqual(hotspots, [0x46a, 0x44e, 0x424])
+        symbols = self.map_entries(83)
+        self.assertEqual([symbols[p] for p in (0xa2, 0xaf, 0xff, 0x61e2)],
+                         ['RESOURCE_ARCHIVE', 'RESOURCE_NEW', 'LANGUAGE_MARKER',
+                          'LANGUAGE_ARCHIVE'])
+        ds = base + self.image.segments[83].base
+        self.assertEqual(linked[ds+0xa2:ds+0x10a],
+                         b'RESOURCE.001\0' + b'RESOURCE.NEW'.ljust(80, b'\0') + b'SYSTEM.RES\0')
+        self.assertEqual(linked[ds+0x199:ds+0x1b2], b'*.DAT\0LANGUAGE.RES\0wt\0rb\0')
 
     def test_cd_audio(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
@@ -2762,7 +2788,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(unpack_from('<BHH', linked, payload+0x4f90+0x329), (0x9a, 0x2a, 76*8))
         self.assertEqual(unpack_from('<BHBH', linked, start+0x3a), (0x68, 76*8, 0x68, 0x20))
         self.assertEqual(sum(linked[start+p-3] == 0x9a for p in fixups), 41)
-        # Calls into the resident language helpers are still reserved in 0A1F.
+        # Calls into list_languages and change_language in resident segment 0A1F.
         self.assertEqual([word(linked, start+p-2) for p in fixups if word(linked, start+p) == 8],
                          [0x49d, 0x36b])
         table = unpack_from('<20H', linked, start+0x344)
@@ -2812,9 +2838,9 @@ class LayoutTests(unittest.TestCase):
             (0x9a, 0x43c4, 0), (0x9a, 0x3d77, 0), (0x9a, 0x4820, 0),
             (0x9a, 0x418e, 0), (0x9a, 0x43c4, 0), (0x9a, 0x4431, 0),
             (0x9a, 0x43c4, 0), (0x9a, 0x418e, 0), (0x9a, 0x130c, 0)])
-        # Both callers are in the still-reserved resident segment 0A1F.
-        for site, path in [(0xf7d4, 0xa2), (0xfa72, 0x61e2)]:
-            self.assertEqual(unpack_from('<BHBHH', self.image.data, site-3),
+        code = word(linked, 8) * 16 + self.image.segments[1].base
+        for site, path in [(0x1e4, 0xa2), (0x482, 0x61e2)]:
+            self.assertEqual(unpack_from('<BHBHH', linked, code+site-3),
                              (0x68, path, 0x9a, 0x20, 0x45b4))
 
     def test_system_strings_data(self):
@@ -3291,7 +3317,8 @@ class LayoutTests(unittest.TestCase):
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
-        for index, paragraph in [(0, 0), (2, 0x0a83), (8, 0x1436), (9, 0x1562), (10, 0x1a31),
+        for index, paragraph in [(0, 0), (1, 0x0a1f), (2, 0x0a83), (8, 0x1436),
+                                 (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
@@ -3312,6 +3339,7 @@ class LayoutTests(unittest.TestCase):
         base = word(linked, 8) * 16
         for index, paragraph, first, last in [
             (0, '0000', 0x5400, 0xf5f5),
+            (1, '0A1F', 0xf5f6, 0xfc30),
             (2, '0A83', 0xfc31, 0xff24),
             (3, '0AB2', 0xff25, 0x101d5),
             (7, '1426', 0x1966a, 0x19765),
