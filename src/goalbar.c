@@ -1,4 +1,5 @@
 /* 226E:0004. Goal strip and two-player scoreboard. */
+#include "profesor.h"
 #include "turns.h"
 
 extern WidgetClass far widget_types[];
@@ -133,7 +134,6 @@ extern char level_goal[400];
 extern int editing_goal, state_6716, turn, level_state, mode_flag;
 extern int work_page, page_base, system_font, mouse_visible, restrict_mouse;
 
-void show_level_text(int);
 void mouse_rect(int, int, int, int);
 void hide_cursor(void);
 int show_cursor(int);
@@ -156,7 +156,7 @@ int edit_goal(int force)
     if (!force && w && state_6716 != 6 && (buttons & 2) && OVER_GOAL(w) &&
         level_number <= 5000 && mode != 1 && mode != 6 && mode != 8 &&
         !(tool & 0x8000) && !capture) {
-        show_level_text(turn + 5000);
+        play_voice(turn + 5000);
         buttons = 0;
     }
     if ((mode != 1 && mode != 6) || (tool & 0x8000))

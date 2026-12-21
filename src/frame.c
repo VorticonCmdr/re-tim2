@@ -1,4 +1,5 @@
 /* 1562:0767. End-of-frame audio, keyboard pause and cursor restore. */
+#include "profesor.h"
 #include "sound.h"
 #include "field.h"
 
@@ -6,7 +7,6 @@ extern int quit_requested, timer_paused;
 void shutdown(int);
 void ov66_20(char *);
 int cd_state(int);
-int ov63_3e(void);
 void cd_015c(int);
 int show_cursor(int);
 void hide_cursor(void);
@@ -23,7 +23,7 @@ void finish_frame(int update)
     if (level_number <= 5000 && ((buttons | other_buttons) & 2) &&
         sound_state(3000, -2))
         reset_stream();
-    if (cd_state(-2) && !ov63_3e() && !stream_active(0)) {
+    if (cd_state(-2) && !professor_loaded() && !stream_active(0)) {
         cd_state(0);
         sound_state(0, 0);
         sound_state(1000, 0);

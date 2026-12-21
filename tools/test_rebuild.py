@@ -1967,6 +1967,71 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 62)
                 linked[start+offset] ^= 1
 
+    def test_professor_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(63, CODE)
+        self.assertEqual(check_segment(self.image, linked, 63), (77, 0))
+        self.assertEqual(check_overlay(self.image, linked, 63), (2653, 85, 25))
+        stub = word(linked, 8) * 16 + 0x456b0
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (53312, 2653, 170, 9))
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(entries, [0x857, 0x640, 0x319, 0x1fa, 0x7ee, 0x772, 0x1e0, 0x12a, 0])
+        names = self.map_entries(63)
+        self.assertEqual([names[pos] for pos in entries], [
+            'LOAD_VOICE', 'FINISH_VOICE', 'PROFESSOR_EVENT', 'DRAW_PROFESSOR',
+            'STOP_PROFESSOR', 'PLAY_VOICE', 'PROFESSOR_LOADED', 'CLOSE_PROFESSOR',
+            'OPEN_PROFESSOR'])
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        fixups = unpack_from('<85H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[63].fixups)
+        # The widget stores the resident draw and event pointers.
+        self.assertEqual([p for p in fixups if code[p-3] != 0x9a], [0x105, 0xf9])
+        for pos, field, slot in [(0xf9, 0x1c, 0x2f), (0x105, 0x20, 0x2a)]:
+            self.assertEqual(unpack_from('<H3xBH', code, pos), (63*8, field, slot))
+        # Direct calls within the overlay bypass the stubs.
+        for slot, calls in [(0, (0xc5, 0x3ad, 0x67d, 0x780)), (1, (0x4d3, 0x500)),
+                            (2, (0x120, 0x286)), (5, (0x3f3, 0x6bd))]:
+            for pos in calls:
+                self.assertEqual(code[pos-2:pos+1], b'\x90\x0e\xe8')
+                self.assertEqual(pos + 3 + unpack_from('<h', code, pos+1)[0], entries[slot])
+
+    def test_professor_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('professor data', 0x4e882, 0x4e9ba)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual([symbols[p] for p in (0x3732, 0x3734, 0x3736, 0x374c, 0x376c, 0x3786)],
+                         ['ELAPSED_TICKS', 'HAS_VOICE', 'SPEECH_TAGS', 'MOUTH_TAGS',
+                          'IDLE_TAGS', 'VOICE_NAMES'])
+        self.assertEqual(unpack_from('<HH', linked, ds+0x3732), (0xffff, 1))
+        self.assertEqual(unpack_from('<11H', linked, ds+0x3736),
+                         (5, 25, 7, 10, 49, 52, 55, 70, 60, 61, 172))
+        self.assertEqual(unpack_from('<16H', linked, ds+0x374c),
+                         (27, 34, 30, 33, 35, 37, 26, 31, 38, 28, 40, 39, 29, 36, 32, 27))
+        self.assertEqual(unpack_from('<13H', linked, ds+0x376c),
+                         (32, 32, 33, 34, 31, 15, 19, 30, 22, 23, 25, 26, 27))
+        files = unpack_from('<23H', linked, ds+0x3786)
+        self.assertEqual(files[:8] + files[19:], (0,)*12)
+        self.assertEqual([linked[ds+p:ds+0x3824].split(b'\0')[0] for p in files[8:19]],
+                         [b'PROFESOR.VOC', b'HELP.VOC', b'GOALS.VOC'] +
+                         [f'HINT{i}.VOC'.encode() for i in range(1, 9)])
+        self.assertEqual(linked[ds+0x3824:ds+0x386a],
+                         b'PROFAMBT.ANM\0PROFSPCH.ANM\0PROFESR1.BMP\0PROFESR2.BMP\0'
+                         b'PROFESR3.BMP\0\0rb\0\0')
+
+    def test_professor_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 53312
+        for region, offset in [('code', 0xf9), ('code', 0x105), ('code', 2652),
+                               ('fixups', 2653), ('padding', 2847)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 63 ' + region):
+                    check_overlay(self.image, linked, 63)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2067,6 +2132,7 @@ class LayoutTests(unittest.TestCase):
             (60, '455D', 0x4a9d0, 0x4aa2b),
             (61, '4563', 0x4aa30, 0x4aa72),
             (62, '4568', 0x4aa80, 0x4aaa9),
+            (63, '456B', 0x4aab0, 0x4aafc),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

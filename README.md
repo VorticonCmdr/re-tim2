@@ -26,7 +26,8 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E, 4552, 4555, 4559, 455D, 4563 and 4568 add `-Y` for overlay callbacks.
+4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568 and 456B add `-Y` for
+overlay callbacks.
 The parts bin, file dialog and music box also use `-a1` for byte alignment.
 The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
@@ -41,7 +42,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 62 it checks the
+and the frame data in DGROUP. For overlays 49 through 63 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -169,12 +170,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/help.c (overlay 60) | 5EC50–5FED6 | 12 | 4,743 |
 | src/progpart.c (overlay 61) | 60060–61067 | 7 | 4,104 |
 | src/htlock.c (overlay 62) | 61150–6126B | 2 | 284 |
-| **Game code segments, including tables** | | **1,024** | **230,888** |
+| src/profesor.c (overlay 63) | 61290–61CEC | 9 | 2,653 |
+| **Game code segments, including tables** | | **1,033** | **233,541** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **239,077** |
+| **Code segments including overlay and string runtimes** | | | **241,730** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -231,6 +233,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 62 resident stub and entry table | 4AA80–4AAA9 | | 42 |
 | Overlay 62 ordered fixups | 6126C–6128B | | 32 |
 | Overlay 62 alignment padding | 6128C–6128F | | 4 |
+| Overlay 63 resident stub and entry table | 4AAB0–4AAFC | | 77 |
+| Overlay 63 ordered fixups | 61CED–61D96 | | 170 |
+| Overlay 63 alignment padding | 61D97–61DAF | | 25 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -250,6 +255,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/help.c tutorial state, tab order and literals | 4E6C2–4E721 | | 96 |
 | src/progpart.c colors, characters, slider values, tab order, literals and alignment | 4E722–4E869 | | 328 |
 | src/htlock.c result, tab order, filename and alignment | 4E86A–4E881 | | 24 |
+| src/profesor.c timer, voice flag, animation tags, filename table and literals | 4E882–4E9B9 | | 312 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -268,7 +274,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 1,446 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 1,531 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1206,8 +1212,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 53,312 bytes of payload for overlays
-49 through 62. Overlays 63 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 56,160 bytes of payload for overlays
+49 through 63. Overlays 64 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -1950,6 +1956,51 @@ The payload SHA-256 is
 An isolated DOSBox-X probe exercised both routines with simulated
 external calls. It checked load failure, widget setup, all four buttons,
 cancellation, ignored events and the order of cleanup and actions.
+
+### Segment 456B is complete
+
+FBOV row 63 describes a 77-byte resident stub at 456B:0000–004C.
+All nine routines in [profesor.c](src/profesor.c) match with
+`bcc -c -mm -2 -O -G -Z -Y`. The source uses C throughout, including
+Borland's `__abs__` intrinsic. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0048 | `open_professor` |
+| 012A | 0043 | `close_professor` |
+| 01E0 | 003E | `professor_loaded` |
+| 01FA | 002F | `draw_professor` |
+| 0319 | 002A | `professor_event` |
+| 0640 | 0025 | `finish_voice` |
+| 0772 | 0039 | `play_voice` |
+| 07EE | 0034 | `stop_professor` |
+| 0857 | 0020 | `load_voice` |
+
+Help widget 23106 displays the Professor. During speech the widget
+draws separate body and mouth frames from `PROFSPCH.ANM`. The event
+handler converts the 11,025 Hz stream position to 60 Hz ticks and
+uses the change since the previous update to anticipate the next pose.
+The idle sequence uses `PROFAMBT.ANM`.
+
+The voice ID divided by 500 selects a CD filename. The remainder
+indexes a table of 32-bit file offsets after a 16-bit count. Each
+record holds a byte count for the cues, the cues themselves, a stream
+length and the audio. Four Help recordings (4563, 4584, 4587 and 4606)
+continue with 4684 through 4687 respectively. The goal bar calls
+`play_voice` directly with 5000 plus the turn number.
+
+The 312 bytes at DS:3732–3869 include the timer and voice defaults,
+11 speech tags, 16 mouth tags, 13 idle tags, 23 filename pointers and
+the string literals. The 2,848-byte payload at 61290–61DAF contains
+2,653 bytes of code, 85 ordered fixups and 25 alignment bytes. The
+fixups cover 83 far calls and two widget callbacks. The payload
+SHA-256 is
+`02b8a8b40605508e19e79d24beacc7388fc0fa0a625be29864f08c1f637ae421`.
+
+An isolated DOSBox-X probe exercised all nine routines with the local
+CD's `HELP.VOC` and simulated graphics and audio output. It checked
+cue decoding, stream offsets and lengths, the transition from 4563
+to 4684, idle animation, replay, interruption and cleanup.
 
 ### Extending the build
 

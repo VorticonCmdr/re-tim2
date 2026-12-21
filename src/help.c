@@ -1,4 +1,5 @@
 /* Overlay 60. Context help and the Professor's puzzle tutorial. */
+#include "profesor.h"
 #include "iface.h"
 #include "panel.h"
 #include "sound.h"
@@ -41,9 +42,6 @@ PartPtr pick_part(PartPtr);
 void show_part_info(void);
 void show_music_box(void);
 int file_dialog(int);
-void ov63_34(void);
-int ov63_43(void);
-void ov63_48(int, int);
 int ov64_75(void);
 int ov65_4d(void);
 void ov65_52(void);
@@ -143,7 +141,7 @@ void show_help(int topic)
         release_strings(10000);
         release_strings(8000);
         unload_interface(0, level_number);
-        while (ov63_43() && !topic)
+        while (close_professor() && !topic)
             ;
     }
     poll_input();
@@ -173,7 +171,7 @@ void show_help(int topic)
 #define CHOOSE_SOUND() \
     disable_group(level_number); \
     close_dialog(HELP_BOX, 1, 0); \
-    ov63_34(); \
+    stop_professor(); \
     show_music_box(); \
     RESTORE_HELP()
 
@@ -493,7 +491,7 @@ void setup_help(register int topic)
         clear_widget_flags(PAGE_UP, DISABLED);
         clear_widget_flags(PAGE_DOWN, DISABLED);
     }
-    ov63_48(VOICE, help_voice);
+    open_professor(VOICE, help_voice);
 }
 
 void pick_help_topic(void)

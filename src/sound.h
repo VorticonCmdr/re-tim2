@@ -21,5 +21,6 @@ int stream_active(int);
 int stream_load(int, int);
 int stream_play(int, int, int);
 long stream_position(void);
+int stream_range(char far *, long, long);
 
 #endif

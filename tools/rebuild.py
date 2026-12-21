@@ -266,6 +266,8 @@ def check(work, image):
         ('programmable part data', 0x4e722, 0x4e86a),
         ('hint and lock stub', 0x4aa80, 0x4aaaa),
         ('hint and lock data', 0x4e86a, 0x4e882),
+        ('professor stub', 0x4aab0, 0x4aafd),
+        ('professor data', 0x4e882, 0x4e9ba),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

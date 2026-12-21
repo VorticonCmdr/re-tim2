@@ -280,7 +280,8 @@ UNITS = {
 
 OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ', 56: 'MUSICBOX', 57: 'SOLVED',
-            58: 'GRAVITY', 59: 'INFO', 60: 'HELP', 61: 'PROGPART', 62: 'HTLOCK'}
+            58: 'GRAVITY', 59: 'INFO', 60: 'HELP', 61: 'PROGPART', 62: 'HTLOCK',
+            63: 'PROFESOR'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -346,8 +347,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    63: {'_ov63_34': 0x34, '_show_level_text': 0x39, '_ov63_3e': 0x3e,
-         '_ov63_43': 0x43, '_ov63_48': 0x48},
     64: {'_ov64_70': 0x70, '_ov64_75': 0x75, '_ov64_89': 0x89},
     65: {'_ov65_48': 0x48, '_ov65_4d': 0x4d, '_ov65_52': 0x52, '_ov65_57': 0x57,
          '_ov65_5c': 0x5c, '_ov65_61': 0x61, '_show_hint_box': 0x70},
@@ -379,7 +378,6 @@ DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
         '_edit_cursor': 0x4aa, '_box_volume': 0x4ac, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
         '_mode': 0x4b4, '_bin_mode': 0x4b6, '_mode_flag': 0x4b8,
         '_part_types': 0x4ba, '_level_number': 0x30d4,
-        '_elapsed_ticks': 0x3732, '_has_voice': 0x3734,
         '_text_color': 0x4550, '_text_mode': 0x4552, '_port_enabled': 0x4553,
         '_port_left': 0x4554, '_port_right': 0x4556, '_port_top': 0x4558,
         '_port_bottom': 0x455a, '_fill_style': 0x455c, '_fill_color': 0x455d,
@@ -473,6 +471,13 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_shot_count': 0x782a, '_frame_step': 0x782c, '_choice_type': 0x782e,
        '_choice_part': 0x7830, '_choice_font': 0x7834, '_choice_color': 0x7836,
        '_choice_char': 0x7838, '_htlock_group': 0x783a,
+       '_voice_path': 0x783c, '_professor_refs': 0x7850, '_speech_frame': 0x7852,
+       '_mouth_frame': 0x7854, '_idle_frame': 0x7856, '_idle_choice': 0x7858,
+       '_speech_anim': 0x785a, '_idle_anim': 0x785c, '_voice_step': 0x785e,
+       '_voice_id': 0x7860, '_voice_chain': 0x7862, '_voice_playing': 0x7864,
+       '_voice_ticks': 0x7866, '_voice_cues': 0x786a, '_next_cue': 0x786e,
+       '_voice_delay': 0x7872, '_voice_file': 0x7874, '_voice_start': 0x7876,
+       '_voice_length': 0x787a,
        '_widget': 0x7a7f,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
@@ -614,11 +619,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:3731.
+                # The overlay data runs from DS:31E6 through DS:3869.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3732, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x386a, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))
