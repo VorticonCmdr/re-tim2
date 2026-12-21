@@ -1,20 +1,62 @@
 import initWasm, {
+  apply_selected_action,
+  cancel_drag,
+  export_current_lev,
+  export_draft,
+  get_overlay_json,
+  get_part_catalog_json,
+  get_puzzle_catalog_json,
+  get_ui_state_json,
+  import_draft,
   import_level_file,
+  load_puzzle,
   notify_cd_track_ended,
+  open_help,
+  open_music_box,
+  place_from_bin_at,
+  place_workshop_part_at,
+  pointer_down,
+  pointer_move,
+  pointer_up,
+  rec_play_bytes,
+  rec_play_resource,
+  rec_start,
+  rec_stop_export,
+  rec_stop_playback,
+  redo,
+  render_part_icon_rgba,
+  reset_puzzle,
+  set_enhanced_mode,
+  set_env_param,
+  set_input_blocked,
+  set_music_volume,
+  set_paused,
+  set_sfx_volume,
+  set_sim_speed,
   set_sound_enabled,
+  set_view_transform,
+  start_bin_drag,
   start_game,
+  step_once,
   switch_language_data,
+  toggle_background,
+  toggle_hints,
+  toggle_pick_background,
   trigger_action,
+  undo,
 } from "./pkg/tim2_web.js";
+import { EnhancedUI } from "./enhanced_ui";
 
 const overlay = document.getElementById("loading-overlay") as HTMLDivElement;
 const progressFill = document.getElementById("progress-fill") as HTMLDivElement;
 const progressStatus = document.getElementById("progress-status") as HTMLDivElement;
 const canvas = document.getElementById("tim2-canvas") as HTMLCanvasElement;
 const canvasFrame = document.getElementById("canvas-frame") as HTMLDivElement;
+const overlayCanvas = document.getElementById("tim2-overlay") as HTMLCanvasElement;
 const langSelect = document.getElementById("lang-select") as HTMLSelectElement;
 const btnAudio = document.getElementById("btn-audio") as HTMLButtonElement;
 const btnFullscreen = document.getElementById("btn-fullscreen") as HTMLButtonElement;
+let enhancedUI: EnhancedUI | null = null;
 
 // Web Audio API engine for original 8-bit unsigned 11025 Hz SX_*.RAW sound effects.
 // Includes AudioBuffer caching, DC-offset removal + 2ms fade ramps (no clicks/pops),
@@ -472,6 +514,57 @@ async function boot() {
         throw err;
       }
     }
+
+    // Initialize Enhanced Mode UI controller after the engine is live.
+    enhancedUI = new EnhancedUI(
+      {
+        set_enhanced_mode,
+        set_input_blocked,
+        set_sim_speed,
+        set_paused,
+        step_once,
+        undo,
+        redo,
+        reset_puzzle,
+        load_puzzle,
+        start_bin_drag,
+        place_from_bin_at,
+        place_workshop_part_at,
+        apply_selected_action,
+        cancel_drag,
+        set_view_transform,
+        pointer_move,
+        pointer_down,
+        pointer_up,
+        get_ui_state_json,
+        get_overlay_json,
+        get_puzzle_catalog_json,
+        get_part_catalog_json,
+        render_part_icon_rgba,
+        export_draft,
+        import_draft,
+        export_current_lev,
+        rec_start,
+        rec_stop_export,
+        rec_play_resource,
+        rec_play_bytes,
+        rec_stop_playback,
+        set_music_volume,
+        set_sfx_volume,
+        set_env_param,
+        toggle_hints,
+        toggle_background,
+        toggle_pick_background,
+        open_music_box,
+        open_help,
+        trigger_action,
+        set_sound_enabled,
+        import_level_file,
+      },
+      canvas,
+      canvasFrame,
+      overlayCanvas
+    );
   } catch (err: any) {
     overlay.classList.remove("hidden");
     progressStatus.textContent = `Error: ${err?.message || err}`;
@@ -485,8 +578,12 @@ document.getElementById("btn-menu")?.addEventListener("click", () => {
   canvas.focus();
 });
 document.getElementById("btn-picker")?.addEventListener("click", () => {
-  trigger_action("picker");
-  canvas.focus();
+  if (enhancedUI) {
+    enhancedUI.handlePuzzlesButton();
+  } else {
+    trigger_action("picker");
+    canvas.focus();
+  }
 });
 document.getElementById("btn-workshop")?.addEventListener("click", () => {
   trigger_action("workshop");
@@ -500,6 +597,7 @@ document.getElementById("btn-run")?.addEventListener("click", () => {
 btnAudio.addEventListener("click", () => {
   audioEnabled = !audioEnabled;
   set_sound_enabled(audioEnabled);
+  enhancedUI?.setSoundEnabledFromOutside(audioEnabled);
   btnAudio.textContent = audioEnabled ? "SFX: On" : "SFX: Off";
   canvas.focus();
 });
@@ -520,6 +618,7 @@ btnFullscreen.addEventListener("click", () => {
     const data = new Uint8Array(await resp.arrayBuffer());
     switch_language_data(filename, data);
     langSelect.value = filename;
+    setTimeout(() => enhancedUI?.refreshCatalog(), 200);
   } catch (err) {
     console.error("Failed to switch language:", err);
   }
@@ -532,6 +631,7 @@ langSelect.addEventListener("change", async () => {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = new Uint8Array(await resp.arrayBuffer());
     switch_language_data(filename, data);
+    setTimeout(() => enhancedUI?.refreshCatalog(), 200);
     canvas.focus();
   } catch (err) {
     console.error("Failed to switch language:", err);

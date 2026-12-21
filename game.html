@@ -2,26 +2,34 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>The Incredible Machine 2 — Web Port</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/web/style.css" />
   </head>
-  <body>
+  <body class="mode-enhanced">
     <div class="shell">
       <header class="topbar">
         <div class="brand">
           <span class="dot"></span>
           <strong>The Incredible Machine 2</strong>
-          <span class="tag">Rust / WASM / Bevy</span>
+          <div class="mode-switch" role="group" aria-label="UI Mode">
+            <button id="mode-classic" type="button" title="Original 1994 DOS 4:3 interface">Classic 1994</button>
+            <button id="mode-enhanced" type="button" class="active" title="Full-viewport Enhanced QoL interface">Enhanced</button>
+          </div>
         </div>
         <div class="controls">
           <button id="btn-menu" type="button" title="Main Menu (Esc)">Menu</button>
           <button id="btn-picker" type="button" title="Browse all 206 puzzles">Puzzles</button>
           <button id="btn-workshop" type="button" title="Freeform Sandbox">Workshop</button>
-          <button id="btn-run" type="button" class="accent" title="Run / Stop (Space)">Go / Stop</button>
+          <button id="btn-run" type="button" class="accent classic-only" title="Run / Stop (Space)">Go / Stop</button>
+          <button id="enh-btn-replay" type="button" class="enh-only" title="Replays (.REC) & Share Links">Replays &amp; Share</button>
+          <div class="audio-anchor enh-only">
+            <button id="enh-btn-audio-pop" type="button" title="SFX & Music Volume Mixer">Audio</button>
+            <div id="enh-audio-popover" class="popover hidden"></div>
+          </div>
           <label class="lang-wrap" title="Switch original .DAT language archive">
             <span>Lang</span>
             <select id="lang-select">
@@ -31,30 +39,93 @@
               <option value="SPANISH.DAT">Español</option>
             </select>
           </label>
-          <button id="btn-audio" type="button" title="Toggle Sound Effects">SFX: On</button>
+          <button id="btn-audio" type="button" class="classic-only" title="Toggle Sound Effects">SFX: On</button>
           <button id="btn-fullscreen" type="button" title="Toggle Fullscreen">Fullscreen</button>
         </div>
       </header>
 
-      <main class="stage">
-        <div class="canvas-frame" id="canvas-frame">
-          <canvas id="tim2-canvas" width="640" height="480" tabindex="0"></canvas>
-          <div id="loading-overlay" class="overlay">
-            <div class="loader-card">
-              <h1>Loading Original TIM2 Archives…</h1>
-              <p class="subtitle">
-                Fetching unmodified DOS files directly from <code>/game/</code> (zero pre-extraction)
-              </p>
-              <div class="progress-bar">
-                <div id="progress-fill" class="progress-fill"></div>
+      <!-- Enhanced Playfield Header: Goal + Simulation Controls -->
+      <section id="enh-playbar" class="enh-playbar enh-only hidden">
+        <div class="goal-strip">
+          <div class="goal-nav">
+            <button id="enh-btn-prev" type="button" class="sm-btn" title="Previous Puzzle ([)">‹</button>
+            <strong id="enh-goal-title">#1: Loading…</strong>
+            <button id="enh-btn-next" type="button" class="sm-btn" title="Next Puzzle (])">›</button>
+          </div>
+          <span id="enh-goal-desc" class="goal-desc"></span>
+          <div id="enh-goal-badges" class="goal-badges"></div>
+          <span id="enh-status-chip" class="status-chip hidden"></span>
+        </div>
+        <div class="sim-strip">
+          <div class="sim-group">
+            <button id="enh-btn-run" type="button" class="accent" title="Run / Stop (Space)">▶ Go</button>
+            <button id="enh-btn-pause" type="button" disabled title="Pause / Resume (P)">Pause</button>
+            <button id="enh-btn-step" type="button" title="Single-Frame Step (.)">Step</button>
+            <select id="enh-speed" title="Simulation Speed">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+            </select>
+          </div>
+          <div class="sim-group">
+            <button id="enh-btn-undo" type="button" disabled title="Undo (Cmd/Ctrl+Z)">↶ Undo</button>
+            <button id="enh-btn-redo" type="button" disabled title="Redo (Cmd/Ctrl+Shift+Z)">↷ Redo</button>
+            <button id="enh-btn-reset" type="button" title="Reset Puzzle (R)">Reset</button>
+          </div>
+          <div class="sim-group">
+            <button id="enh-btn-trails" type="button" class="toggle active" title="Show previous-run ghost trails">Trails</button>
+            <button id="enh-btn-zones" type="button" class="toggle" title="Show air, laser, heat, vision & power zones">Zones</button>
+            <button id="enh-btn-grid" type="button" class="toggle" title="Toggle 8px / 16px alignment grid">Grid</button>
+            <button id="enh-btn-cb" type="button" class="toggle" title="Colorblind laser & plug badges">CB</button>
+            <button id="enh-btn-hints" type="button" class="toggle" title="Toggle Hints (H)">Hints</button>
+            <button id="enh-btn-bg" type="button" class="toggle active" title="Toggle Scenery Background">BG</button>
+          </div>
+          <div class="sim-group zoom-group">
+            <button id="enh-zoom-out" type="button" class="sm-btn" title="Zoom Out">−</button>
+            <button id="enh-zoom-label" type="button" class="sm-btn zoom-label" title="Reset Zoom (100%)">100%</button>
+            <button id="enh-zoom-in" type="button" class="sm-btn" title="Zoom In">+</button>
+            <button id="enh-btn-dock" type="button" class="toggle active" title="Toggle Parts Dock">Bin</button>
+          </div>
+        </div>
+      </section>
+
+      <main class="workspace">
+        <div class="stage">
+          <div class="canvas-frame" id="canvas-frame">
+            <canvas id="tim2-canvas" width="640" height="480" tabindex="0"></canvas>
+            <canvas id="tim2-overlay" class="playfield-overlay enh-only"></canvas>
+            <div id="enh-floating-toolbar" class="floating-toolbar enh-only hidden"></div>
+            <div id="enh-draft-banner" class="draft-banner enh-only hidden">
+              <span>Saved WIP draft found for this puzzle.</span>
+              <button id="enh-draft-restore" type="button" class="accent sm-btn">Restore</button>
+              <button id="enh-draft-discard" type="button" class="sm-btn">Discard</button>
+            </div>
+            <div id="loading-overlay" class="overlay">
+              <div class="loader-card">
+                <h1>Loading Original TIM2 Archives…</h1>
+                <p class="subtitle">
+                  Fetching unmodified DOS files directly from <code>/game/</code> (zero pre-extraction)
+                </p>
+                <div class="progress-bar">
+                  <div id="progress-fill" class="progress-fill"></div>
+                </div>
+                <div id="progress-status" class="progress-status">Initializing…</div>
               </div>
-              <div id="progress-status" class="progress-status">Initializing…</div>
             </div>
           </div>
         </div>
+
+        <aside id="enh-dock" class="enh-dock enh-only hidden">
+          <div class="dock-hdr">
+            <strong id="enh-dock-title">Parts Bin</strong>
+          </div>
+          <div id="enh-dock-body" class="dock-body"></div>
+        </aside>
       </main>
 
-      <footer class="footer">
+      <footer class="footer classic-only">
         <span><code>Space</code> Go / Stop</span>
         <span><code>R</code> Reset</span>
         <span><code>H</code> Hints</span>
@@ -65,6 +136,14 @@
         <span><code>Esc</code> Menu</span>
       </footer>
     </div>
+
+    <!-- Enhanced Modals, Drawers & Floating Helpers -->
+    <div id="enh-puzzle-browser" class="modal-backdrop enh-only hidden"></div>
+    <div id="enh-replay-drawer" class="modal-backdrop enh-only hidden"></div>
+    <div id="enh-part-tooltip" class="part-tooltip enh-only hidden"></div>
+    <div id="enh-drag-ghost" class="drag-ghost enh-only hidden"></div>
+    <div id="enh-toast" class="toast enh-only hidden"></div>
+
     <script type="module" src="/web/main.ts"></script>
   </body>
 </html>
