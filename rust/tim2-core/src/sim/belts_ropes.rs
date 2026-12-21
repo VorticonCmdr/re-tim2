@@ -521,13 +521,15 @@ pub fn update_all_belts_and_ropes(world: &mut SimWorld) {
         .chain(world.dynamic_ids.iter())
         .copied()
         .collect();
-    for &id in &ids {
-        let ptype = match world.part(id) {
-            Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
-            _ => continue,
-        };
-        if ptype == 7 {
-            orient_pulley(world, id);
+    if !world.running {
+        for &id in &ids {
+            let ptype = match world.part(id) {
+                Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
+                _ => continue,
+            };
+            if ptype == 7 {
+                orient_pulley(world, id);
+            }
         }
     }
     for id in ids {

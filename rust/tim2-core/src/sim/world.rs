@@ -427,6 +427,41 @@ impl SimWorld {
         out
     }
 
+    /// Refresh runtime `size` (and `extent`/`default_size` for animated types) matching `src/clone.c:size_part`.
+    pub fn refresh_part_size(&mut self, id: PartId) {
+        let (ptype, frame) = match self.part(id) {
+            Some(p) => (p.part_type, p.frame),
+            None => return,
+        };
+        match ptype {
+            8 | 10 | 76 => {
+                if let Some(p) = self.part_mut(id) {
+                    p.size = (0, 0);
+                    p.extent = (0, 0);
+                }
+            }
+            1 | 2 | 5 | 46 | 48 | 56 | 60 | 82 | 83 | 84 | 85 | 97 | 99 | 100 | 101 | 102
+            | 111 | 112 | 113 | 118 | 121 | 122 | 123 | 124 | 125 | 126 | 127 | 203 | 205
+            | 271 | 280 => {}
+            4 | 7 | 57 | 58 | 71 | 88 => {
+                if let Some((_, _, w, h)) = self.anim_frame_bounds(ptype, frame) {
+                    if let Some(p) = self.part_mut(id) {
+                        p.size = (w, h);
+                        p.extent = (w, h);
+                        p.default_size = (w, h);
+                    }
+                }
+            }
+            _ => {
+                if let Some((_, _, w, h)) = self.anim_frame_bounds(ptype, frame) {
+                    if let Some(p) = self.part_mut(id) {
+                        p.size = (w, h);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn find_in_box(
         &self,
         exclude: Option<PartId>,
@@ -452,12 +487,16 @@ impl SimWorld {
                 if matches!(p.part_type, 8 | 10 | 76 | 49) {
                     continue;
                 }
-                let (px0, py0, px1, py1) = p.bounds();
+                let px0 = p.pos.0;
+                let py0 = p.pos.1;
+                let px1 = px0 + p.default_size.0;
+                let py1 = py0 + p.default_size.1;
                 if px0 < x1 && px1 > x0 && py0 < y1 && py1 > y0 {
                     out.push(id);
                 }
             }
         }
+        out.reverse();
         out
     }
 

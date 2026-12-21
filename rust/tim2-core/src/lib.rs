@@ -4077,10 +4077,14 @@ mod tests {
                 .expect("rope first endpoint");
             let dp = engine.world.part(detached_id).unwrap();
             assert_eq!(dp.part_type, 72);
-            let expected_anchor = if flipped { (2, 7) } else { (13, 7) };
+            assert_eq!(
+                dp.frame, 1,
+                "detached type 72 (flipped={flipped}) must step once on its spawn tick (src/motion.asm:3164)"
+            );
+            let expected_anchor = if flipped { (2, 6) } else { (13, 6) };
             assert_eq!(
                 dp.anchors[0], expected_anchor,
-                "detached type 72 (flipped={flipped}) must have reset anchor {expected_anchor:?}"
+                "detached type 72 (flipped={flipped}) must have stepped anchor {expected_anchor:?}"
             );
             let rope_end = engine
                 .world
@@ -4319,6 +4323,183 @@ mod tests {
                 cl - qr == sep_x.abs()
             },
             "find_neighbors separation_x={sep_x} mismatch against live limits"
+        );
+    }
+
+    #[test]
+    fn trap_door_73_uses_inclusive_find_neighbors_for_flush_ball() {
+        use super::game::Tim2Engine;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        engine.start_workshop();
+        let door = engine.world.spawn_created_part(73, 200, 200, Some(true));
+        engine.world.reset_part(door, &engine.assets.part_anims);
+        if let Some(p) = engine.world.part_mut(door) {
+            p.state = 1;
+            p.frame = 1;
+        }
+        let (_, _, dt, _) = engine.world.part_neighbor_limits(engine.world.part(door).unwrap());
+        let ball = engine.world.spawn_created_part(0, 208, dt - 32, Some(false));
+        engine.world.reset_part(ball, &engine.assets.part_anims);
+        let (_, _, _, bb) = engine.world.part_neighbor_limits(engine.world.part(ball).unwrap());
+        let shift_y = dt - bb;
+        if let Some(bp) = engine.world.part_mut(ball) {
+            bp.pos.1 += shift_y;
+            bp.sync_fixed_from_pos();
+        }
+        // Confirm ball bottom is exactly flush with trap door top (`qb == t`).
+        let (_, _, dt_check, _) = engine.world.part_neighbor_limits(engine.world.part(door).unwrap());
+        let (_, _, _, bb_check) = engine.world.part_neighbor_limits(engine.world.part(ball).unwrap());
+        assert_eq!(bb_check, dt_check, "ball must rest flush on trap door top");
+
+        super::sim::behaviors::mechanical::update(&mut engine.world, door, 73);
+        assert!(
+            engine.world.part(ball).unwrap().vel.1 >= 0x800,
+            "trap door frame 2 must kick flush ball downward by +0x800"
+        );
+
+        // Also verify #175 solves cleanly with its embedded solution.
+        engine.load_puzzle_solution(174).expect("load #175 solution");
+        engine.world.begin_run();
+        let mut solved = false;
+        for _ in 0..2400 {
+            engine.world.step();
+            if engine.world.goal_status == 2 {
+                solved = true;
+                break;
+            }
+        }
+        assert!(solved, "#175 must solve once trap door 73 uses find_neighbors");
+    }
+
+    #[test]
+    fn laser_pops_dynamic_balloon_4_in_beam_contact() {
+        use super::game::Tim2Engine;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // Synthetic test: Red laser pointing right toward a dynamic Balloon (4).
+        engine.start_workshop();
+        let laser = engine.world.spawn_created_part(91, 100, 150, Some(true));
+        if let Some(lp) = engine.world.part_mut(laser) {
+            lp.frame = 0;
+            lp.saved_frame = 0;
+            lp.state = 1;
+        }
+        engine.world.reset_part(laser, &engine.assets.part_anims);
+        let balloon = engine.world.spawn_created_part(4, 240, 152, Some(false));
+        engine.world.reset_part(balloon, &engine.assets.part_anims);
+
+        super::sim::behaviors::electric_light::trace_all_lasers(&mut engine.world);
+        super::sim::behaviors::electric_light::check_all_lasers(&mut engine.world);
+        assert_eq!(
+            engine.world.part(balloon).unwrap().state,
+            1,
+            "laser beam_contact must pop dynamic Balloon (4)"
+        );
+
+        // Also verify #051 (Beach Blast) solves cleanly with its embedded solution.
+        engine.load_puzzle_solution(50).expect("load #051 solution");
+        engine.world.begin_run();
+        let mut solved = false;
+        for _ in 0..2400 {
+            engine.world.step();
+            if engine.world.goal_status == 2 {
+                solved = true;
+                break;
+            }
+        }
+        assert!(solved, "#051 (Beach Blast) must solve once lasers trace static-only first");
+    }
+
+    #[test]
+    fn gear_push_up_and_push_left_match_dos_positive_threshold() {
+        use super::game::Tim2Engine;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        engine.start_workshop();
+        let gear = engine.world.spawn_created_part(86, 100, 100, Some(true));
+        if let Some(gp) = engine.world.part_mut(gear) {
+            gp.span_b[0] = 2; // positive spin
+        }
+        let ball = engine.world.spawn_created_part(0, 100, 80, Some(false));
+
+        // Edge 4 -> push_left(speed=0x1000): starting at 0x1800, 0x1800 - 0x1000 = 0x0800 < +0x1000 -> snaps to -0x1000!
+        if let Some(bp) = engine.world.part_mut(ball) {
+            bp.vel = (0x1800, 0);
+        }
+        assert!(super::sim::behaviors::motors::on_collide(&mut engine.world, ball, gear, 86, 4, 0));
+        assert_eq!(
+            engine.world.part(ball).unwrap().vel.0,
+            -0x1000,
+            "push_left must snap to -speed when (vx - speed) < +speed"
+        );
+
+        // Edge 6 -> push_up(speed=0x1000): starting at 0x1800, 0x1800 - 0x1000 = 0x0800 < +0x1000 -> snaps to -0x1000!
+        if let Some(bp) = engine.world.part_mut(ball) {
+            bp.vel = (0, 0x1800);
+        }
+        assert!(super::sim::behaviors::motors::on_collide(&mut engine.world, ball, gear, 86, 6, 0));
+        assert_eq!(
+            engine.world.part(ball).unwrap().vel.1,
+            -0x1000,
+            "push_up must snap to -speed when (vy - speed) < +speed"
+        );
+
+        // Edge 5 -> push_left(half=0x800) and push_up(half=0x800): starting at (0x0C00, 0x0C00) -> both < +0x800 -> (-0x800, -0x800).
+        if let Some(bp) = engine.world.part_mut(ball) {
+            bp.vel = (0x0C00, 0x0C00);
+        }
+        assert!(super::sim::behaviors::motors::on_collide(&mut engine.world, ball, gear, 86, 5, 0));
+        assert_eq!(engine.world.part(ball).unwrap().vel, (-0x800, -0x800));
+    }
+
+    #[test]
+    fn pulley_does_not_reorient_mid_run_and_level_87_solves() {
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::{connect_rope, update_all_belts_and_ropes};
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // 1. `update_all_belts_and_ropes` must not reorient pulleys while `world.running == true`
+        //    (`src/connect.c:orient_pulley` is edit-mode only).
+        engine.start_workshop();
+        let a = engine.world.spawn_created_part(23, 100, 100, Some(true));
+        let pul = engine.world.spawn_created_part(7, 200, 100, Some(true));
+        let b = engine.world.spawn_created_part(23, 200, 260, Some(true));
+        engine.world.reset_part(a, &engine.assets.part_anims);
+        engine.world.reset_part(pul, &engine.assets.part_anims);
+        engine.world.reset_part(b, &engine.assets.part_anims);
+        let _rope = connect_rope(&mut engine.world, 10, a, 0, &[pul], b, 0)
+            .expect("connect rope through pulley");
+        engine.world.begin_run();
+        let initial_frame = engine.world.part(pul).unwrap().frame;
+        let initial_anchors = engine.world.part(pul).unwrap().anchors;
+        // Move endpoint `b` sharply so an edit-mode `orient_pulley` would rotate the pulley quadrant.
+        if let Some(bp) = engine.world.part_mut(b) {
+            bp.pos = (320, 40);
+        }
+        update_all_belts_and_ropes(&mut engine.world);
+        let after = engine.world.part(pul).unwrap();
+        assert_eq!(after.frame, initial_frame, "pulley frame must stay fixed mid-run");
+        assert_eq!(after.anchors, initial_anchors, "pulley anchors must stay fixed mid-run");
+        engine.world.end_run();
+
+        // 2. `#087` Blow Up (`MLEV21.LEV`, index 86) solves cleanly in mode 9 (embedded solution).
+        engine.load_puzzle_solution(86).expect("load #087 Blow Up solution");
+        engine.puzzle_splash_ticks = 0;
+        engine.world.begin_run();
+        let mut solved_tick = None;
+        for t in 1..=2400 {
+            engine.world.step();
+            if engine.world.goal_status == 2 {
+                solved_tick = Some(t);
+                break;
+            }
+        }
+        engine.world.end_run();
+        assert!(
+            solved_tick.is_some(),
+            "MLEV21.LEV (#087 Blow Up) must solve in mode 9"
         );
     }
 }

@@ -882,7 +882,7 @@ pub fn trace_all_lasers(world: &mut SimWorld) {
                 let (dx, dy) = DIRS[dir];
                 let mut end = (cx + dx * 592, cy + dy * 592);
                 let mut hit_info: Option<(PartId, u16, usize, i32)> = None;
-                for &oid in world.static_ids.iter().chain(world.dynamic_ids.iter()) {
+                for &oid in &world.static_ids {
                     if oid == lid {
                         continue;
                     }
@@ -890,7 +890,10 @@ pub fn trace_all_lasers(world: &mut SimWorld) {
                     if (o.flags2 & 0x2000) != 0 || (o.flags3 & 0x4000) != 0 || (o.flags3 & 0x1000) != 0 {
                         continue;
                     }
-                    if matches!(o.part_type, 8 | 10 | 21 | 49 | 76) {
+                    if matches!(
+                        o.part_type,
+                        1 | 48 | 60 | 83 | 85 | 125 | 3 | 15 | 16 | 37 | 55 | 73 | 77 | 139 | 8 | 10 | 21 | 49 | 76
+                    ) {
                         continue;
                     }
                     if let Some((hp, hedge)) = clip_beam(o, (cx, cy), end) {
@@ -941,7 +944,9 @@ pub fn check_all_lasers(world: &mut SimWorld) {
             93 => (1, 3),
             _ => (lstate & 7, RECEIVER_COLOR[(lstate as usize) & 7]),
         };
-        // Find exact final target hit along the beam path.
+        // Find exact final target hit along the static beam path, clipping for rendering.
+        let mut clipped_path = Vec::with_capacity(path.len());
+        clipped_path.push(path[0]);
         for win in path.windows(2) {
             let a = win[0];
             let mut end = win[1];
@@ -962,6 +967,7 @@ pub fn check_all_lasers(world: &mut SimWorld) {
                     hit_target = Some((oid, hedge));
                 }
             }
+            clipped_path.push(end);
             if let Some((hid, hedge)) = hit_target {
                 if let Some(hp) = world.part_mut(hid) {
                     match hp.part_type {
@@ -1003,6 +1009,9 @@ pub fn check_all_lasers(world: &mut SimWorld) {
             if hit_target.is_some() {
                 break;
             }
+        }
+        if let Some(lp) = world.part_mut(lid) {
+            lp.beam_path = clipped_path;
         }
     }
 }

@@ -372,9 +372,14 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         // Curie Cat (`12` — `src/behavior/type12.c:update_12`).
         12 => {
             let (s_idle, s_b1, s_b2, s_b3, s_run, s_scared, s_end) = seqs_12(world);
-            let (pos, old_pos, flags, flags2, mut frame, mut span_a, timer) = match world.part(id) {
-                Some(p) => (p.pos, p.old_pos, p.flags, p.flags2, p.frame, p.span_a[0], p.timer),
+            let (pos, old_pos, flags, flags2, mut frame, prev_frame, mut span_a, timer) = match world.part(id) {
+                Some(p) => (p.pos, p.old_pos, p.flags, p.flags2, p.frame, p.prev_frame, p.span_a[0], p.timer),
                 None => return,
+            };
+            let finish_12 = |world: &mut SimWorld| {
+                if world.part(id).map(|p| p.frame).unwrap_or(prev_frame) != prev_frame {
+                    world.refresh_part_size(id);
+                }
             };
             let falling = (pos.1 - old_pos.1).abs() > 1;
             let mut di = usize::from(frame >= s_end[0]);
@@ -391,6 +396,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         p.frame += 1;
                     }
                 }
+                finish_12(world);
                 return;
             }
 
@@ -428,11 +434,13 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         p.frame = s_scared[di];
                         p.span_a[0] = 0;
                     }
+                    finish_12(world);
                     return;
                 }
                 if let Some(p) = world.part_mut(id) {
                     p.span_a[0] += 1;
                 }
+                finish_12(world);
                 return;
             }
 
@@ -455,17 +463,20 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         p.pos.0 = orig_x + step;
                         p.fixed_x = p.pos.0 << 9;
                     }
+                    world.refresh_part_size(id);
                     if world.check_overlap(id) {
                         if let Some(p) = world.part_mut(id) {
                             p.pos.0 = orig_x - step;
                             p.fixed_x = p.pos.0 << 9;
                         }
+                        world.refresh_part_size(id);
                         if world.check_overlap(id) {
                             if let Some(p) = world.part_mut(id) {
                                 p.pos.0 = orig_x;
                                 p.frame = 0;
                                 p.fixed_x = p.pos.0 << 9;
                             }
+                            world.refresh_part_size(id);
                         } else if let Some(p) = world.part_mut(id) {
                             p.frame = s_run[di];
                             p.flags2 ^= 0x10;
@@ -474,6 +485,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         p.frame = s_run[di];
                     }
                 }
+                finish_12(world);
                 return;
             }
 
@@ -491,6 +503,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
 
             // Ground vision: look ahead 400px using exact DOS `find_neighbors` (`src/behavior/type12.c:442-645`).
             if (flags & 1) == 0 || (frame >= s_scared[di] && frame < s_run[di]) {
+                finish_12(world);
                 return;
             }
             let flipped = (flags2 & 0x10) != 0;
@@ -547,18 +560,21 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         p.pos.0 = c_pos.0 + step;
                         p.fixed_x = p.pos.0 << 9;
                     }
+                    world.refresh_part_size(id);
                     if world.check_overlap(id) {
                         if let Some(p) = world.part_mut(id) {
                             p.pos.0 = c_pos.0;
                             p.frame = 0;
                             p.fixed_x = p.pos.0 << 9;
                         }
+                        world.refresh_part_size(id);
                     } else if let Some(p) = world.part_mut(id) {
                         p.frame = s_run[di];
                     }
                     break;
                 }
             }
+            finish_12(world);
         }
         // Fish Tank (`15` — `src/behavior/type15.c:update_15`).
         15 => {
@@ -622,12 +638,25 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         // Newton Mouse (`42` — `src/behavior/type42.c:update_42`).
         42 => {
             let (s_idle, s_run1, s_run2, s_blink, s_end, s_eat) = seqs_42(world);
-            let (pos, flags, flags2, mut frame, timer) = match world.part(id) {
-                Some(p) => (p.pos, p.flags, p.flags2, p.frame, p.timer),
+            let (pos, flags, flags2, mut frame, prev_frame, timer) = match world.part(id) {
+                Some(p) => (p.pos, p.flags, p.flags2, p.frame, p.prev_frame, p.timer),
                 None => return,
             };
+            let orig_x = pos.0;
             let di = usize::from(frame >= s_eat);
             let mut active_flag = false;
+
+            let finish_42 = |world: &mut SimWorld| {
+                let cur_frame = world.part(id).map(|p| p.frame).unwrap_or(prev_frame);
+                if cur_frame != prev_frame {
+                    if let Some(p) = world.part_mut(id) {
+                        if p.pos.0 != orig_x {
+                            p.fixed_x = p.pos.0 << 9;
+                        }
+                    }
+                    world.refresh_part_size(id);
+                }
+            };
 
             if frame != s_idle[0] && frame != s_idle[1] {
                 if frame >= s_run1[di] && frame < s_end[di] {
@@ -640,42 +669,40 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                     }
                     if let Some(p) = world.part_mut(id) {
                         p.pos.0 += dx;
-                        p.sync_fixed_from_pos();
                         p.frame = frame;
                     }
                 } else {
                     frame += 1;
                     if world.frame_end(42, frame) != 0 {
                         frame = s_idle[di];
-                    }
-                    if let Some(p) = world.part_mut(id) {
+                        let fb = world.anim_frame_bounds(42, frame);
+                        if let Some(p) = world.part_mut(id) {
+                            p.frame = frame;
+                            if let Some((_, _, w, h)) = fb {
+                                p.size = (w, h);
+                            }
+                        }
+                    } else if let Some(p) = world.part_mut(id) {
                         p.frame = frame;
                     }
                 }
             }
 
             if (frame >= s_run1[di] && frame < s_end[di]) || (flags & 1) == 0 {
+                finish_42(world);
                 return;
             }
             let cur_pos = world.part(id).map(|p| p.pos).unwrap_or(pos);
-            let cur_w = world.part(id).map(|p| p.size.0.max(p.default_size.0)).unwrap_or(24);
             let cat_range = if active_flag { 160 } else { 64 };
-            let nearby = world.find_in_box(Some(id), 0x1000, cur_pos.0 - 256, cur_pos.1 - 8, cur_pos.0 + cur_w + 256, cur_pos.1 + 32);
+            let nearby = world.find_neighbors(id, 0x1000, -256, 256, -8, 8);
             let mut best_cat: Option<i32> = None;
             let mut best_cheese: Option<i32> = None;
             let mut eat_dir: i32 = 0;
 
-            for vid in nearby {
+            for (vid, sep_x, _) in nearby {
                 let (vtype, vpos, vw) = match world.part(vid) {
-                    Some(v) => (v.part_type, v.pos, v.size.0.max(v.default_size.0)),
+                    Some(v) => (v.part_type, v.pos, v.size.0),
                     None => continue,
-                };
-                let sep_x = if vpos.0 >= cur_pos.0 + cur_w {
-                    vpos.0 - (cur_pos.0 + cur_w)
-                } else if vpos.0 + vw <= cur_pos.0 {
-                    (vpos.0 + vw) - cur_pos.0
-                } else {
-                    (vpos.0 + vw / 2) - (cur_pos.0 + cur_w / 2)
                 };
                 if vtype == 12 {
                     if sep_x.abs() <= cat_range && best_cat.map(|c| sep_x.abs() < c.abs()).unwrap_or(true) {
@@ -701,13 +728,16 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         p.frame = s_eat;
                         p.flags2 = if eat_dir == 1 { p.flags2 & !0x10 } else { p.flags2 | 0x10 };
                     }
-                    reset(world, id, 42);
-                    if world.check_overlap(id) {
-                        if let Some(p) = world.part_mut(id) {
-                            p.flags2 = orig_f2;
-                        }
+                    if world.part(id).map(|p| p.flags2).unwrap_or(orig_f2) != orig_f2 {
                         reset(world, id, 42);
+                        if world.check_overlap(id) {
+                            if let Some(p) = world.part_mut(id) {
+                                p.flags2 = orig_f2;
+                            }
+                            reset(world, id, 42);
+                        }
                     }
+                    finish_42(world);
                     return;
                 }
                 target_sep = best_cheese.map(|c| -c);
@@ -744,6 +774,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                     p.timer = t;
                 }
             }
+            finish_42(world);
         }
         // Mel Schlemming (`54` — `src/behavior/type54.c:update_54`).
         54 => {

@@ -883,10 +883,10 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         // Trap Door (`73` — `src/behavior/type73.c:update_73`).
         73 => {
             let end_f = world.anim_start(73, 4).max(3);
-            let (state, frame, pos, size) = match world.part_mut(id) {
+            let (state, frame) = match world.part_mut(id) {
                 Some(p) => {
                     p.flags2 |= 0x40;
-                    (p.state, p.frame, p.pos, p.size)
+                    (p.state, p.frame)
                 }
                 None => return,
             };
@@ -896,14 +896,11 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                     p.frame = nf;
                 }
                 if nf == 2 {
-                    let targets = world.find_in_box(
-                        Some(id),
-                        0x1000,
-                        pos.0,
-                        pos.1,
-                        pos.0 + size.0.max(48),
-                        pos.1 + size.1.max(16) + 48,
-                    );
+                    let targets: Vec<PartId> = world
+                        .find_neighbors(id, 0x1000, 0, 0, 0, 48)
+                        .into_iter()
+                        .map(|(qid, _, _)| qid)
+                        .collect();
                     for qid in targets {
                         let qtype = match world.part(qid) {
                             Some(q) => q.part_type,
@@ -995,14 +992,15 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
                 world.sound_queue.push(SoundEvent::PlaySfx(3063));
             }
+            world.refresh_part_size(id);
         }
         // Egg Timer (`137` — `src/behavior/type137.c:update_137`).
         137 => {
             let pop_start = world.anim_start(137, 0x23).max(1);
             let punch_base = world.anim_start(137, 0x13) + 1;
             let end_frame = world.anim_start(137, 0x14).max(pop_start);
-            let (state, frame, span_a, pos, flipped) = match world.part(id) {
-                Some(p) => (p.state, p.frame, p.span_a[0], p.pos, (p.flags2 & 0x10) != 0),
+            let (state, frame, prev_frame, span_a, pos, flipped) = match world.part(id) {
+                Some(p) => (p.state, p.frame, p.prev_frame, p.span_a[0], p.pos, (p.flags2 & 0x10) != 0),
                 None => return,
             };
             if state == 0 {
@@ -1065,6 +1063,9 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         }
                     }
                 }
+            }
+            if world.part(id).map(|p| p.frame).unwrap_or(prev_frame) != prev_frame {
+                world.refresh_part_size(id);
             }
         }
         // Accelerator Tube (`88` — `src/behavior/type88.c:update_88`): stays within vertical or horizontal half.

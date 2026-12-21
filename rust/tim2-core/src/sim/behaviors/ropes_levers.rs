@@ -659,123 +659,123 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
     match ptype {
         // Teeter-Totter (`3`, `139`) — `src/behavior/type3.c:update_3`.
         3 | 139 => {
-            let (state, flags2, prev_frame, force, ppos, pdef_w) = match world.part(id) {
-                Some(p) => (p.state, p.flags2, p.prev_frame, p.force, p.pos, p.default_size.0),
+            let (state, flags2, cur_frame, prev_frame, force, ppos, p_w) = match world.part(id) {
+                Some(p) => (p.state, p.flags2, p.frame, p.prev_frame, p.force, p.pos, p.size.0),
                 None => return,
             };
-            if state == 0 {
-                return;
-            }
-            if let Some(p) = world.part_mut(id) {
-                p.flags2 |= 0x40;
-            }
-            if (flags2 & 0x400) == 0 {
-                let blocked = propagate_teeter_ropes(world, id, id, true, force);
-                if blocked {
-                    if let Some(p) = world.part_mut(id) {
-                        p.flags2 |= 0x200;
-                        p.state = 0;
-                        p.force = 0;
+            let mut new_frame = cur_frame;
+            if state != 0 {
+                if let Some(p) = world.part_mut(id) {
+                    p.flags2 |= 0x40;
+                }
+                if (flags2 & 0x400) == 0 {
+                    let blocked = propagate_teeter_ropes(world, id, id, true, force);
+                    if blocked {
+                        if let Some(p) = world.part_mut(id) {
+                            p.flags2 |= 0x200;
+                            p.state = 0;
+                            p.force = 0;
+                        }
+                        return;
                     }
+                    let _ = propagate_teeter_ropes(world, id, id, false, force);
+                }
+                new_frame = if let Some(p) = world.part_mut(id) {
+                    let nf = (p.frame + state).clamp(0, 2);
+                    p.frame = nf;
+                    nf
+                } else {
                     return;
-                }
-                let _ = propagate_teeter_ropes(world, id, id, false, force);
-            }
-            let new_frame = if let Some(p) = world.part_mut(id) {
-                let nf = (p.frame + state).clamp(0, 2);
-                p.frame = nf;
-                nf
-            } else {
-                return;
-            };
-            if new_frame != prev_frame {
-                reset(world, id, ptype);
-                update_all_belts_and_ropes(world);
-                if prev_frame == 0 || prev_frame == 2 {
-                    world.sound_queue.push(SoundEvent::PlaySfx(0xC43));
-                }
-                let p_mid_x = ppos.0 + (pdef_w >> 1);
-                let line = EDGES_3[new_frame.clamp(0, 2) as usize];
-                let mel_fall = world.anim_start(54, 8);
-                let riders = find_on_line(world, id, &line);
-                for qid in riders {
-                    let (q_mid_x, q_mass) = match world.part(qid) {
-                        Some(q) => (q.pos.0 + (q.default_size.0 >> 1), q.mass),
-                        None => continue,
-                    };
-                    let speed = speed_for_mass_3(q_mass);
-                    let (vx, vy) = if state == -1 {
-                        if q_mid_x < p_mid_x {
-                            (-(speed >> 2), speed)
-                        } else {
-                            (speed >> 2, -speed)
-                        }
-                    } else if q_mid_x < p_mid_x {
-                        (-(speed >> 2), -speed)
-                    } else {
-                        (speed >> 2, speed)
-                    };
-                    if let Some(q) = world.part_mut(qid) {
-                        q.vel = (vx, vy);
-                        if q.part_type == 54 && q.frame < mel_fall {
-                            q.frame = mel_fall;
-                        }
-                        let saved_y = q.pos.1;
-                        if vy < 0 {
-                            q.prev_pos.1 = saved_y - 16;
-                        } else {
-                            q.prev_pos.1 = saved_y + 16;
-                        }
+                };
+                if new_frame != prev_frame {
+                    reset(world, id, ptype);
+                    update_all_belts_and_ropes(world);
+                    if prev_frame == 0 || prev_frame == 2 {
+                        world.sound_queue.push(SoundEvent::PlaySfx(0xC43));
                     }
-                    let _ = resolve_motion(world, qid);
-                    if let Some(q) = world.part_mut(qid) {
-                        let cur_y = q.pos.1;
-                        if vy < 0 {
-                            q.prev_pos.1 = cur_y + 16;
-                        } else {
-                            q.prev_pos.1 = cur_y - 16;
-                        }
-                    }
-                    if let Some(tp) = world.part_mut(id) {
-                        tp.flags2 |= 0x2000;
-                    }
-                    let _ = resolve_motion(world, qid);
-                    if let Some(tp) = world.part_mut(id) {
-                        tp.flags2 &= !0x2000;
-                    }
-                    if let Some(q) = world.part_mut(qid) {
-                        q.prev_pos.1 = q.pos.1;
-                        q.fixed_y = if vy < 0 {
-                            q.pos.1 << 9
-                        } else {
-                            ((q.pos.1 + 1) << 9) - 1
+                    let p_mid_x = ppos.0 + (p_w >> 1);
+                    let line = EDGES_3[new_frame.clamp(0, 2) as usize];
+                    let mel_fall = world.anim_start(54, 8);
+                    let riders = find_on_line(world, id, &line);
+                    for qid in riders {
+                        let (q_mid_x, q_mass) = match world.part(qid) {
+                            Some(q) => (q.pos.0 + (q.size.0 >> 1), q.mass),
+                            None => continue,
                         };
+                        let speed = speed_for_mass_3(q_mass);
+                        let (vx, vy) = if state == -1 {
+                            if q_mid_x < p_mid_x {
+                                (-(speed >> 2), speed)
+                            } else {
+                                (speed >> 2, -speed)
+                            }
+                        } else if q_mid_x < p_mid_x {
+                            (-(speed >> 2), -speed)
+                        } else {
+                            (speed >> 2, speed)
+                        };
+                        if let Some(q) = world.part_mut(qid) {
+                            q.vel = (vx, vy);
+                            if q.part_type == 54 && q.frame < mel_fall {
+                                q.frame = mel_fall;
+                            }
+                            let saved_y = q.pos.1;
+                            if vy < 0 {
+                                q.prev_pos.1 = saved_y - 16;
+                            } else {
+                                q.prev_pos.1 = saved_y + 16;
+                            }
+                        }
+                        let _ = resolve_motion(world, qid);
+                        if let Some(q) = world.part_mut(qid) {
+                            let cur_y = q.pos.1;
+                            if vy < 0 {
+                                q.prev_pos.1 = cur_y + 16;
+                            } else {
+                                q.prev_pos.1 = cur_y - 16;
+                            }
+                        }
+                        if let Some(tp) = world.part_mut(id) {
+                            tp.flags2 |= 0x2000;
+                        }
+                        let _ = resolve_motion(world, qid);
+                        if let Some(tp) = world.part_mut(id) {
+                            tp.flags2 &= !0x2000;
+                        }
+                        if let Some(q) = world.part_mut(qid) {
+                            q.prev_pos.1 = q.pos.1;
+                            q.fixed_y = if vy < 0 {
+                                q.pos.1 << 9
+                            } else {
+                                ((q.pos.1 + 1) << 9) - 1
+                            };
+                        }
                     }
                 }
-                // Apply teeter-totter slap effects (`src/behavior/type3.c:388-475`).
-                match (new_frame, prev_frame) {
-                    (1, 0) => {
-                        super::apply_effects(world, id, 0, 0, 32, 16, 31);
-                        super::apply_effects(world, id, 1, 52, 79, 12, 24);
-                    }
-                    (2, 1) => {
-                        super::apply_effects(world, id, 0, 0, 32, 0, 16);
-                        super::apply_effects(world, id, 1, 52, 79, 24, 38);
-                    }
-                    (1, 2) => {
-                        super::apply_effects(world, id, 1, 0, 22, 10, 16);
-                        super::apply_effects(world, id, 0, 52, 79, 16, 32);
-                    }
-                    (0, 1) => {
-                        super::apply_effects(world, id, 1, 0, 22, 21, 38);
-                        super::apply_effects(world, id, 0, 52, 79, 0, 16);
-                    }
-                    _ => {}
+                if let Some(p) = world.part_mut(id) {
+                    p.state = 0;
+                    p.force = 0;
                 }
             }
-            if let Some(p) = world.part_mut(id) {
-                p.state = 0;
-                p.force = 0;
+            // Apply teeter-totter slap effects even when `state == 0` if `frame != prev_frame` (`src/behavior/type3.c:388-475`).
+            match (new_frame, prev_frame) {
+                (1, 0) => {
+                    super::apply_effects(world, id, 0, 0, 32, 16, 31);
+                    super::apply_effects(world, id, 1, 52, 79, 12, 24);
+                }
+                (2, 1) => {
+                    super::apply_effects(world, id, 0, 0, 32, 0, 16);
+                    super::apply_effects(world, id, 1, 52, 79, 24, 38);
+                }
+                (1, 2) => {
+                    super::apply_effects(world, id, 1, 0, 22, 10, 16);
+                    super::apply_effects(world, id, 0, 52, 79, 16, 32);
+                }
+                (0, 1) => {
+                    super::apply_effects(world, id, 1, 0, 22, 21, 38);
+                    super::apply_effects(world, id, 0, 52, 79, 0, 16);
+                }
+                _ => {}
             }
         }
         // Boat Cleat (`23` — `src/behavior/type23.c:update_23`).

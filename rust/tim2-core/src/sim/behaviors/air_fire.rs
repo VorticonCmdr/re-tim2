@@ -887,11 +887,11 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         // Explosion (`41` — `src/behavior/type41.c:update_41`).
         41 => {
-            let (frame, pos, blast_snapshot) = match world.part_mut(id) {
+            let (frame, pos) = match world.part_mut(id) {
                 Some(p) => {
                     p.state = 1;
                     p.frame += 1;
-                    (p.frame, p.pos, p.clone())
+                    (p.frame, p.pos)
                 }
                 None => return,
             };
@@ -902,23 +902,25 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
             }
             if frame == 1 {
-                let (fx0, fy0, fw0, fh0) = world
-                    .anim_frame_bounds(41, 0)
-                    .unwrap_or((0, 0, 72, 66));
-                let victims = world.find_in_box(
-                    Some(id),
-                    0x3000,
-                    pos.0 + fx0 - 40 - 1,
-                    pos.1 + fy0 - 24 - 1,
-                    pos.0 + fx0 + fw0 + 20 + 1,
-                    pos.1 + fy0 + fh0 + 8 + 1,
-                );
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = 0;
+                }
+                let victims: Vec<PartId> = world
+                    .find_neighbors(id, 0x3000, -40, 20, -24, 8)
+                    .into_iter()
+                    .map(|(qid, _, _)| qid)
+                    .collect();
                 let (_, _, fw1, fh1) = world
                     .anim_frame_bounds(41, 1)
                     .unwrap_or((0, 0, 133, 121));
-                if let Some(p) = world.part_mut(id) {
-                    p.size = (fw1, fh1);
-                }
+                let blast_snapshot = match world.part_mut(id) {
+                    Some(p) => {
+                        p.frame = 1;
+                        p.size = (fw1, fh1);
+                        p.clone()
+                    }
+                    None => return,
+                };
                 let blast_cx = pos.0 + (fw1 >> 1);
                 let blast_cy = pos.1 + (fh1 >> 1);
                 let wake_54 = world.anim_start(54, 8);
@@ -1426,8 +1428,8 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         // Fireworks (`80` — `src/behavior/type80.c:update_80`).
         80 => {
-            let (state, span_b, frame, pos, size) = match world.part(id) {
-                Some(p) => (p.state, p.span_b[0], p.frame, p.pos, p.size),
+            let (state, span_b, frame) = match world.part(id) {
+                Some(p) => (p.state, p.span_b[0], p.frame),
                 None => return,
             };
             let (s_launch, s_loop, s_burst, s_end) = fireworks_seqs(world);
@@ -1456,16 +1458,11 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 p.frame = nf;
             }
             if nf >= s_burst[c] {
-                let w = size.0.max(24);
-                let h = size.1.max(64);
-                let nearby = world.find_in_box(
-                    Some(id),
-                    0x3000,
-                    pos.0 - 10,
-                    pos.1 - 10,
-                    pos.0 + w + 10,
-                    pos.1 + h + 10,
-                );
+                let nearby: Vec<PartId> = world
+                    .find_neighbors(id, 0x3000, -10, 10, -10, 10)
+                    .into_iter()
+                    .map(|(qid, _, _)| qid)
+                    .collect();
                 for qid in nearby {
                     if world.part(qid).map(|q| q.part_type == 6).unwrap_or(false) {
                         super::motors::activate_6(world, qid);

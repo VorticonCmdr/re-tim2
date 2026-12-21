@@ -235,9 +235,15 @@ pub fn on_collide(
                 let dir = if top_hit { state.signum() } else { -state.signum() };
                 if let Some(mp) = world.part_mut(mover_id) {
                     if dir > 0 {
-                        mp.vel.0 = (mp.vel.0 + step).min(step);
+                        mp.vel.0 += step;
+                        if mp.vel.0 > step {
+                            mp.vel.0 = step;
+                        }
                     } else {
-                        mp.vel.0 = (mp.vel.0 - step).max(-step);
+                        mp.vel.0 -= step;
+                        if mp.vel.0 < step {
+                            mp.vel.0 = -step;
+                        }
                     }
                 }
             }
@@ -271,15 +277,28 @@ pub fn on_collide(
                 let speed = 0x1000;
                 let half = speed >> 1;
                 if let Some(mp) = world.part_mut(mover_id) {
+                    // Exact DOS push helpers (`src/gears.c:7-26`): negative directions compare against `+speed`.
+                    let push_pos = |v: &mut i32, s: i32| {
+                        *v += s;
+                        if *v > s {
+                            *v = s;
+                        }
+                    };
+                    let push_neg = |v: &mut i32, s: i32| {
+                        *v -= s;
+                        if *v < s {
+                            *v = -s;
+                        }
+                    };
                     match dir {
-                        0 => mp.vel.0 = (mp.vel.0 + speed).min(speed),
-                        1 => { mp.vel.0 = (mp.vel.0 + half).min(half); mp.vel.1 = (mp.vel.1 + half).min(half); }
-                        2 => mp.vel.1 = (mp.vel.1 + speed).min(speed),
-                        3 => { mp.vel.0 = (mp.vel.0 - half).max(-half); mp.vel.1 = (mp.vel.1 + half).min(half); }
-                        4 => mp.vel.0 = (mp.vel.0 - speed).max(-speed),
-                        5 => { mp.vel.0 = (mp.vel.0 - half).max(-half); mp.vel.1 = (mp.vel.1 - half).max(-half); }
-                        6 => mp.vel.1 = (mp.vel.1 - speed).max(-speed),
-                        _ => { mp.vel.0 = (mp.vel.0 + half).min(half); mp.vel.1 = (mp.vel.1 - half).max(-half); }
+                        0 => push_pos(&mut mp.vel.0, speed),
+                        1 => { push_pos(&mut mp.vel.0, half); push_pos(&mut mp.vel.1, half); }
+                        2 => push_pos(&mut mp.vel.1, speed),
+                        3 => { push_neg(&mut mp.vel.0, half); push_pos(&mut mp.vel.1, half); }
+                        4 => push_neg(&mut mp.vel.0, speed),
+                        5 => { push_neg(&mut mp.vel.0, half); push_neg(&mut mp.vel.1, half); }
+                        6 => push_neg(&mut mp.vel.1, speed),
+                        _ => { push_pos(&mut mp.vel.0, half); push_neg(&mut mp.vel.1, half); }
                     }
                 }
             }
@@ -453,13 +472,17 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         // Mouse Motor / Hamster Cage (`6` — `src/behavior/type6.c:update_6`).
         6 => {
-            let (state, pos) = match world.part(id) {
-                Some(p) => (p.state, p.pos),
+            let state = match world.part(id) {
+                Some(p) => p.state,
                 None => return,
             };
-            // Wake up if Curie Cat (`12`) is nearby!
+            // Wake up if Curie Cat (`12`) is nearby (`src/behavior/type6.c:42`).
             if state == 0 {
-                let cats = world.find_in_box(Some(id), 0x1000, pos.0 - 16, pos.1 - 16, pos.0 + 48, pos.1 + 48);
+                let cats: Vec<PartId> = world
+                    .find_neighbors(id, 0x1000, -16, 16, 0, 0)
+                    .into_iter()
+                    .map(|(qid, _, _)| qid)
+                    .collect();
                 for cid in cats {
                     if world.part(cid).map(|c| c.part_type == 12).unwrap_or(false) {
                         activate_6(world, id);

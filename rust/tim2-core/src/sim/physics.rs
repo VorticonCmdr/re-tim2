@@ -335,6 +335,7 @@ fn integrate_position(world: &mut SimWorld, id: PartId) {
             p.flags2 |= 0x2000;
         }
     }
+    world.refresh_part_size(id);
 }
 
 /// Test candidate polygon edges against moving polygon vertices (`src/motion.asm:_test_candidate_edges`).
@@ -522,10 +523,10 @@ fn test_moving_edges(
                 y2: my2 - my1,
             };
             adjust_edge(&mut m_edge);
-            let Some((hx, hy)) = intersect_edges(&motion_edge, &m_edge) else {
+            let Some((mut hit_x, hy)) = intersect_edges(&motion_edge, &m_edge) else {
                 continue;
             };
-            if hy == m_edge.y2 && hx == m_edge.x2 {
+            if hy == m_edge.y2 && hit_x == m_edge.x2 {
                 continue;
             }
             let off_edge = Edge {
@@ -537,6 +538,7 @@ fn test_moving_edges(
             let cont = continuous_contact(prev_contact, prev_angle, prev_quad, eff_angle);
             if !cont {
                 if let Some((ohx, ohy)) = intersect_edges(&motion_edge, &off_edge) {
+                    hit_x = ohx;
                     moving.pos.0 -= ohx - sx1;
                     moving.pos.1 -= ohy - sy1;
                 } else {
@@ -566,7 +568,7 @@ fn test_moving_edges(
             moving.contact_part = Some(cand_id);
             moving.impact_angle = eff_angle as i32;
             moving.edge = ci as i32;
-            if (mx1 > mx2 && rel_mid_x <= hx) || (mx1 <= mx2 && rel_mid_x > hx) {
+            if (mx1 > mx2 && rel_mid_x <= hit_x) || (mx1 <= mx2 && rel_mid_x > hit_x) {
                 moving.contact_side_b = true;
             } else {
                 moving.contact_side_a = true;
@@ -1137,6 +1139,9 @@ pub fn step_machine(world: &mut SimWorld) {
 
     // 1. Exact DOS static behavior passes + dynamic coffee pot pre-pass (`src/motion.asm:3030-3163`).
     super::behaviors::update_static_and_coffee_behaviors(world);
+
+    // Refresh dynamic list so parts spawned during Pass 1 (Cannon `18`, Phazer `27`) are stepped this tick (`src/motion.asm:3164`).
+    let dyn_ids = world.dynamic_ids.clone();
 
     // 2. Accelerate all dynamic parts (`_apply_acceleration`).
     for &id in &dyn_ids {
