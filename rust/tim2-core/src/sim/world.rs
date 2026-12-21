@@ -785,10 +785,34 @@ impl SimWorld {
                         mf.iter().position(|&s| s == frame).unwrap_or(0)
                     }
                     117 => (frame / 7).clamp(0, 7) as usize,
-                    119 => frame.clamp(0, 7) as usize,
+                    119 => frame.rem_euclid(8) as usize,
                     _ => frame.max(0) as usize,
                 };
                 self.set_part_outline(id, outline_frame);
+            }
+        } else if ptype == 118 {
+            // Pool Wall (`src/rectvert.c:inset_vertices`): 4px/3px inset cushion edge.
+            if let Some(p) = self.part_mut(id) {
+                let w = p.size.0.max(1);
+                let h = p.size.1.max(1);
+                let (left, right, top, bottom) = if h > w {
+                    if (p.flags2 & 0x20) != 0 {
+                        (3, 1, 0, 1)
+                    } else {
+                        (0, 4, 0, 1)
+                    }
+                } else if (p.flags2 & 0x20) != 0 {
+                    (0, 1, 3, 1)
+                } else {
+                    (0, 1, 0, 4)
+                };
+                p.vertices = vec![
+                    Vertex { x: left, y: top, angle: 0 },
+                    Vertex { x: w - right, y: top, angle: 0 },
+                    Vertex { x: w - right, y: h - bottom, angle: 0 },
+                    Vertex { x: left, y: h - bottom, angle: 0 },
+                ];
+                p.recompute_vertex_angles();
             }
         } else if td.vertex_count == 4 || ptype == 97 {
             if let Some(p) = self.part_mut(id) {

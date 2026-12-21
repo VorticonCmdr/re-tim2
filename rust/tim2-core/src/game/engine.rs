@@ -2129,7 +2129,11 @@ impl Tim2Engine {
         for &id in &self.world.static_ids {
             if let Some(p) = self.world.part(id) {
                 if p.part_type == 136 && p.state != 0 && (p.flags2 & 0x2000) == 0 {
-                    let ch = p.span_a[0] as u8 as char;
+                    let ch = if p.span_a[0] == 0 {
+                        'A'
+                    } else {
+                        p.span_a[0] as u8 as char
+                    };
                     let s = ch.to_string();
                     let tx = p.pos.0 - self.origin_x + FIELD_LEFT + 18;
                     let ty = p.pos.1 - self.origin_y + FIELD_TOP + 6;

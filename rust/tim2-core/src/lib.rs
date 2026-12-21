@@ -2136,4 +2136,266 @@ mod tests {
         engine.world.end_run();
         engine.world.return_part_to_bin(lb);
     }
+
+    #[test]
+    fn test_batch2_pipes_pinball_pool_gadgets() {
+        use super::game::Tim2Engine;
+        use super::gfx::framebuffer::SoundEvent;
+        use super::sim::belts_ropes::connect_rope;
+        use super::sim::behaviors::on_collide;
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.start_workshop();
+
+        let vcoords = |world: &super::sim::SimWorld, id: usize| -> Vec<(i32, i32)> {
+            world.part(id).unwrap().vertices.iter().map(|v| (v.x, v.y)).collect()
+        };
+
+        // 1. Curved Pipe Wall (47): 0 -> 2 -> 3 -> 1 -> 0 with distinct outlines.
+        let cw = engine.world.spawn_created_part(47, 100, 100, Some(true));
+        engine.world.reset_part(cw, &engine.assets.part_anims);
+        let cw0 = vcoords(&engine.world, cw);
+        assert!(engine.world.flip_part(cw, 15, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(cw).unwrap().frame, 2);
+        let cw2 = vcoords(&engine.world, cw);
+        assert_ne!(cw0, cw2, "curved pipe wall (47) outline must change on rotate");
+        assert!(engine.world.flip_part(cw, 15, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(cw).unwrap().frame, 3);
+        assert!(engine.world.flip_part(cw, 15, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(cw).unwrap().frame, 1);
+        assert!(engine.world.flip_part(cw, 15, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(cw).unwrap().frame, 0);
+        engine.world.return_part_to_bin(cw);
+
+        // 2. Pool Ball (63): zero gravity & smooth damping.
+        let pb = engine.world.spawn_created_part(63, 200, 200, Some(false));
+        engine.world.reset_part(pb, &engine.assets.part_anims);
+        engine.world.begin_run();
+        if let Some(p) = engine.world.part_mut(pb) {
+            p.vel = (0x1000, 0);
+        }
+        engine.world.step();
+        let pb_after = engine.world.part(pb).unwrap();
+        assert_eq!(pb_after.vel.1, 0, "pool ball (63) must have zero gravity");
+        assert_eq!(pb_after.vel.0, 0x1000 - (0x1000 >> 8) - 8, "pool ball (63) exact DOS damping");
+        engine.world.end_run();
+        engine.world.return_part_to_bin(pb);
+
+        // 3. Pool Wall (118): exact inset_vertices for horizontal/vertical normal & V-flipped.
+        let pw = engine.world.spawn_created_part(118, 100, 100, Some(true));
+        if let Some(p) = engine.world.part_mut(pw) {
+            p.size = (64, 32);
+            p.flags2 &= !0x20;
+        }
+        engine.world.reset_part(pw, &engine.assets.part_anims);
+        assert_eq!(vcoords(&engine.world, pw), vec![(0, 0), (63, 0), (63, 28), (0, 28)]);
+        if let Some(p) = engine.world.part_mut(pw) {
+            p.flags2 |= 0x20;
+        }
+        engine.world.reset_part(pw, &engine.assets.part_anims);
+        assert_eq!(vcoords(&engine.world, pw), vec![(0, 3), (63, 3), (63, 31), (0, 31)]);
+        if let Some(p) = engine.world.part_mut(pw) {
+            p.size = (32, 64);
+            p.flags2 &= !0x20;
+        }
+        engine.world.reset_part(pw, &engine.assets.part_anims);
+        assert_eq!(vcoords(&engine.world, pw), vec![(0, 0), (28, 0), (28, 63), (0, 63)]);
+        if let Some(p) = engine.world.part_mut(pw) {
+            p.flags2 |= 0x20;
+        }
+        engine.world.reset_part(pw, &engine.assets.part_anims);
+        assert_eq!(vcoords(&engine.world, pw), vec![(3, 0), (31, 0), (31, 63), (3, 63)]);
+        engine.world.return_part_to_bin(pw);
+
+        // 4. Pipe Network (97 -> 57 -> 88 -> 98): 8 vertices, traversal, powered exit, tethered/oversized guards.
+        let p97 = engine.world.spawn_created_part(97, 100, 100, Some(true));
+        if let Some(p) = engine.world.part_mut(p97) {
+            p.size = (64, 38);
+            p.default_size = (64, 38);
+        }
+        engine.world.reset_part(p97, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(p97).unwrap().vertices.len(), 8, "straight pipe (97) must have 8 vertices");
+        // Elbow (57) frame 0: enters right (dir 0) at (0,0), exits down (dir 2) at (32,64).
+        let p57 = engine.world.spawn_created_part(57, 164, 100, Some(true));
+        if let Some(p) = engine.world.part_mut(p57) {
+            p.frame = 0;
+            p.saved_frame = 0;
+        }
+        engine.world.reset_part(p57, &engine.assets.part_anims);
+        // Accelerator Tube (88) vertical downward at (196, 164), exit (196, 164 + h).
+        let p88 = engine.world.spawn_created_part(88, 196, 164, Some(true));
+        let split88 = engine.world.anim_start(88, 21).max(1);
+        if let Some(p) = engine.world.part_mut(p88) {
+            p.frame = 0;
+            p.saved_frame = 0;
+            p.flags2 &= !0x30;
+        }
+        engine.world.reset_part(p88, &engine.assets.part_anims);
+        let p88_h = engine.world.part(p88).unwrap().size.1;
+        // Cross (98) entry dir 2 at (16,0) -> place at (180, 164 + p88_h).
+        let p98 = engine.world.spawn_created_part(98, 180, 164 + p88_h, Some(true));
+        engine.world.reset_part(p98, &engine.assets.part_anims);
+
+        let small_ball = engine.world.spawn_created_part(43, 90, 104, Some(false));
+        engine.world.reset_part(small_ball, &engine.assets.part_anims);
+        // Side wall (edge 2) must bounce instead of entering pipe.
+        assert!(on_collide(&mut engine.world, small_ball, p97, 2, 0));
+        // Open mouth (edge 0) traverses entire 97 -> 57 -> 88 -> 98 chain!
+        assert!(!on_collide(&mut engine.world, small_ball, p97, 0, 0));
+        let sb = engine.world.part(small_ball).unwrap();
+        assert_ne!(sb.flags3 & 0x4000, 0, "ball must be in-transit inside pipe (flags3 & 0x4000)");
+        assert_eq!(sb.vel, (0, 0x2000), "powered pipe exit must set downward speed 0x2000");
+
+        // Oversized ball entering elbow gets trapped (flags2 |= 0x2000).
+        let big_ball = engine.world.spawn_created_part(0, 90, 104, Some(false));
+        engine.world.reset_part(big_ball, &engine.assets.part_anims);
+        if let Some(p) = engine.world.part_mut(big_ball) {
+            p.default_size = (44, 44);
+        }
+        assert!(!on_collide(&mut engine.world, big_ball, p97, 0, 0));
+        assert_ne!(engine.world.part(big_ball).unwrap().flags2 & 0x2000, 0, "oversized ball must jam in elbow");
+
+        // Tethered ball is refused entry into pipes.
+        let tethered = engine.world.spawn_created_part(4, 90, 104, Some(false));
+        engine.world.reset_part(tethered, &engine.assets.part_anims);
+        let anchor_c = engine.world.spawn_created_part(23, 50, 104, Some(true));
+        engine.world.reset_part(anchor_c, &engine.assets.part_anims);
+        let tether_r = connect_rope(&mut engine.world, 10, tethered, 0, &[], anchor_c, 0).expect("tether");
+        assert!(on_collide(&mut engine.world, tethered, p97, 0, 0), "tethered part must not enter pipe");
+
+        // Accelerator Tube (88) animation must stay strictly within its vertical half (< split88).
+        engine.world.begin_run();
+        for _ in 0..(split88 + 5) {
+            engine.world.step();
+            assert!(
+                engine.world.part(p88).unwrap().frame < split88,
+                "vertical accelerator tube (88) must never cross into horizontal frames"
+            );
+        }
+        engine.world.end_run();
+        for id in [p97, p57, p88, p98, small_ball, big_ball, tethered, anchor_c, tether_r] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 5. Pinball Flipper (116): unflipped flicks LEFT+up; H-flipped mirrors edge & flicks RIGHT+up; flashes 0->1->0.
+        let flp = engine.world.spawn_created_part(116, 200, 200, Some(true));
+        engine.world.reset_part(flp, &engine.assets.part_anims);
+        let b_f1 = engine.world.spawn_created_part(43, 210, 180, Some(false));
+        engine.world.reset_part(b_f1, &engine.assets.part_anims);
+        assert!(!on_collide(&mut engine.world, b_f1, flp, 0, 0));
+        assert!(engine.world.part(b_f1).unwrap().vel.0 < 0 && engine.world.part(b_f1).unwrap().vel.1 < 0, "unflipped flipper must flick left+up");
+        engine.world.begin_run();
+        engine.world.step();
+        assert_eq!(engine.world.part(flp).unwrap().frame, 1);
+        engine.world.step();
+        assert_eq!(engine.world.part(flp).unwrap().frame, 0);
+        engine.world.end_run();
+        assert!(engine.world.flip_part(flp, 1, &engine.assets.part_anims));
+        let vc116 = engine.world.part(flp).unwrap().vertices.len() as i32;
+        let flipped_top = (vc116 - 2) % vc116;
+        assert!(!on_collide(&mut engine.world, b_f1, flp, flipped_top, 0));
+        assert!(engine.world.part(b_f1).unwrap().vel.0 > 0 && engine.world.part(b_f1).unwrap().vel.1 < 0, "H-flipped flipper must flick right+up");
+        engine.world.return_part_to_bin(flp);
+        engine.world.return_part_to_bin(b_f1);
+
+        // 6. Pool Cue (117): back-butt trigger, stays in its 7-frame orientation, raycasts pool ball at ~0x1C00.
+        let cue = engine.world.spawn_created_part(117, 200, 200, Some(true));
+        engine.world.reset_part(cue, &engine.assets.part_anims);
+        let target_pb = engine.world.spawn_created_part(63, 270, 224, Some(false));
+        engine.world.reset_part(target_pb, &engine.assets.part_anims);
+        // Back butt angle rejected (0x8000 for orient 0 where ANGLES_117[0] == 0).
+        on_collide(&mut engine.world, target_pb, cue, 0, 0x8000);
+        assert_eq!(engine.world.part(cue).unwrap().state, 0, "front hit must not trigger pool cue (117)");
+        on_collide(&mut engine.world, target_pb, cue, 0, 0x0000);
+        assert_eq!(engine.world.part(cue).unwrap().state, 1, "back hit must trigger pool cue (117)");
+        engine.world.begin_run();
+        for _ in 0..10 {
+            engine.world.step();
+        }
+        let cp = engine.world.part(cue).unwrap();
+        assert_eq!(cp.frame, 6, "pool cue (117) must stop at frame 6 inside its orientation");
+        assert_eq!(cp.state, 0);
+        let tpv = engine.world.part(target_pb).unwrap().vel;
+        let spd = (tpv.0 as f64).hypot(tpv.1 as f64);
+        assert!(spd > 0x1000 as f64, "pool cue raycast must launch pool ball, got vel={:?}", tpv);
+        engine.world.end_run();
+        engine.world.return_part_to_bin(cue);
+        engine.world.return_part_to_bin(target_pb);
+
+        // 7. Pool Pocket (119): ignores side edge, swallows on edge 0, frame += 8, reset uses frame % 8.
+        let pkt = engine.world.spawn_created_part(119, 300, 300, Some(true));
+        if let Some(p) = engine.world.part_mut(pkt) {
+            p.frame = 2;
+            p.saved_frame = 2;
+        }
+        engine.world.reset_part(pkt, &engine.assets.part_anims);
+        let pv0 = vcoords(&engine.world, pkt);
+        let pkb = engine.world.spawn_created_part(63, 300, 290, Some(false));
+        engine.world.reset_part(pkb, &engine.assets.part_anims);
+        on_collide(&mut engine.world, pkb, pkt, 2, 0);
+        assert_eq!(engine.world.part(pkb).unwrap().flags2 & 0x2000, 0, "pocket side edge must not swallow");
+        on_collide(&mut engine.world, pkb, pkt, 0, 0);
+        assert_ne!(engine.world.part(pkb).unwrap().flags2 & 0x2000, 0, "pocket edge 0 must swallow ball");
+        assert_eq!(engine.world.part(pkt).unwrap().frame, 10, "filled pocket must advance frame += 8");
+        engine.world.reset_part(pkt, &engine.assets.part_anims);
+        assert_eq!(vcoords(&engine.world, pkt), pv0, "reset_119 must map frame % 8 to original outline");
+        engine.world.return_part_to_bin(pkt);
+        engine.world.return_part_to_bin(pkb);
+
+        // 8. Message Computer (136): defaults to 'A', ignores non-0 edge, edge 0 sets state=1, frame=1, SFX 0xC40.
+        let comp = engine.world.spawn_created_part(136, 150, 250, Some(true));
+        engine.world.reset_part(comp, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(comp).unwrap().span_a[0], b'A' as i32);
+        let cball = engine.world.spawn_created_part(9, 155, 220, Some(false));
+        on_collide(&mut engine.world, cball, comp, 2, 0);
+        assert_eq!(engine.world.part(comp).unwrap().state, 0, "computer must ignore non-0 edge");
+        engine.world.sound_queue.clear();
+        on_collide(&mut engine.world, cball, comp, 0, 0);
+        let cp = engine.world.part(comp).unwrap();
+        assert_eq!((cp.state, cp.frame), (1, 1));
+        assert!(engine.world.sound_queue.iter().any(|e| matches!(e, SoundEvent::PlaySfx(0xC40))));
+        engine.world.return_part_to_bin(comp);
+        engine.world.return_part_to_bin(cball);
+
+        // 9. Egg Timer (137): top edge starts countdown, outline swaps, rings 0xC41, punches ball & activates Flint (78).
+        let timer = engine.world.spawn_created_part(137, 200, 200, Some(true));
+        engine.world.reset_part(timer, &engine.assets.part_anims);
+        let t_idle_v = vcoords(&engine.world, timer);
+        let t_shelf = engine.world.spawn_created_part(1, 248, 242, Some(true));
+        if let Some(p) = engine.world.part_mut(t_shelf) {
+            p.size = (64, 16);
+        }
+        engine.world.reset_part(t_shelf, &engine.assets.part_anims);
+        let t_ball = engine.world.spawn_created_part(9, 255, 210, Some(false));
+        engine.world.reset_part(t_ball, &engine.assets.part_anims);
+        let t_flint = engine.world.spawn_created_part(78, 260, 216, Some(true));
+        engine.world.reset_part(t_flint, &engine.assets.part_anims);
+        on_collide(&mut engine.world, t_ball, timer, 2, 0);
+        assert_eq!(engine.world.part(timer).unwrap().state, 0, "egg timer must ignore side edge");
+        engine.world.sound_queue.clear();
+        on_collide(&mut engine.world, t_ball, timer, 0, 0);
+        assert_eq!(engine.world.part(timer).unwrap().state, 1);
+        assert!(engine.world.sound_queue.iter().any(|e| matches!(e, SoundEvent::PlaySfx(0xCA5))));
+        assert_ne!(vcoords(&engine.world, timer), t_idle_v, "triggered egg timer must switch outline");
+        engine.world.sound_queue.clear();
+        engine.world.begin_run();
+        let mut saw_ring = false;
+        for _ in 0..320 {
+            engine.world.step();
+            if engine.world.sound_queue.iter().any(|e| matches!(e, SoundEvent::PlaySfx(0xC41))) {
+                saw_ring = true;
+            }
+            if engine.world.part(t_flint).unwrap().state != 0 {
+                break;
+            }
+        }
+        assert!(saw_ring, "egg timer (137) must play tick/ring SFX 0xC41 during countdown");
+        assert_eq!(engine.world.part(t_flint).unwrap().state, 1, "egg timer arm must activate flint (78)");
+        assert!(engine.world.part(t_ball).unwrap().vel.0 > 0, "egg timer arm must punch ball right");
+        engine.world.end_run();
+        engine.world.return_part_to_bin(timer);
+        engine.world.return_part_to_bin(t_shelf);
+        engine.world.return_part_to_bin(t_ball);
+        engine.world.return_part_to_bin(t_flint);
+    }
 }
