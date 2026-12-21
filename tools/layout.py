@@ -282,7 +282,7 @@ OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ', 56: 'MUSICBOX', 57: 'SOLVED',
             58: 'GRAVITY', 59: 'INFO', 60: 'HELP', 61: 'PROGPART', 62: 'HTLOCK',
             63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE',
-            67: 'PROGRESS'}
+            67: 'PROGRESS', 68: 'PARTLOAD'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -349,7 +349,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    68: {'_overlay_clear': 0x25, '_overlay_prepare': 0x2a},
     69: {'_part_number': 0x2f, '_numbered_part': 0x34,
          '_ov69_3e': 0x3e, '_ov69_43': 0x43, '_ov69_48': 0x48},
     70: {'_ov70_20': 0x20, '_ov70_25': 0x25, '_ov70_2a': 0x2a, '_ov70_84': 0x84},
@@ -629,11 +628,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:39CD.
+                # The overlay data runs from DS:31E6 through DS:39ED.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x39ce, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x39ee, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

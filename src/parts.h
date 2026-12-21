@@ -104,9 +104,8 @@ typedef struct PartType {
     int vertex_count;
     unsigned flags, flags2, flags3;
     Point size;
-    char unknown2e[10];
-    int mass;
-    char unknown3a[8];
+    Point max_size, min_size;
+    int density, mass, bounce, friction, acceleration, terminal_velocity;
     Point extent;
     struct Vertex **shared_storage;
 } PartType;
@@ -121,6 +120,11 @@ typedef char check_type_size[sizeof(PartType) == 72 ? 1 : -1];
 extern PartType *part_types[];
 extern PartPtr head_a, tail_a, head_b, tail_b, head_c, tail_c, current_part;
 extern int view_x, view_y, air_density, gravity, saved_x, saved_y, origin_x, origin_y;
+
+/* Overlay 68. Declaration order fixes the three resident entry slots. */
+void load_part_type(int);
+void free_part_type(int);
+void mirror_vertices(int, Vertex *, Vertex *, int);
 
 void clear_parts(void);
 void reset_parts(void);

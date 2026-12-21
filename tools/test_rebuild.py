@@ -2263,6 +2263,57 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 67)
                 linked[start+offset] ^= 1
 
+    def test_part_loader_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(68, CODE)
+        self.assertEqual(check_segment(self.image, linked, 68), (47, 0))
+        self.assertEqual(check_overlay(self.image, linked, 68), (1433, 34, 19))
+        base = word(linked, 8) * 16
+        stub = base + 0x458f0
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (77840, 1433, 68, 3))
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        self.assertEqual(entries, [0x4f7, 0x464, 0])
+        self.assertEqual(self.map_entries(68), {
+            0: 'LOAD_PART_TYPE', 0x464: 'FREE_PART_TYPE', 0x4f7: 'MIRROR_VERTICES'})
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        fixups = unpack_from('<34H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[68].fixups)
+        self.assertTrue(all(code[p-3] == 0x9a for p in fixups))
+        calls = [(word(code, p), word(code, p-2)) for p in fixups]
+        self.assertEqual(calls.count((19*8, 0x4d6)), 21)  # read_u16
+        self.assertEqual([off for seg, off in calls if seg == 21*8], [0x3ec, 3, 0x178])
+        # Local calls for horizontal, vertical and combined reflections.
+        for pos in (0x380, 0x3d4, 0x42a):
+            self.assertEqual(code[pos:pos+2], b'\x0e\xe8')
+            self.assertEqual(pos+4+unpack_from('<h', code, pos+2)[0], entries[0])
+        for site, slot in [(0x1a503, 0x2a), (0x1a52f, 0x25)]:
+            self.assertEqual(unpack_from('<BHH', linked, base+site-self.image.header),
+                             (0x9a, slot, 0x458f))
+
+    def test_part_loader_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'part loader data',
+                                             0x4eb1e, 0x4eb3e), (32, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x39ce:ds+0x39ee], b'PART%d.ANM\0PART%d.PAR\0PAR:\0PROP\0')
+        # The property words enter the 72-byte descriptor in file order.
+        start = fbov_directory(linked)[0] + 16 + 77840
+        stores = re.findall(b'\x8b\x9f\xba\x04\x89\x47(.)', linked[start+0xcb:start+0x1bd])
+        self.assertEqual(b''.join(stores), bytes.fromhex('36 38 3a 3c 40 32 34 2e 30 42 44'))
+
+    def test_part_loader_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 77840
+        for region, offset in [('code', 0xa9), ('code', 0x464), ('code', 0x4f7),
+                               ('code', 1432), ('fixups', 1433), ('padding', 1519)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 68 ' + region):
+                    check_overlay(self.image, linked, 68)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2368,6 +2419,7 @@ class LayoutTests(unittest.TestCase):
             (65, '4579', 0x4ab90, 0x4ac04),
             (66, '4581', 0x4ac10, 0x4ac34),
             (67, '4584', 0x4ac40, 0x4ace1),
+            (68, '458F', 0x4acf0, 0x4ad1e),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

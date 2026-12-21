@@ -275,6 +275,8 @@ def check(work, image):
         ('screen capture stub', 0x4ac10, 0x4ac35),
         ('progress stub', 0x4ac40, 0x4ace2),
         ('progress data', 0x4ea96, 0x4eb1e),
+        ('part loader stub', 0x4acf0, 0x4ad1f),
+        ('part loader data', 0x4eb1e, 0x4eb3e),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

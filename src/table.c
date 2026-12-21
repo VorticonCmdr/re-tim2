@@ -33,11 +33,9 @@ void reset_level(void)
     show_cursor(-1);
 }
 
-/* 1436:0D7A. Two operations supplied by overlay 68. */
+/* 1436:0D7A. Reload each type only after releasing its old resources. */
 void prepare_entry(int index);
 void clear_entry(int index);
-void overlay_prepare(int index);
-void overlay_clear(int index);
 
 void prepare_all(void)
 {
@@ -49,7 +47,7 @@ void prepare_all(void)
 void prepare_entry(int index)
 {
     clear_entry(index);
-    overlay_prepare(index);
+    load_part_type(index);
 }
 
 void clear_all(void)
@@ -61,5 +59,5 @@ void clear_all(void)
 
 void clear_entry(int index)
 {
-    overlay_clear(index);
+    free_part_type(index);
 }

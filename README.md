@@ -26,8 +26,8 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581 and 4584
-add `-Y` for overlay callbacks.
+4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
+4584 and 458F add `-Y` for overlay callbacks.
 The parts bin, file dialog, music box, hint editor and player progress
 modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -43,7 +43,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 67 it checks the
+and the frame data in DGROUP. For overlays 49 through 68 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -176,12 +176,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/hintbox.c (overlay 65) | 649E0–66018 | 19 | 5,689 |
 | src/capture.c (overlay 66) | 661E0–66200 | 1 | 33 |
 | src/progress.c (overlay 67) | 66210–670AE | 26 | 3,743 |
-| **Game code segments, including tables** | | **1,102** | **253,542** |
+| src/partload.c (overlay 68) | 67260–677F8 | 3 | 1,433 |
+| **Game code segments, including tables** | | **1,105** | **254,975** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **261,731** |
+| **Code segments including overlay and string runtimes** | | | **263,164** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -253,6 +254,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 67 resident stub and entry table | 4AC40–4ACE1 | | 162 |
 | Overlay 67 ordered fixups | 670AF–6724C | | 414 |
 | Overlay 67 alignment padding | 6724D–6725F | | 19 |
+| Overlay 68 resident stub and entry table | 4ACF0–4AD1E | | 47 |
+| Overlay 68 ordered fixups | 677F9–6783C | | 68 |
+| Overlay 68 alignment padding | 6783D–6784F | | 19 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -276,6 +280,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/solve.c editor defaults, tab order, filenames and format strings | 4E9BA–4EA45 | | 140 |
 | src/hintbox.c editor state, temporary widget, tab order and filename | 4EA46–4EA95 | | 80 |
 | src/progress.c save path pointer, bin prefixes, filenames and formats | 4EA96–4EB1D | | 136 |
+| src/partload.c animation and property filenames and chunk identifiers | 4EB1E–4EB3D | | 32 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -294,7 +299,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,273 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,307 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1232,8 +1237,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 77,840 bytes of payload for overlays
-49 through 67. Overlays 68 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 79,360 bytes of payload for overlays
+49 through 68. Overlays 69 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2228,6 +2233,47 @@ services. Using the installed save's header and a temporary copy of
 the file, it reproduced all 346 bytes of `TIM.SAV`. It also checked
 named saves, last-player updates, bin wraparound, puzzle completion,
 unlocking and the head-to-head resume behavior.
+
+### Segment 458F is complete
+
+FBOV row 68 describes a 47-byte resident stub at 458F:0000–002E.
+All three routines in [partload.c](src/partload.c) match entirely
+from C with `bcc -c -mm -2 -O -G -Z -Y`. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 002A | `load_part_type` |
+| 0464 | 0025 | `free_part_type` |
+| 04F7 | 0020 | `mirror_vertices` |
+
+[prepare_entry](src/table.c) releases the previous resources before
+loading a part. The loader registers `PART%d.ANM`, then looks for a
+`PAR:` chunk in `PART%d.PAR`. It checks the `PROP` signature, version
+1 through 0x149 and part number before updating the [72-byte type
+descriptor](src/parts.h). A zero mass defaults to 1,000.
+
+One allocation holds all frame pointers followed by six-byte vertices.
+Bit 0x4000 marks the last vertex of each outline. Options 0x08 and 0x10
+request horizontal and vertical reflections. When both bits are set,
+the loader also generates a third copy reflected across both axes.
+A single reflection reverses the order of the output vertices to
+preserve winding. The loader uses the integer quotient of total vertices
+and frames for each reflected outline. In `PART37.PAR` the two original
+outlines have eight and seven vertices, so both reflected outlines have
+seven. Types 92, 93, 99–102 and 126 keep their vertex storage on cleanup.
+
+The 32 bytes at DS:39CE–39ED hold the two filename formats and the
+chunk and property identifiers. The 1,520-byte payload at 67260–6784F
+contains 1,433 code bytes, 34 ordered far-call fixups and 19 alignment
+bytes. Its SHA-256 is
+`ac61489ae25eb29b3a1223c152be047cceca1f174e8233f911d1a75d63a2f99a`.
+
+An isolated DOSBox-X probe ran all 149 part property records from the
+installed `RESOURCE.001` through the rebuilt code with simulated resource,
+animation and heap services. An independent comparison checked the
+descriptor fields, frame pointers and 1,276 original and reflected
+vertices. The probe also covered six failure cases and all seven cleanup
+exceptions.
 
 ### Extending the build
 
