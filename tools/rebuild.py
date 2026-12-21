@@ -279,6 +279,7 @@ def check(work, image):
         ('part loader data', 0x4eb1e, 0x4eb3e),
         ('level stub', 0x4ad20, 0x4ad6d),
         ('level data', 0x4eb3e, 0x4eb56),
+        ('tools stub', 0x4ad70, 0x4adfe),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

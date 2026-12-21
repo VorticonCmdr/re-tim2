@@ -2358,6 +2358,67 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 69)
                 linked[start+offset] ^= 1
 
+    def test_tools_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(70, CODE)
+        self.assertEqual(check_segment(self.image, linked, 70), (142, 0))
+        self.assertEqual(check_overlay(self.image, linked, 70), (7981, 154, 63))
+        base = word(linked, 8) * 16
+        stub = base + 0x45970
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (84784, 7981, 308, 22))
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        names = self.map_entries(70)
+        self.assertEqual([names[pos] for pos in entries], [
+            'PREVIEW_OUTSIDE', 'HANDLE_TOOLS', 'RESET_TOOLS', 'DUPLICATE_PART',
+            'REMEMBER_TURN_EDIT', 'CAN_EDIT_PART', 'RESIZE_BOTTOM', 'RESIZE_TOP',
+            'RESIZE_RIGHT', 'RESIZE_LEFT', 'RESIZE_SELECTION', 'ROTATE_PART',
+            'FLIP_VERTICAL', 'FLIP_HORIZONTAL', 'START_DRAG', 'DRAG_KEYS',
+            'DRAG_PART', 'DRAG_ROPE', 'DRAG_BELT', 'DRAG_SELECTION', 'FINISH_TURN_EDIT',
+            'REMOVE_CURRENT_PART'])
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        code = linked[start:start+size]
+        self.assertEqual({m.start() for m in re.finditer(b'\x55\x8b\xec', code)}, set(entries))
+        fixups = unpack_from('<154H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[70].fixups)
+        self.assertTrue(all(code[p-3] == 0x9a for p in fixups))
+        # The main loop and the level loader use different resident slots.
+        for site, slot in [(0x1a0fa, 0x2a), (0x1a1fe, 0x25), (0x1a21e, 0x25),
+                           (0x1a26e, 0x20), (0x1a2d0, 0x84)]:
+            self.assertEqual(unpack_from('<BHH', linked, base+site-self.image.header),
+                             (0x9a, slot, 0x4597))
+        for site in (0x1128, 0x122c):
+            self.assertEqual(unpack_from('<BHH', linked, payload+79360+site-3),
+                             (0x9a, 0x89, 70*8))
+
+    def test_tools_dispatch(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        start = fbov_directory(linked)[0] + 16 + 84784
+        code = linked[start:start+7981]
+        self.assertEqual(unpack_from('<17H', code, 0x4ac), (
+            0x222, 0x24a, 0x2e5, 0x2f3, 0x301, 0x30f, 0x1bb, 0x1ed, 0x19a,
+            0x48e, 0x31d, 0x2b0, 0x397, 0x3de, 0x272, 0x412, 0x448))
+        # Handles 16 and 17 detach separately and share the insert_part call.
+        for site in (0x42a, 0x45d):
+            self.assertEqual(unpack_from('<BHH', code, site), (0x9a, 0x2a22, 10*8))
+        self.assertEqual(unpack_from('<BHH', code, 0x47d), (0x9a, 0x2a58, 10*8))
+        for pos, target in zip(unpack_from('<4H', code, 0x1614),
+                               (0x161c, 0x1793, 0x18d1, 0x1a6b)):
+            self.assertEqual(code[pos:pos+3], b'\x90\x0e\xe8')
+            self.assertEqual(pos+5+unpack_from('<h', code, pos+3)[0], target)
+
+    def test_tools_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 84784
+        for region, offset in [('code', 0x47d), ('code', 0x4ac), ('code', 0x1614),
+                               ('code', 7980), ('fixups', 7981), ('padding', 8351)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 70 ' + region):
+                    check_overlay(self.image, linked, 70)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2465,6 +2526,7 @@ class LayoutTests(unittest.TestCase):
             (67, '4584', 0x4ac40, 0x4ace1),
             (68, '458F', 0x4acf0, 0x4ad1e),
             (69, '4592', 0x4ad20, 0x4ad6c),
+            (70, '4597', 0x4ad70, 0x4adfd),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

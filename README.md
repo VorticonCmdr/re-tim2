@@ -27,7 +27,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
-4584, 458F and 4592 add `-Y` for overlay callbacks.
+4584, 458F, 4592 and 4597 add `-Y` for overlay callbacks.
 The parts bin, file dialog, music box, hint editor, player progress
 and level modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -43,7 +43,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 69 it checks the
+and the frame data in DGROUP. For overlays 49 through 70 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -178,12 +178,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/progress.c (overlay 67) | 66210–670AE | 26 | 3,743 |
 | src/partload.c (overlay 68) | 67260–677F8 | 3 | 1,433 |
 | src/level.c (overlay 69) | 67850–68C22 | 17 | 5,075 |
-| **Game code segments, including tables** | | **1,122** | **260,050** |
+| src/tools.c (overlay 70) | 68D80–6ACAC | 22 | 7,981 |
+| **Game code segments, including tables** | | **1,144** | **268,031** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **268,239** |
+| **Code segments including overlay and string runtimes** | | | **276,220** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -261,6 +262,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 69 resident stub and entry table | 4AD20–4AD6C | | 77 |
 | Overlay 69 ordered fixups | 68C23–68D68 | | 326 |
 | Overlay 69 alignment padding | 68D69–68D7F | | 23 |
+| Overlay 70 resident stub and entry table | 4AD70–4ADFD | | 142 |
+| Overlay 70 ordered fixups | 6ACAD–6ADE0 | | 308 |
+| Overlay 70 alignment padding | 6ADE1–6AE1F | | 63 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -304,7 +308,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,470 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,624 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1242,8 +1246,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 84,784 bytes of payload for overlays
-49 through 69. Overlays 70 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 93,136 bytes of payload for overlays
+49 through 70. Overlays 71 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2333,6 +2337,64 @@ game services. It loaded and saved all 206 levels in `RESOURCE.001`
 (8,583 parts across versions 0x0111–0x0113). An independent comparison
 matched every output byte after accounting for the format upgrade,
 the simulated part defaults, flag masks and reference resolution.
+
+### Segment 4597 is complete
+
+FBOV row 70 describes a 142-byte resident stub at 4597:0000–008D.
+All 22 routines in [tools.c](src/tools.c) match with
+`bcc -c -mm -2 -O -G -Z -Y`. The [header](src/tools.h) sets the order
+of the entry slots. In `handle_tools`, inline assembly keeps the argument
+pushes and shared `insert_part` call for handles 16 and 17 in the original
+order. The other 21 routines match entirely from C. TLINK links the
+object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 002A | `reset_tools` |
+| 0027 | 0025 | `handle_tools` |
+| 04CE | 0020 | `preview_outside` |
+| 0507 | 007F | `drag_selection` |
+| 062A | 007A | `drag_belt` |
+| 0775 | 0075 | `drag_rope` |
+| 0C7E | 0070 | `drag_part` |
+| 107E | 006B | `drag_keys` |
+| 11FE | 0066 | `start_drag` |
+| 130D | 0089 | `remove_current_part` |
+| 144E | 0061 | `flip_horizontal` |
+| 147E | 005C | `flip_vertical` |
+| 14AE | 0057 | `rotate_part` |
+| 1517 | 0052 | `resize_selection` |
+| 161C | 004D | `resize_left` |
+| 1793 | 0048 | `resize_right` |
+| 18D1 | 0043 | `resize_top` |
+| 1A6B | 003E | `resize_bottom` |
+| 1BA9 | 0039 | `can_edit_part` |
+| 1C5D | 0034 | `remember_turn_edit` |
+| 1C93 | 0084 | `finish_turn_edit` |
+| 1D20 | 002F | `duplicate_part` |
+
+The [game loop](src/loop.c) dispatches the 17 handle IDs returned by
+[hit_handle](src/edit.c). Tool 9 keeps the selected part attached to
+the pointer. Bit 0x8000 keeps a resize handle active. Depending on the
+part, placement moves freely or snaps to an 8- or 16-pixel grid. Resizing
+backs off in 16-pixel steps on overlap and restores the previous geometry
+if the next step would go below the minimum. The bottom handle uses the
+horizontal view origin in its height calculation.
+
+DS:7C00 holds the current rope endpoint. Clicking the last pulley
+again removes one link. DS:7C04 and DS:7C08 hold the position and size
+before a resize step. In two-player mode the editor tracks the part
+taken from the bin and the existing part edited during the turn. When
+time runs out, an overlapping part being dragged is discarded.
+
+The 8,352-byte payload at 68D80–6AE1F contains 7,981 code bytes, 154
+ordered far-call fixups and 63 padding bytes. Its SHA-256 is
+`0d818c288e56baf53790bd11681b61e2c26622f7ee1f2907c515694702328533`.
+
+An isolated DOSBox-X probe exercised all 22 routines with simulated
+external services. It checked the four list insertion paths, placement
+and overlap handling, all four resize handles, flips and rotation, belt
+and pulley connections, programmable part duplication and turn expiry.
 
 ### Extending the build
 

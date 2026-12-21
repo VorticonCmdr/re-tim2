@@ -1,4 +1,5 @@
 /* 1436:08AB. Playfield setup, the main event loop and two-player turns. */
+#include "tools.h"
 #include "hints.h"
 #include "sound.h"
 #include "partbin.h"
@@ -22,14 +23,10 @@ void set_palette(void far *);
 int show_cursor(int);
 void prepare_all(void);
 void mouse_palette(void far *);
-void ov70_2a(void);
 void ov73_39(void);
 void show_menu(void);
 int in_playfield(void);
 void notify_control(int);
-void ov70_25(void);
-void ov70_20(void);
-void ov70_84(void);
 void update_turn(void);
 void set_delay(int);
 void save_frame_history(void);
@@ -75,7 +72,7 @@ void game_loop(void)
     setup_playfield();
     timer_active = 0;
     mouse_palette(game_palette);
-    ov70_2a();
+    reset_tools();
     action = IDLE;
     two_player = 0;
     ov73_39();
@@ -102,11 +99,11 @@ void game_loop(void)
                 continue;
         }
         if (in_playfield() && !active_hint) {
-            ov70_25();
+            handle_tools();
             outside = 0;
         } else if (!active_hint) {
             if (tool == 9 || (tool & 0x8000))
-                ov70_25();
+                handle_tools();
             if (current_part && !outside) {
                 mark_connections(current_part, 3);
                 mark_part(current_part, 3);
@@ -114,7 +111,7 @@ void game_loop(void)
                     current_part = 0;
                 outside = 1;
             }
-            ov70_20();
+            preview_outside();
         }
         if ((previous && (previous->flags3 & 0x2000)) ||
             (current_part && (current_part->flags3 & 0x2000))) {
@@ -123,7 +120,7 @@ void game_loop(void)
                 update_joints(current_part);
         }
         mark_part(current_part, 0);
-        ov70_84();
+        finish_turn_edit();
         update_turn();
         present_frame();
         if (pending_frames) {
