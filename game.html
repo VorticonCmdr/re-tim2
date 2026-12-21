@@ -39,6 +39,7 @@
               <option value="SPANISH.DAT">Español</option>
             </select>
           </label>
+          <button id="btn-source" type="button" title="Choose game data source (CD image or folder)">Source</button>
           <button id="btn-audio" type="button" class="classic-only" title="Toggle Sound Effects">SFX: On</button>
           <button id="btn-fullscreen" type="button" title="Toggle Fullscreen">Fullscreen</button>
         </div>
@@ -139,6 +140,9 @@
         <span><code>Esc</code> Menu</span>
       </footer>
     </div>
+
+    <!-- Source Picker Modal (visible in both Classic and Enhanced modes) -->
+    <div id="source-modal" class="modal-backdrop hidden"></div>
 
     <!-- Enhanced Modals, Drawers & Floating Helpers -->
     <div id="enh-puzzle-browser" class="modal-backdrop enh-only hidden"></div>

@@ -20,6 +20,77 @@ function serveOriginalGameFiles(): Plugin {
         .map(f => [f.name, fs.statSync(path.join(gameDir, f.name)).size]);
       res.end(JSON.stringify(files));
     });
+    // Auto-detect available server game sources (CD image and/or loose game folder).
+    middlewares.use("/game-source.json", (_req: any, res: any) => {
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("Cache-Control", "no-store");
+      const knownLangs = ["ENGLISH.DAT", "FRENCH.DAT", "GERMAN.DAT", "SPANISH.DAT"];
+      const listFiles = (dir: string) =>
+        fs.existsSync(dir)
+          ? fs.readdirSync(dir, { withFileTypes: true }).filter(f => f.isFile() && !f.name.startsWith("."))
+          : [];
+      const looseEntries = listFiles(gameDir);
+      const looseByUpper = new Map(looseEntries.map(f => [f.name.toUpperCase(), f.name]));
+      const availableLooseLanguages = knownLangs.filter(l => looseByUpper.has(l));
+      const hasLooseFiles =
+        looseByUpper.has("RESOURCE.MAP") &&
+        looseByUpper.has("RESOURCE.001") &&
+        availableLooseLanguages.length > 0;
+
+      // Search ./game/cd/ then ./game/ for a .bin+.cue pair or standalone .iso/.bin.
+      let cdBin: string | null = null;
+      let cdCue: string | null = null;
+      let cdSize = 0;
+      const cdCandidates = [
+        { dir: path.join(gameDir, "cd"), urlPrefix: "/game/cd" },
+        { dir: gameDir, urlPrefix: "/game" },
+      ];
+      for (const cand of cdCandidates) {
+        const entries = listFiles(cand.dir);
+        if (entries.length === 0) continue;
+        const byUpper = new Map(entries.map(f => [f.name.toUpperCase(), f.name]));
+        const cueEntry = entries.find(f => f.name.toLowerCase().endsWith(".cue"));
+        let binName: string | null = null;
+        let cueName: string | null = null;
+        if (cueEntry) {
+          cueName = cueEntry.name;
+          try {
+            const cueText = fs.readFileSync(path.join(cand.dir, cueName), "utf8");
+            const fileMatch = /^\s*FILE\s+"?([^"\r\n]+?)"?\s+BINARY/im.exec(cueText);
+            if (fileMatch) {
+              const targetBase = path.basename(fileMatch[1]).toUpperCase();
+              binName = byUpper.get(targetBase) ?? null;
+            }
+          } catch {
+            // ignore unreadable cue
+          }
+          if (!binName) {
+            binName = entries.find(f => f.name.toLowerCase().endsWith(".bin"))?.name ?? null;
+          }
+        }
+        if (!binName) {
+          binName = entries.find(f => /\.(iso|bin)$/i.test(f.name))?.name ?? null;
+        }
+        if (binName) {
+          const full = path.join(cand.dir, binName);
+          cdBin = `${cand.urlPrefix}/${encodeURIComponent(binName)}`;
+          cdCue = cueName ? `${cand.urlPrefix}/${encodeURIComponent(cueName)}` : null;
+          cdSize = fs.statSync(full).size;
+          break;
+        }
+      }
+
+      res.end(
+        JSON.stringify({
+          hasLooseFiles,
+          availableLooseLanguages,
+          hasCdImage: cdBin !== null,
+          cdBin,
+          cdCue,
+          cdSize,
+        })
+      );
+    });
     middlewares.use("/game", (req: any, res: any, next: any) => {
       const rawUrl = (req.url || "/").split("?")[0];
       const rel = decodeURIComponent(rawUrl).replace(/^\/+/, "");

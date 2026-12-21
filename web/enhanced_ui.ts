@@ -348,18 +348,21 @@ export class EnhancedUI {
   private btnAudioToggle!: HTMLButtonElement;
   private btnRecToggle!: HTMLButtonElement;
   private dragGhost!: HTMLElement;
+  private hasCdAudio = true;
 
   constructor(
     api: WasmBridge,
     canvas: HTMLCanvasElement,
     canvasFrame: HTMLDivElement,
-    overlayCanvas: HTMLCanvasElement
+    overlayCanvas: HTMLCanvasElement,
+    sourceInfo?: { hasCdAudio: boolean; label: string }
   ) {
     this.api = api;
     this.canvas = canvas;
     this.canvasFrame = canvasFrame;
     this.overlayCanvas = overlayCanvas;
     this.overlay = new PlayfieldOverlay(overlayCanvas);
+    this.hasCdAudio = sourceInfo?.hasCdAudio ?? true;
 
     // Load persisted preferences.
     const savedMode = localStorage.getItem(MODE_KEY);
@@ -1067,6 +1070,7 @@ export class EnhancedUI {
     musInput.min = "0";
     musInput.max = "15";
     musInput.value = String(this.musicVol);
+    musInput.disabled = !this.hasCdAudio;
     musInput.addEventListener("input", () => {
       this.musicVol = Number(musInput.value);
       musVal.textContent = String(this.musicVol);
@@ -1083,13 +1087,24 @@ export class EnhancedUI {
       muteBtn.textContent = this.soundEnabled ? "Mute All" : "Unmute";
     });
     const jukeBtn = el("button", "", "Music Box");
+    jukeBtn.disabled = !this.hasCdAudio;
     jukeBtn.addEventListener("click", () => {
       this.api.open_music_box();
       this.audioOpen = false;
       this.audioPopover.classList.add("hidden");
     });
     btnRow.append(muteBtn, jukeBtn);
-    this.audioPopover.append(title, sfxRow, musRow, btnRow);
+    if (!this.hasCdAudio) {
+      this.audioPopover.append(
+        title,
+        sfxRow,
+        musRow,
+        el("div", "audio-note", "CD audio music unavailable in Folder mode (load a CD image for music)."),
+        btnRow
+      );
+    } else {
+      this.audioPopover.append(title, sfxRow, musRow, btnRow);
+    }
   }
 
   private buildReplayDrawer(): void {

@@ -49,17 +49,33 @@ import initWasm, {
   undo,
 } from "./pkg/tim2_web.js";
 import { EnhancedUI } from "./enhanced_ui";
+import {
+  createLocalCdSource,
+  createLocalFolderSource,
+  createServerCdSource,
+  createServerFolderSource,
+  type GameSource,
+  type ServerSourceInfo,
+} from "./game_source";
+
+const SOURCE_PREF_KEY = "tim2_source_pref";
 
 const overlay = document.getElementById("loading-overlay") as HTMLDivElement;
+const overlaySubtitle = overlay.querySelector(".subtitle") as HTMLParagraphElement | null;
 const progressFill = document.getElementById("progress-fill") as HTMLDivElement;
 const progressStatus = document.getElementById("progress-status") as HTMLDivElement;
 const canvas = document.getElementById("tim2-canvas") as HTMLCanvasElement;
 const canvasFrame = document.getElementById("canvas-frame") as HTMLDivElement;
 const overlayCanvas = document.getElementById("tim2-overlay") as HTMLCanvasElement;
 const langSelect = document.getElementById("lang-select") as HTMLSelectElement;
+const btnSource = document.getElementById("btn-source") as HTMLButtonElement;
+const sourceModal = document.getElementById("source-modal") as HTMLDivElement;
 const btnAudio = document.getElementById("btn-audio") as HTMLButtonElement;
 const btnFullscreen = document.getElementById("btn-fullscreen") as HTMLButtonElement;
 let enhancedUI: EnhancedUI | null = null;
+let activeSource: GameSource | null = null;
+let serverSourceInfo: ServerSourceInfo | null = null;
+let engineStarted = false;
 
 // Web Audio API engine for original 8-bit unsigned 11025 Hz SX_*.RAW sound effects.
 // Includes AudioBuffer caching, DC-offset removal + 2ms fade ramps (no clicks/pops),
@@ -202,64 +218,13 @@ function startVoice(ctx: AudioContext, buf: AudioBuffer) {
   }
 };
 
-// --- Original Red Book CD Audio Streaming (`game/cd/tim2.cue` + Range requests on `tim2.bin`) ---
-const CD_SECTOR_SIZE = 2352;
-const CD_SECTORS_PER_SEC = 75;
-let cdTrackSpans = new Map<number, { start: number; end: number }>();
-let cdBinSize = 0;
+// --- Original Red Book CD Audio Streaming (sourced from active GameSource when available) ---
 let musicGain: GainNode | null = null;
 let musicSource: AudioBufferSourceNode | null = null;
 let musicVolume = 0.66;
 let activeMusicTrack: number | null = null;
 let musicFetchToken = 0;
 const cdBufferCache = new Map<number, AudioBuffer>();
-
-function parseCueText(text: string, binSize: number) {
-  const totalSectors = Math.floor(binSize / CD_SECTOR_SIZE);
-  const raw: { track: number; audio: boolean; sector: number }[] = [];
-  let cur: { track: number; audio: boolean } | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    const parts = line.trim().split(/\s+/);
-    if (parts[0]?.toUpperCase() === "TRACK" && parts.length >= 3) {
-      cur = { track: Number(parts[1]), audio: parts[2].toUpperCase() === "AUDIO" };
-    } else if (parts[0]?.toUpperCase() === "INDEX" && parts[1] === "01" && cur && parts[2]) {
-      const [m, s, f] = parts[2].split(":").map(Number);
-      const sector = (m * 60 + s) * CD_SECTORS_PER_SEC + f;
-      raw.push({ track: cur.track, audio: cur.audio, sector });
-      cur = null;
-    }
-  }
-  const map = new Map<number, { start: number; end: number }>();
-  for (let i = 0; i < raw.length; i++) {
-    const r = raw[i];
-    if (!r.audio) continue;
-    const endSec = i + 1 < raw.length ? raw[i + 1].sector : totalSectors;
-    if (endSec > r.sector) {
-      map.set(r.track, {
-        start: r.sector * CD_SECTOR_SIZE,
-        end: Math.min(endSec, totalSectors) * CD_SECTOR_SIZE - 1,
-      });
-    }
-  }
-  return map;
-}
-
-async function initCdCue() {
-  try {
-    const [cueResp, headResp] = await Promise.all([
-      fetch("/game/cd/tim2.cue"),
-      fetch("/game/cd/tim2.bin", { method: "HEAD" }),
-    ]);
-    if (!cueResp.ok || !headResp.ok) return;
-    const len = Number(headResp.headers.get("Content-Length") || 0);
-    if (len > 0) {
-      cdBinSize = len;
-      cdTrackSpans = parseCueText(await cueResp.text(), cdBinSize);
-    }
-  } catch {
-    // CD image optional
-  }
-}
 
 function stopMusicSource() {
   musicFetchToken += 1;
@@ -298,22 +263,17 @@ function playCdBuffer(ctx: AudioContext, track: number, buf: AudioBuffer) {
 }
 
 (window as any).__tim2PlayCdTrack = async (track: number) => {
+  if (!activeSource?.hasCdAudio || !activeSource.readCdTrackPcm) return;
   const ctx = ensureAudio();
   if (!ctx) return;
   if (activeMusicTrack === track) return;
   stopMusicSource();
-  const span = cdTrackSpans.get(track);
-  if (!span) return;
   const token = ++musicFetchToken;
   let buf = cdBufferCache.get(track);
   if (!buf) {
     try {
-      const resp = await fetch("/game/cd/tim2.bin", {
-        headers: { Range: `bytes=${span.start}-${span.end}` },
-      });
-      if (!resp.ok && resp.status !== 206) return;
-      const raw = new Uint8Array(await resp.arrayBuffer());
-      if (token !== musicFetchToken) return;
+      const raw = await activeSource.readCdTrackPcm(track);
+      if (!raw || raw.byteLength < 4 || token !== musicFetchToken) return;
       const samples = Math.floor(raw.byteLength / 4);
       const ab = ctx.createBuffer(2, samples, 44100);
       const chL = ab.getChannelData(0);
@@ -363,8 +323,6 @@ function playCdBuffer(ctx: AudioContext, track: number, buf: AudioBuffer) {
     masterGain.gain.value = clamped * 0.8;
   }
 };
-
-void initCdCue();
 
 (window as any).__tim2DownloadFile = (filename: string, bytes: Uint8Array) => {
   const blob = new Blob([bytes.slice()], { type: "application/octet-stream" });
@@ -439,16 +397,275 @@ async function fetchWithProgress(
   return out;
 }
 
-async function boot() {
+function navigateWithSource(sourceParam: string) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("source", sourceParam);
+  window.location.href = url.pathname + url.search + url.hash;
+}
+
+function closeSourceModal() {
+  sourceModal.classList.add("hidden");
+  if (engineStarted) {
+    set_input_blocked(false);
+    canvas.focus();
+  }
+}
+
+function syncLanguageSelect(source: GameSource): string {
+  const avail = source.availableLanguages();
+  const availSet = new Set(avail.map((l) => l.toUpperCase()));
+  for (const opt of Array.from(langSelect.options)) {
+    const ok = availSet.size === 0 || availSet.has(opt.value.toUpperCase());
+    opt.disabled = !ok;
+  }
+  const chosen = avail.includes("ENGLISH.DAT") ? "ENGLISH.DAT" : avail[0] ?? "ENGLISH.DAT";
+  langSelect.value = chosen;
+  return chosen;
+}
+
+function openSourceModal(preBoot: boolean, initialError?: string) {
+  sourceModal.innerHTML = "";
+  const card = document.createElement("div");
+  card.className = "source-card";
+
+  const hdr = document.createElement("div");
+  hdr.className = "modal-hdr";
+  const h2 = document.createElement("h2");
+  h2.textContent = "Game Data Source";
+  hdr.append(h2);
+  if (!preBoot) {
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "icon-btn";
+    closeBtn.type = "button";
+    closeBtn.textContent = "✕";
+    closeBtn.addEventListener("click", closeSourceModal);
+    hdr.append(closeBtn);
+  }
+  card.append(hdr);
+
+  if (activeSource) {
+    const pill = document.createElement("div");
+    pill.className = "source-active-pill";
+    pill.textContent = `Active: ${activeSource.label}`;
+    card.append(pill);
+  }
+
+  const errBox = document.createElement("div");
+  errBox.className = initialError ? "source-error" : "source-error hidden";
+  errBox.textContent = initialError ?? "";
+  card.append(errBox);
+
+  const showErr = (msg: string) => {
+    errBox.textContent = msg;
+    errBox.classList.remove("hidden");
+  };
+
+  const options = document.createElement("div");
+  options.className = "source-options";
+
+  const addOption = (
+    title: string,
+    desc: string,
+    tag: string,
+    tagMuted: boolean,
+    disabled: boolean,
+    onClick: () => void
+  ) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "source-option";
+    btn.disabled = disabled;
+    const left = document.createElement("div");
+    const st = document.createElement("strong");
+    st.textContent = title;
+    const sm = document.createElement("small");
+    sm.textContent = desc;
+    left.append(st, sm);
+    const badge = document.createElement("span");
+    badge.className = tagMuted ? "source-tag muted" : "source-tag";
+    badge.textContent = tag;
+    btn.append(left, badge);
+    btn.addEventListener("click", onClick);
+    options.append(btn);
+  };
+
+  // Server sources (if detected by /game-source.json).
+  if (serverSourceInfo?.hasCdImage) {
+    const binName = decodeURIComponent(serverSourceInfo.cdBin?.split("/").pop() || "tim2.bin");
+    const hasCue = Boolean(serverSourceInfo.cdCue);
+    addOption(
+      `Server CD Image (${binName})`,
+      hasCue
+        ? "Reads ISO9660 files directly via HTTP Range requests + Red Book music."
+        : "Reads ISO9660 files directly via HTTP Range requests (no .cue found).",
+      hasCue ? "CD Audio On" : "No CD Audio",
+      !hasCue,
+      false,
+      async () => {
+        localStorage.setItem(SOURCE_PREF_KEY, "cd");
+        if (!preBoot) {
+          navigateWithSource("cd");
+          return;
+        }
+        try {
+          const src = await createServerCdSource(serverSourceInfo!);
+          closeSourceModal();
+          await bootWithSource(src);
+        } catch (err: any) {
+          showErr(String(err?.message || err));
+        }
+      }
+    );
+  }
+
+  if (serverSourceInfo?.hasLooseFiles) {
+    addOption(
+      "Server Game Folder (/game/)",
+      "Loads loose original files from the server folder (RESOURCE.MAP, RESOURCE.001, *.DAT).",
+      "No CD Audio",
+      true,
+      false,
+      () => {
+        localStorage.setItem(SOURCE_PREF_KEY, "folder");
+        if (!preBoot) {
+          navigateWithSource("folder");
+          return;
+        }
+        closeSourceModal();
+        void bootWithSource(createServerFolderSource(serverSourceInfo!.availableLooseLanguages));
+      }
+    );
+  }
+
+  // Local browser file pickers (zero server upload).
+  const cdInput = document.createElement("input");
+  cdInput.type = "file";
+  cdInput.multiple = true;
+  cdInput.accept = ".bin,.cue,.iso,.BIN,.CUE,.ISO";
+  cdInput.onchange = async () => {
+    if (!cdInput.files || cdInput.files.length === 0) return;
+    try {
+      const src = await createLocalCdSource(cdInput.files);
+      closeSourceModal();
+      await bootWithSource(src);
+    } catch (err: any) {
+      showErr(String(err?.message || err));
+    }
+  };
+
+  const folderInput = document.createElement("input");
+  folderInput.type = "file";
+  folderInput.multiple = true;
+  (folderInput as any).webkitdirectory = true;
+  folderInput.onchange = async () => {
+    if (!folderInput.files || folderInput.files.length === 0) return;
+    try {
+      const src = createLocalFolderSource(folderInput.files);
+      closeSourceModal();
+      await bootWithSource(src);
+    } catch (err: any) {
+      showErr(String(err?.message || err));
+    }
+  };
+
+  addOption(
+    "Open Local CD Image (.bin + .cue or .iso)",
+    preBoot
+      ? "Select your .bin/.cue pair (or .iso) directly in the browser — nothing is uploaded."
+      : "Reloads into the source picker so you can select a local CD image.",
+    "Local File",
+    false,
+    false,
+    () => {
+      if (!preBoot) {
+        navigateWithSource("pick");
+      } else {
+        cdInput.click();
+      }
+    }
+  );
+
+  addOption(
+    "Open Local Game Folder",
+    preBoot
+      ? "Select a folder containing RESOURCE.MAP, RESOURCE.001, and *.DAT files (no CD music)."
+      : "Reloads into the source picker so you can select a local game folder.",
+    "No CD Audio",
+    true,
+    false,
+    () => {
+      if (!preBoot) {
+        navigateWithSource("pick");
+      } else {
+        folderInput.click();
+      }
+    }
+  );
+
+  card.append(options);
+
+  if (preBoot) {
+    const drop = document.createElement("div");
+    drop.className = "source-dropzone";
+    drop.textContent = "Drag & drop a .bin + .cue pair (or .iso) here";
+    drop.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      drop.classList.add("dragover");
+    });
+    drop.addEventListener("dragleave", () => drop.classList.remove("dragover"));
+    drop.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      drop.classList.remove("dragover");
+      const files = e.dataTransfer?.files;
+      if (!files || files.length === 0) return;
+      try {
+        const src = await createLocalCdSource(files);
+        closeSourceModal();
+        await bootWithSource(src);
+      } catch (err: any) {
+        showErr(String(err?.message || err));
+      }
+    });
+    card.append(drop);
+  } else {
+    const note = document.createElement("div");
+    note.className = "source-note";
+    note.textContent = "Switching game source reloads the engine cleanly with your saved progress preserved.";
+    card.append(note);
+  }
+
+  sourceModal.append(card);
+  sourceModal.classList.remove("hidden");
+  if (engineStarted) {
+    set_input_blocked(true);
+  }
+}
+
+async function fetchServerSourceInfo(): Promise<ServerSourceInfo | null> {
   try {
+    const resp = await fetch("/game-source.json", { cache: "no-store" });
+    if (!resp.ok) return null;
+    return (await resp.json()) as ServerSourceInfo;
+  } catch {
+    return null;
+  }
+}
+
+async function bootWithSource(source: GameSource) {
+  activeSource = source;
+  btnSource.textContent = source.hasCdAudio ? "Source: CD" : "Source: Folder";
+  btnSource.title = `Active: ${source.label} (click to switch)`;
+  if (overlaySubtitle) {
+    overlaySubtitle.textContent = source.hasCdAudio
+      ? `Loading unmodified DOS files from ${source.label} (ISO9660 + Red Book audio)`
+      : `Loading unmodified DOS files from ${source.label} (no CD audio music)`;
+  }
+
+  try {
+    overlay.classList.remove("hidden");
+    const defaultLang = syncLanguageSelect(source);
     const wasmUrl = new URL("./pkg/tim2_web_bg.wasm", import.meta.url).toString();
-    const archiveFiles = [
-      "RESOURCE.MAP",
-      "RESOURCE.001",
-      "ENGLISH.DAT",
-      "RESOURCE.CFG",
-      "TIM2.SX",
-    ];
+    const totalFiles = 5;
 
     let wasmLoaded = 0;
     let wasmTotal = 0;
@@ -456,19 +673,20 @@ async function boot() {
 
     const updateBar = (phaseText?: string) => {
       const wasmFrac = wasmTotal > 0 ? Math.min(1, wasmLoaded / wasmTotal) : wasmLoaded > 0 ? 0.5 : 0;
-      const archFrac = archivesDone / archiveFiles.length;
+      const archFrac = archivesDone / totalFiles;
       const pct = Math.round(wasmFrac * 55 + archFrac * 35);
       progressFill.style.width = `${Math.max(3, pct)}%`;
+      progressFill.style.background = "";
       if (phaseText) {
         progressStatus.textContent = phaseText;
       } else if (wasmTotal > 0) {
-        progressStatus.textContent = `Downloading WebAssembly… ${formatMB(wasmLoaded)} / ${formatMB(wasmTotal)} MB  |  Archives ${archivesDone}/${archiveFiles.length}`;
+        progressStatus.textContent = `Downloading WebAssembly… ${formatMB(wasmLoaded)} / ${formatMB(wasmTotal)} MB  |  Archives ${archivesDone}/${totalFiles}`;
       } else {
-        progressStatus.textContent = `Downloading WebAssembly… ${formatMB(wasmLoaded)} MB  |  Archives ${archivesDone}/${archiveFiles.length}`;
+        progressStatus.textContent = `Downloading WebAssembly… ${formatMB(wasmLoaded)} MB  |  Archives ${archivesDone}/${totalFiles}`;
       }
     };
 
-    updateBar("Downloading WebAssembly & original archives…");
+    updateBar(`Loading WebAssembly & ${source.label}…`);
 
     const wasmPromise = fetchWithProgress(wasmUrl, (loaded, total) => {
       wasmLoaded = loaded;
@@ -476,20 +694,28 @@ async function boot() {
       updateBar();
     });
 
-    const archivesPromise = Promise.all(
-      archiveFiles.map(async (f) => {
-        const resp = await fetch(`/game/${encodeURIComponent(f)}`);
-        if (!resp.ok) {
-          throw new Error(`Failed to load /game/${f}: HTTP ${resp.status}`);
-        }
-        const buf = new Uint8Array(await resp.arrayBuffer());
-        archivesDone += 1;
-        updateBar();
-        return buf;
-      })
-    );
+    const loadReq = async (name: string) => {
+      const buf = await source.readFile(name);
+      archivesDone += 1;
+      updateBar();
+      return buf;
+    };
+    const loadOpt = async (name: string) => {
+      const buf = await source.readOptionalFile(name);
+      archivesDone += 1;
+      updateBar();
+      return buf;
+    };
 
-    const [wasmBytes, [resMap, res001, engDat, resCfg, tim2Sx]] = await Promise.all([
+    const archivesPromise = Promise.all([
+      loadReq("RESOURCE.MAP"),
+      loadReq("RESOURCE.001"),
+      loadReq(defaultLang),
+      loadOpt("RESOURCE.CFG"),
+      loadOpt("TIM2.SX"),
+    ]);
+
+    const [wasmBytes, [resMap, res001, langDat, resCfg, tim2Sx]] = await Promise.all([
       wasmPromise,
       archivesPromise,
     ]);
@@ -509,8 +735,9 @@ async function boot() {
 
     // Bevy's app.run() takes over via requestAnimationFrame and may throw
     // winit's control-flow exception intentionally on wasm.
+    engineStarted = true;
     try {
-      start_game(resMap, res001, "ENGLISH.DAT", engDat, resCfg, tim2Sx);
+      start_game(resMap, res001, defaultLang, langDat, resCfg, tim2Sx);
     } catch (err: any) {
       const msg = String(err?.message || err);
       if (!msg.includes("Using exceptions for control flow")) {
@@ -569,7 +796,8 @@ async function boot() {
       },
       canvas,
       canvasFrame,
-      overlayCanvas
+      overlayCanvas,
+      { hasCdAudio: source.hasCdAudio, label: source.label }
     );
   } catch (err: any) {
     overlay.classList.remove("hidden");
@@ -578,6 +806,55 @@ async function boot() {
     console.error("TIM2 boot failed:", err);
   }
 }
+
+async function boot() {
+  serverSourceInfo = await fetchServerSourceInfo();
+  const params = new URLSearchParams(window.location.search);
+  const urlSource = params.get("source");
+  const pref = urlSource ?? localStorage.getItem(SOURCE_PREF_KEY);
+
+  if (urlSource === "pick") {
+    progressStatus.textContent = "Choose a game data source…";
+    openSourceModal(true);
+    return;
+  }
+
+  try {
+    if (pref === "folder" && serverSourceInfo?.hasLooseFiles) {
+      await bootWithSource(createServerFolderSource(serverSourceInfo.availableLooseLanguages));
+      return;
+    }
+    if (pref === "cd" && serverSourceInfo?.hasCdImage) {
+      const src = await createServerCdSource(serverSourceInfo);
+      await bootWithSource(src);
+      return;
+    }
+    if (serverSourceInfo?.hasCdImage) {
+      const src = await createServerCdSource(serverSourceInfo);
+      await bootWithSource(src);
+      return;
+    }
+    if (serverSourceInfo?.hasLooseFiles) {
+      await bootWithSource(createServerFolderSource(serverSourceInfo.availableLooseLanguages));
+      return;
+    }
+  } catch (err: any) {
+    openSourceModal(true, String(err?.message || err));
+    return;
+  }
+
+  progressStatus.textContent = "Choose a CD image or game folder…";
+  openSourceModal(true);
+}
+
+btnSource.addEventListener("click", () => {
+  openSourceModal(!engineStarted);
+});
+sourceModal.addEventListener("click", (e) => {
+  if (e.target === sourceModal && engineStarted) {
+    closeSourceModal();
+  }
+});
 
 document.getElementById("btn-menu")?.addEventListener("click", () => {
   trigger_action("menu");
@@ -624,10 +901,9 @@ document.addEventListener("fullscreenchange", () => {
 });
 
 (window as any).__tim2SwitchLanguage = async (filename: string) => {
+  if (!activeSource) return;
   try {
-    const resp = await fetch(`/game/${encodeURIComponent(filename)}`);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = new Uint8Array(await resp.arrayBuffer());
+    const data = await activeSource.readFile(filename);
     switch_language_data(filename, data);
     langSelect.value = filename;
     setTimeout(() => enhancedUI?.refreshCatalog(), 200);
@@ -637,11 +913,10 @@ document.addEventListener("fullscreenchange", () => {
 };
 
 langSelect.addEventListener("change", async () => {
+  if (!activeSource) return;
   const filename = langSelect.value;
   try {
-    const resp = await fetch(`/game/${encodeURIComponent(filename)}`);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = new Uint8Array(await resp.arrayBuffer());
+    const data = await activeSource.readFile(filename);
     switch_language_data(filename, data);
     setTimeout(() => enhancedUI?.refreshCatalog(), 200);
     canvas.focus();
