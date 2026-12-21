@@ -1,5 +1,8 @@
 import initWasm, {
+  abort_live_drag,
   apply_selected_action,
+  begin_live_bin_drag,
+  begin_live_workshop_drag,
   cancel_drag,
   export_current_lev,
   export_draft,
@@ -530,6 +533,9 @@ async function boot() {
         start_bin_drag,
         place_from_bin_at,
         place_workshop_part_at,
+        begin_live_bin_drag,
+        begin_live_workshop_drag,
+        abort_live_drag,
         apply_selected_action,
         cancel_drag,
         set_view_transform,
@@ -604,11 +610,17 @@ btnAudio.addEventListener("click", () => {
 
 btnFullscreen.addEventListener("click", () => {
   if (!document.fullscreenElement) {
-    void canvasFrame.requestFullscreen();
+    const target = enhancedUI?.isEnhanced() ? document.documentElement : canvasFrame;
+    void target.requestFullscreen();
   } else {
     void document.exitFullscreen();
   }
   canvas.focus();
+});
+
+document.addEventListener("fullscreenchange", () => {
+  btnFullscreen.textContent = document.fullscreenElement ? "Exit FS" : "Fullscreen";
+  enhancedUI?.onResize();
 });
 
 (window as any).__tim2SwitchLanguage = async (filename: string) => {

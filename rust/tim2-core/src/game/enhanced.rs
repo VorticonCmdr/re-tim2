@@ -210,6 +210,16 @@ impl Tim2Engine {
         }
         hints.push(']');
 
+        let scenery_count = self
+            .world
+            .static_ids
+            .iter()
+            .filter_map(|&id| self.world.part(id))
+            .filter(|p| {
+                (p.flags3 & 0x1000) != 0 && (p.flags2 & 0x2000) == 0 && (p.flags3 & 0x4000) == 0
+            })
+            .count();
+
         let bin_idx = puzzle_bin_index(self.current_puzzle);
         format!(
             concat!(
@@ -219,7 +229,7 @@ impl Tim2Engine {
                 "\"puzzle_title\":{},\"goal_text\":{},\"solved_count\":{},",
                 "\"total_puzzles\":{},\"current_solved\":{},",
                 "\"goal_status\":{},\"run_frames\":{},\"gravity\":{},\"air_density\":{},",
-                "\"player_color\":{},\"pick_background\":{},\"show_background\":{},",
+                "\"player_color\":{},\"pick_background\":{},\"show_background\":{},\"scenery_count\":{},",
                 "\"show_hints\":{},\"show_solved_banner\":{},\"status_message\":{},",
                 "\"can_undo\":{},\"can_redo\":{},\"has_trails\":{},",
                 "\"rec_recording\":{},\"rec_playing\":{},\"sound_enabled\":{},",
@@ -250,6 +260,7 @@ impl Tim2Engine {
             self.world.player_color,
             self.world.pick_background,
             self.world.show_background,
+            scenery_count,
             self.show_hints,
             self.show_solved_banner,
             json_escape(&self.status_message),

@@ -28,6 +28,9 @@ export interface WasmBridge {
   start_bin_drag(slot_idx: number): void;
   place_from_bin_at(slot_idx: number, wx: number, wy: number): boolean;
   place_workshop_part_at(part_type: number, wx: number, wy: number): boolean;
+  begin_live_bin_drag(slot_idx: number, wx: number, wy: number): boolean;
+  begin_live_workshop_drag(part_type: number, wx: number, wy: number): boolean;
+  abort_live_drag(): void;
   apply_selected_action(action: string): boolean;
   cancel_drag(): void;
   set_view_transform(zoom: number, pan_x: number, pan_y: number): void;
@@ -126,6 +129,7 @@ interface UiState {
   player_color: number;
   pick_background: boolean;
   show_background: boolean;
+  scenery_count?: number;
   show_hints: boolean;
   show_solved_banner: boolean;
   status_message: string;
@@ -279,15 +283,15 @@ export class EnhancedUI {
   private lastOverlayFetch = 0;
   private cachedOverlay: OverlayData | null = null;
 
-  // Hover tooltip state
-  private hoverTimer: number | null = null;
-  private hoverKey = "";
+  // Hover tooltip state (only displayed while holding Shift)
+  private shiftHeld = false;
+  private activeHover: { partType: number; locked: boolean; key: string } | null = null;
+  private renderedTooltipKey = "";
   private mouseClientX = 0;
   private mouseClientY = 0;
-  private tooltipPartType: number | null = null;
 
   // Dragging from HTML bin or Workshop catalog
-  private htmlDrag: { kind: "bin" | "workshop"; value: number } | null = null;
+  private htmlDrag: { kind: "bin" | "workshop"; value: number; partType: number; live: boolean } | null = null;
 
   // Touch gesture state
   private activeTouchId: number | null = null;
@@ -395,6 +399,10 @@ export class EnhancedUI {
 
   public isEnhanced(): boolean {
     return this.enhanced;
+  }
+
+  public onResize(): void {
+    this.overlay.resize();
   }
 
   public handlePuzzlesButton(): void {
@@ -604,7 +612,10 @@ export class EnhancedUI {
       this.canvas.focus();
     });
     this.btnBg.addEventListener("click", () => {
+      if (!this.lastState) return;
+      const next = !this.lastState.show_background;
       this.api.toggle_background();
+      this.showToast(next ? "Scenery shown" : "Scenery hidden", 1400);
       this.canvas.focus();
     });
 
@@ -643,6 +654,10 @@ export class EnhancedUI {
 
     // Global keyboard helpers for Enhanced UI.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Shift") {
+        this.shiftHeld = true;
+        this.syncTooltip();
+      }
       const target = e.target as HTMLElement | null;
       const inInput = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT");
       if (e.key === "Escape") {
@@ -652,6 +667,7 @@ export class EnhancedUI {
           return;
         }
         if (this.htmlDrag) {
+          if (this.htmlDrag.live) this.api.abort_live_drag();
           this.cancelHtmlDrag();
           return;
         }
@@ -668,6 +684,16 @@ export class EnhancedUI {
           search.select();
         }
       }
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.key === "Shift") {
+        this.shiftHeld = false;
+        this.syncTooltip();
+      }
+    });
+    window.addEventListener("blur", () => {
+      this.shiftHeld = false;
+      this.syncTooltip();
     });
 
     // Draft banner actions.
@@ -695,13 +721,62 @@ export class EnhancedUI {
       this.canvas.focus();
     });
 
-    // Track mouse for hover tooltip & HTML drag-and-drop.
+    // Track mouse for Shift-gated hover tooltip & live full-size HTML drag-and-drop.
     window.addEventListener("pointermove", (e) => {
       this.mouseClientX = e.clientX;
       this.mouseClientY = e.clientY;
+      if (this.shiftHeld !== e.shiftKey) {
+        this.shiftHeld = e.shiftKey;
+        this.syncTooltip();
+      }
       if (this.htmlDrag) {
-        this.dragGhost.style.left = `${e.clientX}px`;
-        this.dragGhost.style.top = `${e.clientY}px`;
+        const rect = this.canvas.getBoundingClientRect();
+        const overCanvas =
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom;
+        if (overCanvas && this.lastState && !this.lastState.running) {
+          const tf = computeTransform(
+            rect.width,
+            rect.height,
+            this.lastState.fb_width,
+            this.lastState.fb_height,
+            this.zoom,
+            this.panX,
+            this.panY,
+            this.lastState.origin_x,
+            this.lastState.origin_y
+          );
+          const [wx, wy] = screenToWorld(tf, e.clientX - rect.left, e.clientY - rect.top);
+          const [lx, ly] = this.clientToLogical(e.clientX, e.clientY);
+          if (!this.htmlDrag.live) {
+            const started =
+              this.htmlDrag.kind === "bin"
+                ? this.api.begin_live_bin_drag(this.htmlDrag.value, Math.round(wx), Math.round(wy))
+                : this.api.begin_live_workshop_drag(this.htmlDrag.value, Math.round(wx), Math.round(wy));
+            if (started) {
+              this.htmlDrag.live = true;
+              this.dragGhost.classList.add("hidden");
+              this.syncTooltip();
+            } else {
+              // Belt/rope connector mode took over immediately.
+              this.cancelHtmlDrag();
+              this.showToast("Click first anchor part to connect (Esc to cancel)", 2200);
+              this.canvas.focus();
+            }
+          } else {
+            this.dragGhost.classList.add("hidden");
+            this.api.pointer_move(lx, ly);
+          }
+        } else {
+          this.dragGhost.style.left = `${e.clientX}px`;
+          this.dragGhost.style.top = `${e.clientY}px`;
+          if (this.htmlDrag.live) {
+            this.dragGhost.innerHTML = `<span class="cancel-drag-pill">Release to cancel</span>`;
+            this.dragGhost.classList.remove("hidden");
+          }
+        }
       }
       if (this.isPanning) {
         const dx = e.clientX - this.panStartX;
@@ -730,7 +805,16 @@ export class EnhancedUI {
           e.clientY <= rect.bottom;
         const drag = this.htmlDrag;
         this.cancelHtmlDrag();
-        if (overCanvas && this.lastState && !this.lastState.running) {
+        if (drag.live) {
+          if (overCanvas) {
+            const [lx, ly] = this.clientToLogical(e.clientX, e.clientY);
+            this.api.pointer_up(lx, ly);
+            if (drag.kind === "bin") this.scheduleDraftSave();
+            this.canvas.focus();
+          } else {
+            this.api.abort_live_drag();
+          }
+        } else if (overCanvas && this.lastState && !this.lastState.running) {
           const tf = computeTransform(
             rect.width,
             rect.height,
@@ -874,7 +958,8 @@ export class EnhancedUI {
 
   private beginHtmlDrag(kind: "bin" | "workshop", value: number, partType: number, e: PointerEvent): void {
     if (this.lastState?.running) return;
-    this.htmlDrag = { kind, value };
+    this.htmlDrag = { kind, value, partType, live: false };
+    this.syncTooltip();
     const iconUrl = getPartIconDataUrl(partType, 48, (pt, sz) => this.api.render_part_icon_rgba(pt, sz));
     this.dragGhost.innerHTML = iconUrl
       ? `<img src="${iconUrl}" alt="" />`
@@ -887,6 +972,7 @@ export class EnhancedUI {
   private cancelHtmlDrag(): void {
     this.htmlDrag = null;
     this.dragGhost.classList.add("hidden");
+    this.syncTooltip();
   }
 
   private scheduleDraftSave(): void {
@@ -1396,13 +1482,35 @@ export class EnhancedUI {
   }
 
   private scheduleTooltip(partType: number, locked: boolean, key: string): void {
-    if (this.hoverKey === key) return;
-    this.hoverKey = key;
-    if (this.hoverTimer !== null) window.clearTimeout(this.hoverTimer);
-    this.hoverTimer = window.setTimeout(() => {
-      this.tooltipPartType = partType;
-      const entry = getPartEntry(partType);
-      const iconUrl = getPartIconDataUrl(partType, 40, (pt, sz) =>
+    if (
+      this.activeHover &&
+      this.activeHover.key === key &&
+      this.activeHover.partType === partType &&
+      this.activeHover.locked === locked
+    ) {
+      return;
+    }
+    this.activeHover = { partType, locked, key };
+    this.syncTooltip();
+  }
+
+  private syncTooltip(): void {
+    const hover = this.activeHover;
+    const shouldShow =
+      this.enhanced &&
+      this.shiftHeld &&
+      hover !== null &&
+      !this.htmlDrag &&
+      !this.lastState?.running;
+    if (!shouldShow || !hover) {
+      this.tooltipCard.classList.add("hidden");
+      return;
+    }
+    const renderKey = `${hover.partType}:${hover.locked}`;
+    if (this.renderedTooltipKey !== renderKey) {
+      this.renderedTooltipKey = renderKey;
+      const entry = getPartEntry(hover.partType);
+      const iconUrl = getPartIconDataUrl(hover.partType, 40, (pt, sz) =>
         this.api.render_part_icon_rgba(pt, sz)
       );
       this.tooltipCard.innerHTML = "";
@@ -1416,7 +1524,7 @@ export class EnhancedUI {
       const titleCol = el("div", "tt-title-col");
       titleCol.append(
         el("div", "tt-name", entry.name),
-        el("div", "tt-sub", `${entry.category} · ${locked ? "Locked" : "Movable"}`)
+        el("div", "tt-sub", `${entry.category} · ${hover.locked ? "Locked" : "Movable"}`)
       );
       head.append(titleCol);
       this.tooltipCard.append(head, el("div", "tt-body", entry.summary));
@@ -1425,9 +1533,9 @@ export class EnhancedUI {
         for (const t of entry.tags.slice(0, 6)) tags.append(el("span", "tt-tag", t));
         this.tooltipCard.append(tags);
       }
-      this.positionTooltip();
-      this.tooltipCard.classList.remove("hidden");
-    }, 210);
+    }
+    this.positionTooltip();
+    this.tooltipCard.classList.remove("hidden");
   }
 
   private positionTooltip(): void {
@@ -1443,13 +1551,8 @@ export class EnhancedUI {
   }
 
   private clearTooltip(keyPrefix?: string): void {
-    if (keyPrefix && this.hoverKey !== keyPrefix) return;
-    this.hoverKey = "";
-    this.tooltipPartType = null;
-    if (this.hoverTimer !== null) {
-      window.clearTimeout(this.hoverTimer);
-      this.hoverTimer = null;
-    }
+    if (keyPrefix && this.activeHover?.key !== keyPrefix) return;
+    this.activeHover = null;
     this.tooltipCard.classList.add("hidden");
   }
 
@@ -1583,7 +1686,14 @@ export class EnhancedUI {
     this.btnUndo.disabled = !state.can_undo;
     this.btnRedo.disabled = !state.can_redo;
     this.btnHints.classList.toggle("active", state.show_hints);
-    this.btnBg.classList.toggle("active", state.show_background);
+    const sceneryCount = state.scenery_count ?? 0;
+    const hasSceneryToggle = sceneryCount > 0 || state.workshop_mode;
+    this.btnBg.disabled = !hasSceneryToggle;
+    this.btnBg.classList.toggle("active", hasSceneryToggle && state.show_background);
+    this.btnBg.textContent = sceneryCount > 0 ? `Scenery (${sceneryCount})` : "Scenery";
+    this.btnBg.title = hasSceneryToggle
+      ? "Hide/show decorative background scenery (wallpaper, clouds, trees)"
+      : "No decorative scenery in this puzzle (only puzzles with wallpaper/clouds/trees use this toggle)";
     this.btnReplayToggle.classList.toggle("active", state.rec_playing || state.rec_recording);
     if (this.btnRecToggle) {
       this.btnRecToggle.textContent = state.rec_recording ? "■ Stop & Save .REC" : "● Start Recording";
@@ -1602,15 +1712,17 @@ export class EnhancedUI {
       this.renderBin(state);
     }
 
-    // Playfield hover tooltip (only when not hovering bin/catalog and not dragging/running).
+    // Playfield hover tooltip (shown only while holding Shift).
     if (!state.running && state.drag_kind === "none" && state.hovered && !this.htmlDrag) {
-      if (!this.hoverKey.startsWith("bin:") && !this.hoverKey.startsWith("ws:")) {
+      if (!this.activeHover?.key.startsWith("bin:") && !this.activeHover?.key.startsWith("ws:")) {
         this.scheduleTooltip(state.hovered.part_type, state.hovered.locked, `pf:${state.hovered.id}`);
       }
-    } else if (this.hoverKey.startsWith("pf:")) {
+    } else if (this.activeHover?.key.startsWith("pf:")) {
       this.clearTooltip();
     }
-    if (this.tooltipPartType !== null) this.positionTooltip();
+    if (this.shiftHeld && this.activeHover && !this.tooltipCard.classList.contains("hidden")) {
+      this.positionTooltip();
+    }
 
     // Floating selected part context toolbar.
     this.updateFloatingToolbar(state);

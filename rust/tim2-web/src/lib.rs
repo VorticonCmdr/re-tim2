@@ -309,6 +309,21 @@ pub fn place_workshop_part_at(part_type: u16, wx: i32, wy: i32) -> bool {
 }
 
 #[wasm_bindgen]
+pub fn begin_live_bin_drag(slot_idx: usize, wx: i32, wy: i32) -> bool {
+    with_engine_mut(|engine| engine.begin_live_bin_drag(slot_idx, wx, wy)).unwrap_or(false)
+}
+
+#[wasm_bindgen]
+pub fn begin_live_workshop_drag(part_type: u16, wx: i32, wy: i32) -> bool {
+    with_engine_mut(|engine| engine.begin_live_workshop_drag(part_type, wx, wy)).unwrap_or(false)
+}
+
+#[wasm_bindgen]
+pub fn abort_live_drag() {
+    with_engine_mut(|engine| engine.abort_live_drag());
+}
+
+#[wasm_bindgen]
 pub fn apply_selected_action(action: &str) -> bool {
     with_engine_mut(|engine| engine.apply_selected_action(action)).unwrap_or(false)
 }

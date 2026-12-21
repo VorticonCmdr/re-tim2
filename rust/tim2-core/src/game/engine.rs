@@ -776,6 +776,106 @@ impl Tim2Engine {
         Some(id)
     }
 
+    /// Spawn a part from the parts bin immediately into a live `MovingPart` drag at `(wx, wy)`
+    /// so the user drags the real full-sized part with snapping & alignment guides.
+    /// Returns `false` for connectors (belts/ropes) after entering connector mode.
+    pub fn begin_live_bin_drag(&mut self, slot_idx: usize, wx: i32, wy: i32) -> bool {
+        if self.mode != ScreenMode::Playfield || self.world.running {
+            return false;
+        }
+        let Some(ptype) = self.world.bin_slots.get(slot_idx).map(|s| s.part_type) else {
+            return false;
+        };
+        if matches!(ptype, 8 | 10 | 76) {
+            self.start_bin_drag(slot_idx);
+            return false;
+        }
+        if !self.h2h.can_pick_from_bin() {
+            self.status_message = "Turn limit: already picked 1 new part this turn!".into();
+            self.sound_queue.push(SoundEvent::PlaySfx(3620));
+            return false;
+        }
+        let snap = self.world.take_editor_snapshot(self.selected);
+        let Some(id) = self
+            .world
+            .spawn_part_from_bin(slot_idx, wx, wy, &self.assets.part_anims)
+        else {
+            return false;
+        };
+        let flags3 = crate::sim::part_defs::part_desc(ptype).flags3;
+        let (pw, ph) = self
+            .world
+            .part(id)
+            .map(|p| {
+                (
+                    p.size.0.max(p.default_size.0).max(16),
+                    p.size.1.max(p.default_size.1).max(16),
+                )
+            })
+            .unwrap_or((32, 32));
+        let (ox, oy) = (pw / 2, ph / 2);
+        let (sx, sy) = self.world.snap_part_pos(ptype, flags3, wx - ox, wy - oy);
+        if let Some(p) = self.world.part_mut(id) {
+            p.pos = (sx, sy);
+            p.saved_pos = (sx, sy);
+            p.sync_fixed_from_pos();
+        }
+        self.finalize_spawned_part(id, ptype, flags3, sx, sy);
+        self.drag_undo_pending = Some(snap);
+        self.mouse_down = true;
+        self.drag = DragMode::MovingPart(id, ox, oy);
+        true
+    }
+
+    /// Spawn a Workshop catalog part immediately into a live `MovingPart` drag at `(wx, wy)`.
+    pub fn begin_live_workshop_drag(&mut self, ptype: u16, wx: i32, wy: i32) -> bool {
+        if self.mode != ScreenMode::Playfield || self.world.running || !self.world.workshop_mode {
+            return false;
+        }
+        if matches!(ptype, 8 | 10 | 76) {
+            if let Some(slot_idx) = self.world.bin_slots.iter().position(|s| s.part_type == ptype) {
+                self.start_bin_drag(slot_idx);
+            }
+            return false;
+        }
+        let snap = self.world.take_editor_snapshot(self.selected);
+        let id = self
+            .world
+            .spawn_part_by_type(ptype, wx, wy, &self.assets.part_anims);
+        let flags3 = crate::sim::part_defs::part_desc(ptype).flags3;
+        let (pw, ph) = self
+            .world
+            .part(id)
+            .map(|p| {
+                (
+                    p.size.0.max(p.default_size.0).max(16),
+                    p.size.1.max(p.default_size.1).max(16),
+                )
+            })
+            .unwrap_or((32, 32));
+        let (ox, oy) = (pw / 2, ph / 2);
+        let (sx, sy) = self.world.snap_part_pos(ptype, flags3, wx - ox, wy - oy);
+        if let Some(p) = self.world.part_mut(id) {
+            p.pos = (sx, sy);
+            p.saved_pos = (sx, sy);
+            p.sync_fixed_from_pos();
+        }
+        self.finalize_spawned_part(id, ptype, flags3, sx, sy);
+        self.drag_undo_pending = Some(snap);
+        self.mouse_down = true;
+        self.drag = DragMode::MovingPart(id, ox, oy);
+        true
+    }
+
+    /// Abort an in-progress live drag, restoring the pre-spawn snapshot cleanly.
+    pub fn abort_live_drag(&mut self) {
+        if let Some(snap) = self.drag_undo_pending.take() {
+            self.selected = self.world.restore_editor_snapshot(&snap);
+        }
+        self.drag = DragMode::None;
+        self.mouse_down = false;
+    }
+
     fn finalize_spawned_part(&mut self, id: PartId, pt: u16, flags3: u16, wx: i32, wy: i32) {
         if (flags3 & 1) != 0 {
             crate::sim::belts_ropes::attach_socket(&mut self.world, id);
@@ -1123,8 +1223,19 @@ impl Tim2Engine {
                     }
                     Some(pt) if in_field => {
                         self.push_undo();
-                        let raw_x = self.mouse_x - fl + self.origin_x - 16;
-                        let raw_y = self.mouse_y - ft + self.origin_y - 16;
+                        let (pw, ph) = self
+                            .world
+                            .bin_slots
+                            .get(slot_idx)
+                            .map(|s| {
+                                (
+                                    s.size.0.max(s.default_size.0).max(16),
+                                    s.size.1.max(s.default_size.1).max(16),
+                                )
+                            })
+                            .unwrap_or((32, 32));
+                        let raw_x = self.mouse_x - fl + self.origin_x - pw / 2;
+                        let raw_y = self.mouse_y - ft + self.origin_y - ph / 2;
                         let flags3 = crate::sim::part_defs::part_desc(pt).flags3;
                         let (wx, wy) = self.world.snap_part_pos(pt, flags3, raw_x, raw_y);
                         if let Some(id) = self
@@ -2614,6 +2725,64 @@ impl Tim2Engine {
                     let tx = p.pos.0 - self.origin_x + fl + 18;
                     let ty = p.pos.1 - self.origin_y + ft + 6;
                     self.fb.draw_text(&self.assets.title_font, &s, tx, ty, 15);
+                }
+            }
+        }
+
+        // Full-size click-to-place ghost when dragging/picking from parts bin in Enhanced Mode.
+        if enh_play && !self.world.running {
+            if let DragMode::FromBin(si) = self.drag {
+                let in_field = self.mouse_x >= fl
+                    && self.mouse_x <= fr
+                    && self.mouse_y >= ft
+                    && self.mouse_y <= fb_b;
+                if in_field {
+                    if let Some(slot) = self.world.bin_slots.get(si) {
+                        let pt = slot.part_type;
+                        if !matches!(pt, 8 | 10 | 76) {
+                            let (pw, ph) = (
+                                slot.size.0.max(slot.default_size.0).max(16),
+                                slot.size.1.max(slot.default_size.1).max(16),
+                            );
+                            let flags3 = crate::sim::part_defs::part_desc(pt).flags3;
+                            let (wx, wy) = self.world.snap_part_pos(
+                                pt,
+                                flags3,
+                                self.mouse_x - fl + self.origin_x - pw / 2,
+                                self.mouse_y - ft + self.origin_y - ph / 2,
+                            );
+                            let sx = wx - self.origin_x + fl;
+                            let sy = wy - self.origin_y + ft;
+                            let drawn = if let Some(anim) = self.assets.part_anims.get(&pt) {
+                                if anim.count() > 0 {
+                                    self.fb.draw_anim(
+                                        anim,
+                                        &self.assets.bitmaps,
+                                        0,
+                                        sx,
+                                        sy,
+                                        0,
+                                        false,
+                                    )
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            };
+                            if !drawn {
+                                if let Some(icon) = self.assets.part_icon(pt) {
+                                    self.fb.blit_bitmap(
+                                        icon,
+                                        self.mouse_x - icon.width as i32 / 2,
+                                        self.mouse_y - icon.height as i32 / 2,
+                                        0,
+                                    );
+                                }
+                            }
+                            self.fb.draw_rect_outline(sx - 1, sy - 1, pw + 2, ph + 2, 11);
+                        }
+                    }
                 }
             }
         }
