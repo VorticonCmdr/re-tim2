@@ -1,7 +1,7 @@
 use super::framebuffer::Framebuffer;
 use crate::res::anim::AnimAsset;
 use crate::res::bitmap::BitmapAsset;
-use crate::sim::belts_ropes::rope_chain_points;
+use crate::sim::belts_ropes::rope_segments;
 use crate::sim::part::{Part, PartId};
 use crate::sim::part_defs::part_desc;
 use crate::sim::part_defs_table::DrawKind;
@@ -144,45 +144,26 @@ fn draw_part(
         DrawKind::Rope => {
             if let Some(r) = &p.ropes[0] {
                 let color = if p.part_type == 10 { 0x86 } else { 0x85 };
-                let pts = rope_chain_points(world, p.id);
-                if pts.len() >= 2 {
-                    for (i, win) in pts.windows(2).enumerate() {
-                        let slack = if i == 0 || i == pts.len() - 2 {
-                            r.slack.clamp(0, 32)
-                        } else {
-                            0
-                        };
-                        fb.draw_rope_line(
-                            win[0].0 - origin_x,
-                            win[0].1 - origin_y,
-                            win[1].0 - origin_x,
-                            win[1].1 - origin_y,
-                            slack,
-                            color,
-                        );
+                let segs = rope_segments(world, p.id);
+                let knot_anim = anims.get(&p.part_type).filter(|a| a.count() > 0);
+                for (p1, p2, curved, knot1, knot2) in segs {
+                    let x1 = p1.0 - origin_x;
+                    let y1 = p1.1 - origin_y;
+                    let x2 = p2.0 - origin_x;
+                    let y2 = p2.1 - origin_y;
+                    if curved {
+                        fb.draw_rope_line(x1, y1, x2, y2, r.slack.clamp(0, 32), color);
+                    } else {
+                        fb.stroke_line(x1, y1, x2, y2, color);
                     }
-                    if let Some(anim) = anims.get(&p.part_type) {
-                        if anim.count() > 0 {
-                            let first_pt = pts[0];
-                            let last_pt = pts[pts.len() - 1];
-                            if let Some(fid) = r.first {
-                                if world.part(fid).map(|q| q.part_type != 7 && q.part_type != 49).unwrap_or(false) {
-                                    fb.draw_anim(anim, bitmaps, 0, first_pt.0 - origin_x - 8, first_pt.1 - origin_y - 7, 0, false);
-                                }
-                            }
-                            if let Some(lid) = r.last {
-                                if world.part(lid).map(|q| q.part_type != 7 && q.part_type != 49).unwrap_or(false) {
-                                    fb.draw_anim(anim, bitmaps, 0, last_pt.0 - origin_x - 8, last_pt.1 - origin_y - 7, 0, false);
-                                }
-                            }
+                    if let Some(anim) = knot_anim {
+                        if knot1 {
+                            fb.draw_anim(anim, bitmaps, 0, x1 - 8, y1 - 7, 0, false);
+                        }
+                        if knot2 {
+                            fb.draw_anim(anim, bitmaps, 0, x2 - 8, y2 - 7, 0, false);
                         }
                     }
-                } else {
-                    let x1 = r.ends[0].0 - origin_x;
-                    let y1 = r.ends[0].1 - origin_y;
-                    let x2 = r.ends[1].0 - origin_x;
-                    let y2 = r.ends[1].1 - origin_y;
-                    fb.draw_rope_line(x1, y1, x2, y2, r.slack.clamp(0, 40), color);
                 }
             }
         }

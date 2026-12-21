@@ -50,21 +50,28 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
                 if l5.is_some() { p.frame |= 2; }
             }
         }
-        // Captain Z Super Phazer (`27` — `src/behavior/type27.c`).
+        // Captain Z Super Phazer (`27` — `src/behavior/type27.c:reset_27`).
         27 => {
+            const ANCHORS_27: [(i32, i32); 4] = [(27, 32), (24, 32), (40, 32), (43, 32)];
             if let Some(p) = world.part_mut(id) {
                 if p.span_a[0] == 0 {
                     p.span_a[0] = 1;
                 }
                 p.span_b[0] = p.span_a[0];
-                let flipped = (p.flags2 & 0x10) != 0;
-                p.anchors[0] = (if flipped { 40 } else { 27 }, 32);
+                let fi = usize::from(p.frame == 1);
+                let off = if (p.flags2 & 0x10) != 0 { 2 } else { 0 };
+                p.anchors[0] = ANCHORS_27[fi + off];
             }
         }
-        // Lava Lamp (`29` — `src/behavior/type29.c`).
+        // Lava Lamp (`29` — `src/behavior/type29.c:reset_29`).
         29 => {
+            let s3 = world.anim_start(29, 3);
             if let Some(p) = world.part_mut(id) {
-                p.anchors[0] = (21, 63);
+                p.anchors[0] = if p.frame > 0 && p.frame < s3 {
+                    (20, 77)
+                } else {
+                    (21, 63)
+                };
             }
         }
         _ => {}

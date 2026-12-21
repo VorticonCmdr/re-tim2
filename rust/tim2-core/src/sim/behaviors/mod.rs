@@ -260,6 +260,44 @@ pub fn on_collide(
 }
 
 /// Rope pull callback dispatch (`src/partdefs.c:pull_*`, `src/tension.c`).
+/// Returns `true` if the target blocked the pull.
+pub fn on_pull_checked(
+    world: &mut SimWorld,
+    puller_id: PartId,
+    target_id: PartId,
+    slot: i32,
+    direction: i32,
+    mass: i32,
+    force: i32,
+) -> bool {
+    let target_type = match world.part(target_id) {
+        Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
+        _ => return false,
+    };
+    match target_type {
+        3 | 11 | 17 | 72 | 108 | 139 => {
+            ropes_levers::on_pull_checked(world, puller_id, target_id, target_type, slot, direction, mass, force)
+        }
+        4 | 75 | 79 => {
+            air_fire::on_pull(world, puller_id, target_id, target_type, direction);
+            false
+        }
+        22 => {
+            air_fire::on_pull(world, puller_id, target_id, target_type, direction);
+            false
+        }
+        27 | 29 => {
+            electric_light::on_pull(world, target_id, target_type, direction);
+            false
+        }
+        31 | 89 | 90 => {
+            motors::on_pull(world, target_id, target_type, direction);
+            false
+        }
+        _ => false,
+    }
+}
+
 pub fn on_pull(
     world: &mut SimWorld,
     puller_id: PartId,
@@ -269,28 +307,7 @@ pub fn on_pull(
     mass: i32,
     force: i32,
 ) {
-    let target_type = match world.part(target_id) {
-        Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
-        _ => return,
-    };
-    match target_type {
-        3 | 11 | 17 | 72 | 108 | 139 => {
-            ropes_levers::on_pull(world, puller_id, target_id, target_type, slot, direction, mass, force);
-        }
-        4 | 75 | 79 => {
-            air_fire::on_pull(world, puller_id, target_id, target_type, direction);
-        }
-        22 => {
-            air_fire::on_pull(world, puller_id, target_id, target_type, direction);
-        }
-        27 | 29 => {
-            electric_light::on_pull(world, target_id, target_type, direction);
-        }
-        31 | 89 | 90 => {
-            motors::on_pull(world, target_id, target_type, direction);
-        }
-        _ => {}
-    }
+    let _ = on_pull_checked(world, puller_id, target_id, slot, direction, mass, force);
 }
 
 /// Advance all per-part behaviors for one fixed simulation tick.
@@ -352,6 +369,30 @@ pub fn update_all_behaviors(world: &mut SimWorld) {
                 mechanical::update(world, id, ptype);
             }
             _ => {}
+        }
+    }
+
+    // Flush any teeter-totters (`3`, `139`) tipped by `pull_3` during the same tick.
+    for _pass in 0..8 {
+        let mut any = false;
+        for &id in &world.static_ids.clone() {
+            let need = world
+                .part(id)
+                .map(|p| {
+                    matches!(p.part_type, 3 | 139)
+                        && (p.flags2 & 0x2000) == 0
+                        && (p.flags2 & 0x40) == 0
+                        && p.state != 0
+                })
+                .unwrap_or(false);
+            if need {
+                let ptype = world.part(id).unwrap().part_type;
+                ropes_levers::update(world, id, ptype);
+                any = true;
+            }
+        }
+        if !any {
+            break;
         }
     }
 

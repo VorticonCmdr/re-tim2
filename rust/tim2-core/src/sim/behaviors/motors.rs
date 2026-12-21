@@ -61,11 +61,17 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         31 => {
             // Mandrill Motor (`src/behavior/type31.c:reset_31`).
+            let s4 = world.anim_start(31, 4);
+            let s8 = world.anim_start(31, 8);
             if let Some(p) = world.part_mut(id) {
                 let flipped = (p.flags2 & 0x10) != 0;
                 p.hub = (if flipped { 71 } else { 34 }, 66);
                 p.radius = 7;
-                p.anchors[0] = (if flipped { 3 } else { 98 }, 66);
+                if p.frame < s4 || p.frame == s8 {
+                    p.anchors[0] = (if flipped { 3 } else { 98 }, 66);
+                } else {
+                    p.anchors[0] = (if flipped { 9 } else { 92 }, 71);
+                }
             }
         }
         40 => {
@@ -83,22 +89,39 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
             }
         }
         89 => {
-            // Trans-Roto-Matic (`src/behavior/type89.c`).
-            if let Some(p) = world.part_mut(id) {
+            // Trans-Roto-Matic (`src/behavior/type89.c:reset_89`).
+            const ANCHOR_X_89: [[i32; 9]; 2] = [
+                [80, 80, 84, 88, 92, 96, 92, 88, 84],
+                [2, 2, -2, -6, -10, -14, -10, -6, -2],
+            ];
+            let f_outline = if let Some(p) = world.part_mut(id) {
                 let flipped = (p.flags2 & 0x10) != 0;
-                p.hub = (if flipped { 14 } else { 44 }, 22);
+                let idx = p.frame.clamp(0, 8) as usize;
+                let row = usize::from(flipped);
+                p.anchors[0] = (ANCHOR_X_89[row][idx], 12);
+                p.hub = (if flipped { 37 } else { 45 }, 31);
                 p.radius = 7;
-                p.anchors[0] = (if flipped { 44 } else { 14 }, 8);
-            }
+                usize::from(p.frame > 3)
+            } else {
+                return;
+            };
+            world.set_part_outline(id, f_outline);
         }
         90 => {
-            // Roto-Trans Converter (`src/behavior/type90.c`).
+            // Roto-Trans Converter (`src/behavior/type90.c:reset_90`).
+            const ANCHOR_Y_90: [[i32; 9]; 2] = [
+                [3, 3, 6, 10, 11, 10, 6, 3, -1],
+                [66, 66, 63, 56, 55, 56, 60, 63, 67],
+            ];
             if let Some(p) = world.part_mut(id) {
-                let flipped = (p.flags2 & 0x10) != 0;
-                p.hub = (if flipped { 44 } else { 14 }, 22);
+                let vflip = (p.flags2 & 0x20) != 0;
+                let idx = p.frame.clamp(0, 8) as usize;
+                let row = usize::from(vflip);
+                p.anchors[0] = (11, ANCHOR_Y_90[row][idx]);
+                p.hub = (10, if vflip { 12 } else { 57 });
                 p.radius = 7;
-                p.anchors[0] = (if flipped { 14 } else { 44 }, 8);
             }
+            world.set_part_outline(id, 0);
         }
         _ => {}
     }

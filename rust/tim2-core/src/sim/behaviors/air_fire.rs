@@ -18,9 +18,26 @@ const REMOTE_ANCHOR_Y: [i32; 5] = [5, 5, 7, 10, 14];
 pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
     match ptype {
         4 => {
-            if let Some(p) = world.part_mut(id) {
-                p.anchors[0] = (14, 42);
-            }
+            // Balloon (`src/behavior/type4.c:reset_4`).
+            const ANCHORS_4: [(i32, i32); 4] = [(16, 45), (21, 46), (22, 46), (17, 35)];
+            let s1 = world.anim_start(4, 2);
+            let s2 = world.anim_start(4, 4);
+            let orient = if let Some(p) = world.part_mut(id) {
+                let o = if p.frame == 0 {
+                    0
+                } else if p.frame == s1 {
+                    1
+                } else if p.frame == s2 {
+                    2
+                } else {
+                    3
+                };
+                p.anchors[0] = ANCHORS_4[o];
+                o
+            } else {
+                return;
+            };
+            world.set_part_outline(id, orient);
         }
         18 => {
             // Cannon (`src/behavior/type18.c`).
@@ -44,15 +61,22 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
             }
         }
         75 => {
-            // Match-on-a-Spring (`src/behavior/type75.c`).
+            // Match-on-a-Spring (`src/behavior/type75.c:reset_75`).
+            const ANCHOR_X_75: [[i32; 5]; 2] = [
+                [34, 35, 37, 39, 41],
+                [2, 1, -1, -3, -5],
+            ];
             if let Some(p) = world.part_mut(id) {
-                p.anchors[0] = (if (p.flags2 & 0x10) != 0 { 24 } else { 4 }, 22);
+                let idx = (p.frame >> 1).clamp(0, 4) as usize;
+                let row = usize::from((p.flags2 & 0x10) != 0);
+                p.anchors[0] = (ANCHOR_X_75[row][idx], 7);
             }
         }
         79 => {
-            // Hot Air Balloon (`src/behavior/type79.c`).
+            // Hot Air Balloon (`src/behavior/type79.c:reset_79`).
             if let Some(p) = world.part_mut(id) {
-                p.anchors[0] = (24, 58);
+                p.contact = (17, 59);
+                p.anchors[0] = (17, 82);
             }
         }
         36 | 70 => {

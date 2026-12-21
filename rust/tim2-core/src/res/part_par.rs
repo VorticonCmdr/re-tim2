@@ -23,6 +23,7 @@ pub struct ParAsset {
     pub max_size: (i16, i16),
     pub extent: (i16, i16),
     pub options: u16,
+    pub orig_frame_count: usize,
     pub vertex_count: usize,
     /// Outline frames; order matches `src/partload.c`:
     /// `[orig...], [mirror_x... if MIRROR_X], [mirror_y... if MIRROR_Y], [mirror_xy... if both]`.
@@ -87,19 +88,36 @@ impl ParAsset {
         }
 
         let mut outlines = orig_outlines.clone();
+        let is_wall = matches!(part_type, 2 | 99 | 100 | 101 | 102 | 126);
         if (options & MIRROR_X) != 0 {
-            for f in &orig_outlines {
-                outlines.push(mirror_outline(f, ext_x, ext_y, 1));
+            for (fi, f) in orig_outlines.iter().enumerate() {
+                let mw = if is_wall {
+                    f.iter().map(|v| v.x).max().unwrap_or(ext_x - 1) + 1
+                } else {
+                    ext_x
+                };
+                outlines.push(mirror_outline(f, mw, ext_y, 1));
+                let _ = fi;
             }
         }
         if (options & MIRROR_Y) != 0 {
             for f in &orig_outlines {
-                outlines.push(mirror_outline(f, ext_x, ext_y, 2));
+                let mw = if is_wall {
+                    f.iter().map(|v| v.x).max().unwrap_or(ext_x - 1) + 1
+                } else {
+                    ext_x
+                };
+                outlines.push(mirror_outline(f, mw, ext_y, 2));
             }
         }
         if (options & (MIRROR_X | MIRROR_Y)) == (MIRROR_X | MIRROR_Y) {
             for f in &orig_outlines {
-                outlines.push(mirror_outline(f, ext_x, ext_y, 3));
+                let mw = if is_wall {
+                    f.iter().map(|v| v.x).max().unwrap_or(ext_x - 1) + 1
+                } else {
+                    ext_x
+                };
+                outlines.push(mirror_outline(f, mw, ext_y, 3));
             }
         }
 
@@ -115,6 +133,7 @@ impl ParAsset {
             max_size: (max_x, max_y),
             extent: (ext_x, ext_y),
             options,
+            orig_frame_count: frames,
             vertex_count,
             outlines,
         })

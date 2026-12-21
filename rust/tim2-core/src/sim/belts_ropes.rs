@@ -1,5 +1,5 @@
 use super::part::{BeltState, PartId, RopeState};
-use super::trig::angle16;
+use super::trig::vector_angle;
 use super::world::SimWorld;
 
 /// Ported from `src/physics.c:link_slot`.
@@ -191,7 +191,7 @@ pub fn connect_rope(
     Some(rid)
 }
 
-/// Ported from `src/connect.c:anchor_angle`.
+/// Ported from `src/connect.c:anchor_angle` (uses DOS `vector_angle`, 0 = +y).
 fn anchor_angle(world: &SimWorld, p_id: PartId, q_id: PartId) -> u16 {
     let Some(p) = world.part(p_id) else { return 0 };
     let Some(q) = world.part(q_id) else { return 0 };
@@ -202,7 +202,7 @@ fn anchor_angle(world: &SimWorld, p_id: PartId, q_id: PartId) -> u16 {
         let a = q.anchors.get(slot).copied().unwrap_or((0, 0));
         (p.pos.0 - (q.pos.0 + a.0), p.pos.1 - (q.pos.1 + a.1))
     };
-    angle16(dx, dy) as u16
+    vector_angle(dx as i64, dy as i64) as u16
 }
 
 /// Ported from `src/connect.c:orient_pulley`.
@@ -436,51 +436,120 @@ fn update_belt_endpoints(world: &mut SimWorld, belt_id: PartId) {
     }
 }
 
-/// Collect world-space polyline points along a rope chain (including pulleys).
-pub fn rope_chain_points(world: &SimWorld, rope_id: PartId) -> Vec<(i32, i32)> {
-    let mut pts = Vec::new();
+/// Segment descriptor matching `src/sprites.c:draw_rope`:
+/// `(p1, p2, curved, draw_knot_start, draw_knot_end)`.
+pub fn rope_segments(world: &SimWorld, rope_id: PartId) -> Vec<((i32, i32), (i32, i32), bool, bool, bool)> {
+    let mut segs = Vec::new();
     let Some(r) = world.part(rope_id).and_then(|p| p.ropes[0].as_ref()) else {
-        return pts;
+        return segs;
     };
     let (Some(first_id), Some(last_id)) = (r.first, r.last) else {
-        return pts;
+        return segs;
     };
-    let mut cur = first_id;
-    let mut cur_slot = r.first_slot as usize;
+    let mut a_id = first_id;
+    let mut b_opt = world
+        .part(a_id)
+        .and_then(|a| a.links[r.first_slot as usize])
+        .or(Some(last_id));
     let mut guard = 0usize;
-    while guard < 16 {
+    while let Some(b_id) = b_opt {
+        if guard >= 16 {
+            break;
+        }
         guard += 1;
-        let Some(cp) = world.part(cur) else { break };
-        if cur == first_id {
-            let a = cp.anchors.get(cur_slot).copied().unwrap_or((cp.default_size.0 / 2, cp.default_size.1 / 2));
-            pts.push((cp.pos.0 + a.0, cp.pos.1 + a.1));
-        } else if cur == last_id {
-            let ls = r.last_slot as usize;
-            let a = cp.anchors.get(ls).copied().unwrap_or((cp.default_size.0 / 2, cp.default_size.1 / 2));
-            pts.push((cp.pos.0 + a.0, cp.pos.1 + a.1));
+        let (Some(a), Some(b)) = (world.part(a_id), world.part(b_id)) else {
             break;
-        } else if cp.part_type == 7 {
-            // Pulley: enter on anchor 1, exit on anchor 0 (or center).
-            pts.push((cp.pos.0 + cp.anchors[1].0, cp.pos.1 + cp.anchors[1].1));
-            pts.push((cp.pos.0 + cp.anchors[0].0, cp.pos.1 + cp.anchors[0].1));
-            cur_slot = 0;
+        };
+        let mut curved = false;
+        let p1 = if a.part_type == 7 {
+            (a.pos.0 + a.anchors[1].0, a.pos.1 + a.anchors[1].1)
         } else {
+            curved = true;
+            let s = (r.first_slot as usize).min(1);
+            (a.pos.0 + a.anchors[s].0, a.pos.1 + a.anchors[s].1)
+        };
+        let p2 = if b.part_type == 7 {
+            (b.pos.0 + b.anchors[0].0, b.pos.1 + b.anchors[0].1)
+        } else {
+            curved = true;
+            let s = (r.last_slot as usize).min(1);
+            (b.pos.0 + b.anchors[s].0, b.pos.1 + b.anchors[s].1)
+        };
+        let knot1 = a.part_type != 49 && a.part_type != 7;
+        let knot2 = b.part_type != 49 && b.part_type != 7;
+        segs.push((p1, p2, curved, knot1, knot2));
+        if b.part_type != 7 || b_id == last_id {
             break;
         }
-        let next = cp.links[cur_slot];
-        match next {
-            Some(nid) if nid != cur => {
-                cur = nid;
-                cur_slot = if world.part(nid).map(|n| n.part_type == 7).unwrap_or(false) {
-                    0
-                } else {
-                    r.last_slot as usize
-                };
-            }
-            _ => break,
-        }
+        a_id = b_id;
+        b_opt = b.links[0];
+    }
+    segs
+}
+
+/// Collect world-space polyline points along a rope chain (including pulleys).
+/// Matches `src/sprites.c:draw_rope` entry on `anchors[0]`, exit on `anchors[1]`.
+pub fn rope_chain_points(world: &SimWorld, rope_id: PartId) -> Vec<(i32, i32)> {
+    let segs = rope_segments(world, rope_id);
+    let mut pts = Vec::with_capacity(segs.len() * 2);
+    for (p1, p2, _, _, _) in segs {
+        pts.push(p1);
+        pts.push(p2);
     }
     pts
+}
+
+/// Ported from `src/physics.c:rope_direction`.
+/// Returns bitmask: `1` = slack, `2` = pull up, `4` = pull down, `8` = pull right, `16` = pull left.
+pub fn rope_direction(world: &SimWorld, rope_id: PartId, side: usize, reverse: bool) -> i32 {
+    let Some(r) = world.part(rope_id).and_then(|p| p.ropes[0].as_ref()) else {
+        return 0;
+    };
+    let (Some(fid), Some(lid)) = (r.first, r.last) else {
+        return 0;
+    };
+    let other = 1 - side;
+    let (a_id, slot_a, b_id, slot_b) = if side != 0 {
+        (lid, r.last_slot as usize, fid, r.first_slot as usize)
+    } else {
+        (fid, r.first_slot as usize, lid, r.last_slot as usize)
+    };
+    let (Some(a), Some(b)) = (world.part(a_id), world.part(b_id)) else {
+        return 0;
+    };
+    let near_a = a.links[slot_a.min(1)];
+    let near_b = b.links[slot_b.min(1)];
+    let (left_ends, right_ends, i, j) = if near_a == Some(b_id) {
+        (r.ends, r.ends, other, side)
+    } else {
+        let le = near_a
+            .and_then(|nid| world.part(nid))
+            .map(|p| [(p.pos.0 + p.anchors[0].0, p.pos.1 + p.anchors[0].1), (p.pos.0 + p.anchors[1].0, p.pos.1 + p.anchors[1].1)])
+            .unwrap_or(r.ends);
+        let re = near_b
+            .and_then(|nid| world.part(nid))
+            .map(|p| [(p.pos.0 + p.anchors[0].0, p.pos.1 + p.anchors[0].1), (p.pos.0 + p.anchors[1].0, p.pos.1 + p.anchors[1].1)])
+            .unwrap_or(r.ends);
+        (le, re, 1 - side, 1 - other)
+    };
+    let horiz = if r.ends[other].0 > right_ends[j].0 { 8 } else { 16 };
+    if !reverse {
+        if r.ends[side].1 > left_ends[i].1 {
+            return 1;
+        }
+        if r.ends[other].1 >= right_ends[j].1 {
+            return 2 | horiz;
+        }
+        4 | horiz
+    } else {
+        if r.ends[side].1 < left_ends[i].1 {
+            return 1;
+        }
+        if r.ends[other].1 <= right_ends[j].1 {
+            return 4 | horiz;
+        }
+        2 | horiz
+    }
 }
 
 fn approx_len(a: (i32, i32), b: (i32, i32)) -> i32 {
@@ -493,7 +562,8 @@ fn approx_len(a: (i32, i32), b: (i32, i32)) -> i32 {
     }
 }
 
-fn update_rope_endpoints(world: &mut SimWorld, rope_id: PartId) {
+/// Ported from `src/connect.c:update_rope`.
+pub fn update_rope_endpoints(world: &mut SimWorld, rope_id: PartId) {
     let (first_id, last_id, slot0, slot1, saved_len) =
         match world.part(rope_id).and_then(|p| p.ropes[0].as_ref()) {
             Some(r) => (r.first, r.last, r.first_slot as usize, r.last_slot as usize, r.length),
@@ -516,9 +586,40 @@ fn update_rope_endpoints(world: &mut SimWorld, rope_id: PartId) {
         }
         None => return,
     };
-    let pts = rope_chain_points(world, rope_id);
-    let total_dist: i32 = if pts.len() >= 2 {
-        pts.windows(2).map(|w| approx_len(w[0], w[1])).sum()
+
+    // Update pulley tangent endpoints along the chain (`src/connect.c:147-154`).
+    let mut cur_opt = world.part(fid).and_then(|p| p.links[slot0.min(1)]);
+    let mut guard = 0usize;
+    while let Some(cid) = cur_opt {
+        if guard >= 16 {
+            break;
+        }
+        guard += 1;
+        let (is_pulley, ppos, a0, a1, next) = match world.part(cid) {
+            Some(cp) => (cp.part_type == 7, cp.pos, cp.anchors[0], cp.anchors[1], cp.links[0]),
+            None => break,
+        };
+        if !is_pulley {
+            break;
+        }
+        if let Some(cp) = world.part_mut(cid) {
+            let ends = [(ppos.0 + a0.0, ppos.1 + a0.1), (ppos.0 + a1.0, ppos.1 + a1.1)];
+            if let Some(pr) = cp.ropes[0].as_mut() {
+                pr.ends = ends;
+            } else {
+                cp.ropes[0] = Some(RopeState {
+                    owner: cid,
+                    ends,
+                    ..Default::default()
+                });
+            }
+        }
+        cur_opt = next;
+    }
+
+    let segs = rope_segments(world, rope_id);
+    let total_dist: i32 = if !segs.is_empty() {
+        segs.iter().map(|&(a, b, _, _, _)| approx_len(a, b)).sum()
     } else {
         approx_len(p1, p2)
     };
@@ -530,11 +631,12 @@ fn update_rope_endpoints(world: &mut SimWorld, rope_id: PartId) {
         r.slack = slack;
     }
     if let Some(rp) = world.part_mut(rope_id) {
-        if rp.span_a[0] == 0 && pts.len() >= 2 {
-            rp.span_a[0] = approx_len(pts[0], pts[1]);
+        if rp.span_a[0] == 0 && !segs.is_empty() {
+            rp.span_a[0] = approx_len(segs[0].0, segs[0].1);
         }
-        if rp.span_b[0] == 0 && pts.len() >= 2 {
-            rp.span_b[0] = approx_len(pts[pts.len() - 2], pts[pts.len() - 1]);
+        if rp.span_b[0] == 0 && !segs.is_empty() {
+            let last = segs[segs.len() - 1];
+            rp.span_b[0] = approx_len(last.0, last.1);
         }
     }
 }
@@ -622,15 +724,15 @@ pub fn constrain_ropes(world: &mut SimWorld) {
             None => continue,
         };
         let (Some(fid), Some(lid)) = (fid, lid) else { continue };
-        let pts = rope_chain_points(world, rid);
-        if pts.len() < 2 {
+        let segs = rope_segments(world, rid);
+        if segs.is_empty() {
             continue;
         }
-        let total_dist: f32 = pts
-            .windows(2)
-            .map(|w| {
-                let dx = (w[1].0 - w[0].0) as f32;
-                let dy = (w[1].1 - w[0].1) as f32;
+        let total_dist: f32 = segs
+            .iter()
+            .map(|&(a, b, _, _, _)| {
+                let dx = (b.0 - a.0) as f32;
+                let dy = (b.1 - a.1) as f32;
                 (dx * dx + dy * dy).sqrt()
             })
             .sum();
@@ -638,12 +740,11 @@ pub fn constrain_ropes(world: &mut SimWorld) {
             continue;
         }
         let excess = total_dist - len as f32;
-        // Direction at first end (from pts[0] toward pts[1]) and last end (from pts[last] toward pts[last-1]).
-        let seg0 = (pts[1].0 - pts[0].0, pts[1].1 - pts[0].1);
-        let seg1 = (
-            pts[pts.len() - 2].0 - pts[pts.len() - 1].0,
-            pts[pts.len() - 2].1 - pts[pts.len() - 1].1,
-        );
+        // Direction at first end (from p1 toward p2 of first segment) and last end (from p2 toward p1 of last segment).
+        let first_seg = segs[0];
+        let last_seg = segs[segs.len() - 1];
+        let seg0 = (first_seg.1.0 - first_seg.0.0, first_seg.1.1 - first_seg.0.1);
+        let seg1 = (last_seg.0.0 - last_seg.1.0, last_seg.0.1 - last_seg.1.1);
         let d0 = ((seg0.0 * seg0.0 + seg0.1 * seg0.1) as f32).sqrt().max(1.0);
         let d1 = ((seg1.0 * seg1.0 + seg1.1 * seg1.1) as f32).sqrt().max(1.0);
         let (u0x, u0y) = (seg0.0 as f32 / d0, seg0.1 as f32 / d0);
@@ -688,13 +789,13 @@ pub fn constrain_ropes(world: &mut SimWorld) {
         }
 
         // Fire `on_pull` callbacks when tension is active (`src/tension.c:136-152`).
-        if excess > 2.5 {
-            let dir_to_last = if u1y < -0.2 { 4 } else { 2 };
-            let dir_to_first = if u0y < -0.2 { 4 } else { 2 };
-            if f_vy.abs() > 20 || f_force > 0 || f_dyn {
+        if excess > 2.5 && (f_dyn || l_dyn) {
+            let dir_to_last = rope_direction(world, rid, 0, f_vy > 0);
+            let dir_to_first = rope_direction(world, rid, 1, l_vy > 0);
+            if f_dyn && (f_vy.abs() > 20 || f_force > 0) {
                 super::behaviors::on_pull(world, fid, lid, lslot as i32, dir_to_last, f_mass, f_force.max(f_mass * excess as i32));
             }
-            if l_vy.abs() > 20 || l_force > 0 || l_dyn {
+            if l_dyn && (l_vy.abs() > 20 || l_force > 0) {
                 super::behaviors::on_pull(world, lid, fid, fslot as i32, dir_to_first, l_mass, l_force.max(l_mass * excess as i32));
             }
         }

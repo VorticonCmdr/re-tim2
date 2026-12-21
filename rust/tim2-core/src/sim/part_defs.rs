@@ -28,6 +28,8 @@ pub struct RuntimePartType {
     pub min_size: (i32, i32),
     pub max_size: (i32, i32),
     pub extent: (i32, i32),
+    pub par_options: u16,
+    pub orig_frame_count: usize,
     pub vertex_count: usize,
     pub shared_outlines: Vec<Vec<ParVertex>>,
 }
@@ -45,6 +47,8 @@ impl RuntimePartType {
             min_size: (16, 16),
             max_size: (256, 256),
             extent: (desc.size.0 as i32, desc.size.1 as i32),
+            par_options: 0,
+            orig_frame_count: 0,
             vertex_count: desc.vertex_count.max(0) as usize,
             shared_outlines: Vec::new(),
         }
@@ -64,6 +68,8 @@ impl RuntimePartType {
         if par.extent.0 > 0 || par.extent.1 > 0 {
             self.extent = (par.extent.0 as i32, par.extent.1 as i32);
         }
+        self.par_options = par.options;
+        self.orig_frame_count = par.orig_frame_count;
         if par.vertex_count > 0 {
             self.vertex_count = par.vertex_count;
             self.shared_outlines = par.outlines.clone();
@@ -87,12 +93,16 @@ pub fn build_runtime_part_types(pars: &HashMap<u16, ParAsset>) -> Vec<RuntimePar
         if table[target].shared_outlines.is_empty() && !table[2].shared_outlines.is_empty() {
             table[target].shared_outlines = table[2].shared_outlines.clone();
             table[target].vertex_count = table[2].vertex_count;
+            table[target].par_options = table[2].par_options;
+            table[target].orig_frame_count = table[2].orig_frame_count;
         }
     }
     for target in [92usize, 93] {
         if table[target].shared_outlines.is_empty() && !table[91].shared_outlines.is_empty() {
             table[target].shared_outlines = table[91].shared_outlines.clone();
             table[target].vertex_count = table[91].vertex_count;
+            table[target].par_options = table[91].par_options;
+            table[target].orig_frame_count = table[91].orig_frame_count;
         }
     }
     table

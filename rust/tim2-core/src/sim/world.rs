@@ -94,6 +94,7 @@ pub struct SimWorld {
     pub pick_background: bool,
     pub show_background: bool,
     pub holiday_flags: [bool; 4],
+    pub force_queue: Vec<(PartId, i32)>,
     snapshot: Option<SavedSnapshot>,
     history: Vec<SavedSnapshot>,
     next_id: PartId,
@@ -128,6 +129,7 @@ impl SimWorld {
             pick_background: false,
             show_background: true,
             holiday_flags: [true, true, true, true],
+            force_queue: Vec::new(),
             snapshot: None,
             history: Vec::new(),
             next_id: 0,
@@ -299,7 +301,66 @@ impl SimWorld {
         self.goal_status = 0;
         self.snapshot = None;
         self.history.clear();
+        self.force_queue.clear();
         self.next_id = 0;
+    }
+
+    /// Ported from `src/history.c:recycle_forces`.
+    pub fn recycle_forces(&mut self) {
+        self.force_queue.clear();
+    }
+
+    /// Ported from `src/history.c:can_pull`.
+    pub fn can_pull(&mut self, target: PartId, force: i32) -> bool {
+        if self.force_queue.iter().any(|&(id, f)| id == target && f >= force) {
+            return false;
+        }
+        self.force_queue.push((target, force));
+        true
+    }
+
+    /// Select the correct mirrored/unmirrored outline from `shared_outlines` (`src/partload.c`).
+    pub fn set_part_outline(&mut self, id: PartId, raw_frame: usize) {
+        let (ptype, flags2) = match self.part(id) {
+            Some(p) => (p.part_type, p.flags2),
+            None => return,
+        };
+        let mt = mapped_type(ptype);
+        let td = &self.part_types[mt];
+        if td.shared_outlines.is_empty() {
+            return;
+        }
+        let orig_f = td.orig_frame_count.max(1);
+        let fi = raw_frame.min(orig_f - 1);
+        let has_mx = (td.par_options & 8) != 0;
+        let has_my = (td.par_options & 16) != 0;
+        let mx = has_mx && (flags2 & 0x10) != 0;
+        let my = has_my && (flags2 & 0x20) != 0;
+        let block = match (mx, my) {
+            (false, false) => 0,
+            (true, false) => 1,
+            (false, true) => 1 + usize::from(has_mx),
+            (true, true) => 1 + usize::from(has_mx) + usize::from(has_my),
+        };
+        let idx = block * orig_f + fi;
+        let outline = td
+            .shared_outlines
+            .get(idx)
+            .or_else(|| td.shared_outlines.get(fi))
+            .or_else(|| td.shared_outlines.first());
+        let verts: Option<Vec<Vertex>> = outline.map(|ol| {
+            ol.iter()
+                .map(|v| Vertex {
+                    x: v.x as i32,
+                    y: v.y as i32,
+                    angle: v.angle as i32,
+                })
+                .collect()
+        });
+        if let (Some(vs), Some(p)) = (verts, self.part_mut(id)) {
+            p.vertices = vs;
+            p.recompute_vertex_angles();
+        }
     }
 
     #[inline]
@@ -385,6 +446,29 @@ impl SimWorld {
             let id = id_table[base_b + i];
             self.init_part_from_record(id, rec, &resolve);
             self.dynamic_ids.push(id);
+        }
+
+        // Wire endpoint rope references matching `src/level.c:183-184`.
+        let rope_links: Vec<(PartId, u8, PartId, u8, RopeState)> = self
+            .parts
+            .iter()
+            .filter_map(|p| {
+                if !matches!(p.part_type, ROPE | 76) {
+                    return None;
+                }
+                let r = p.ropes[0].as_ref()?;
+                Some((r.first?, r.first_slot, r.last?, r.last_slot, r.clone()))
+            })
+            .collect();
+        for (fid, fslot, lid, lslot, rstate) in rope_links {
+            if let Some(fp) = self.part_mut(fid) {
+                let s = (fslot as usize).min(1);
+                fp.ropes[s] = Some(rstate.clone());
+            }
+            if let Some(lp) = self.part_mut(lid) {
+                let s = (lslot as usize).min(1);
+                lp.ropes[s] = Some(rstate);
+            }
         }
 
         // Resolve pulley secondary ropes (`links[0]` chain -> `ropes[1]`).
@@ -673,7 +757,7 @@ impl SimWorld {
         };
         let mt = mapped_type(ptype);
         let td = self.part_types[mt].clone();
-        let (size, flags2, frame) = {
+        let (size, _flags2, frame) = {
             let p = self.part(id).unwrap();
             (p.size, p.flags2, p.frame)
         };
@@ -704,31 +788,23 @@ impl SimWorld {
             }
         }
 
-        if let Some(p) = self.part_mut(id) {
-            if !td.shared_outlines.is_empty() {
-                let mut fidx = frame.max(0) as usize;
-                // Walls (`2`, `99..102`, `126`) offset by 4 when H-flipped (`src/walls.c`).
-                if matches!(ptype, 2 | 99 | 100 | 101 | 102 | 126) {
-                    fidx = (if (flags2 & 16) != 0 { 4 } else { 0 }) + (frame.max(0) as usize).min(3);
-                }
-                let outline = td
-                    .shared_outlines
-                    .get(fidx)
-                    .or_else(|| td.shared_outlines.first());
-                if let Some(ol) = outline {
-                    p.vertices = ol
-                        .iter()
-                        .map(|v| Vertex {
-                            x: v.x as i32,
-                            y: v.y as i32,
-                            angle: v.angle as i32,
-                        })
-                        .collect();
-                    p.recompute_vertex_angles();
-                }
-            } else if td.vertex_count == 4 || size.0 > 0 {
+        if !td.shared_outlines.is_empty() {
+            let outline_frame = match ptype {
+                2 | 99 | 100 | 101 | 102 | 126 => frame.max(0) as usize,
+                5 => ((size.0 - 32) / 16).clamp(0, 4) as usize,
+                21 => usize::from(frame >= 4),
+                22 => usize::from(frame != 0),
+                47 => 0,
+                71 => self.part(id).map(|p| p.saved_frame.max(0) as usize).unwrap_or(0),
+                _ => frame.max(0) as usize,
+            };
+            self.set_part_outline(id, outline_frame);
+        } else if td.vertex_count == 4 || ptype == 97 {
+            if let Some(p) = self.part_mut(id) {
                 p.set_rect_vertices();
             }
+        } else if let Some(p) = self.part_mut(id) {
+            p.vertices.clear();
         }
 
         // Gear hub setup matching `src/gears.c:reset_gear`.

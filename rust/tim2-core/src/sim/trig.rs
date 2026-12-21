@@ -142,3 +142,20 @@ pub fn intersect_edges(a: &Edge, b: &Edge) -> Option<(i32, i32)> {
         None
     }
 }
+
+/// Ported from `src/geometry.c:adjust_edge`.
+#[inline]
+pub fn adjust_edge(e: &mut Edge) {
+    let dx = e.x2 - e.x1;
+    if dx > 0 {
+        e.x2 += 1;
+    } else if dx < 0 {
+        e.x2 -= 1;
+    }
+    let dy = e.y2 - e.y1;
+    if dy > 0 {
+        e.y2 += 1;
+    } else if dy < 0 {
+        e.y2 -= 1;
+    }
+}

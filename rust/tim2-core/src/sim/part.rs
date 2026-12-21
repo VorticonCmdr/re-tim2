@@ -1,4 +1,4 @@
-use super::trig::angle16;
+use super::trig::{adjust_edge, vector_angle, Edge};
 
 pub type PartId = usize;
 
@@ -80,6 +80,8 @@ pub struct Part {
     pub timer: i32,
     pub beam_path: Vec<(i32, i32)>,
     pub contact_part: Option<PartId>,
+    pub contact_side_a: bool,
+    pub contact_side_b: bool,
     pub impact_angle: i32,
     pub edge: i32,
 }
@@ -103,6 +105,7 @@ impl Part {
         self.fixed_y = self.pos.1 << 9;
     }
 
+    /// Ported verbatim from `src/physics.c:vertex_angles`.
     pub fn recompute_vertex_angles(&mut self) {
         let n = self.vertices.len();
         if n == 0 {
@@ -110,9 +113,17 @@ impl Part {
         }
         for i in 0..n {
             let next = (i + 1) % n;
-            let dx = self.vertices[next].x - self.vertices[i].x;
-            let dy = self.vertices[next].y - self.vertices[i].y;
-            self.vertices[i].angle = angle16(dx, dy);
+            let mut e = Edge {
+                x1: self.vertices[i].x,
+                y1: self.vertices[i].y,
+                x2: self.vertices[next].x,
+                y2: self.vertices[next].y,
+            };
+            adjust_edge(&mut e);
+            let dx = (e.x2 - e.x1) as i64;
+            let dy = (e.y2 - e.y1) as i64;
+            self.vertices[i].angle =
+                (0xC000u16.wrapping_sub(vector_angle(dx, dy) as u16)) as i32;
         }
     }
 

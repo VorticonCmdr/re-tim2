@@ -1176,4 +1176,80 @@ mod tests {
         assert_eq!((w, h), (640, 480));
         assert!(lbm.len() > 307_200, "ILBM BODY should contain full 8-plane image");
     }
+
+    #[test]
+    fn test_tlev4_physics_and_ropes() {
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::rope_segments;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.load_puzzle(3, true).expect("load TLEV4.LEV");
+
+        // Verify exact DOS pulley orientations and anchors before running.
+        let p4 = engine.world.part(4).expect("pulley 4");
+        let p11 = engine.world.part(11).expect("pulley 11");
+        let p12 = engine.world.part(12).expect("pulley 12");
+        println!("Pulley 4: fr={} anch={:?}", p4.frame, p4.anchors);
+        println!("Pulley 11: fr={} anch={:?}", p11.frame, p11.anchors);
+        println!("Pulley 12: fr={} anch={:?}", p12.frame, p12.anchors);
+        assert_eq!((p4.frame, p4.anchors), (0, [(0, 4), (17, 4)]), "pulley 4 orientation");
+        assert_eq!((p12.frame, p12.anchors), (2, [(17, 17), (0, 17)]), "pulley 12 orientation");
+        assert_eq!((p11.frame, p11.anchors), (1, [(17, 4), (17, 21)]), "pulley 11 orientation");
+
+        // Verify teeter-totter anchors match DOS `anchors_3` and rope endpoints are wired.
+        let tt7 = engine.world.part(7).expect("tt7");
+        let tt9 = engine.world.part(9).expect("tt9");
+        let tt17 = engine.world.part(17).expect("tt17");
+        println!("TT7 fr={} anch={:?} ropes=[{:?},{:?}]", tt7.frame, tt7.anchors, tt7.ropes[0].is_some(), tt7.ropes[1].is_some());
+        println!("TT9 fr={} anch={:?} ropes=[{:?},{:?}]", tt9.frame, tt9.anchors, tt9.ropes[0].is_some(), tt9.ropes[1].is_some());
+        println!("TT17 fr={} anch={:?} ropes=[{:?},{:?}]", tt17.frame, tt17.anchors, tt17.ropes[0].is_some(), tt17.ropes[1].is_some());
+        assert_eq!(tt9.anchors, [(10, 2), (78, 26)]);
+        assert_eq!(tt17.anchors, [(5, 26), (72, 2)]);
+        assert_eq!(tt7.anchors, [(10, 2), (78, 26)]);
+        assert!(tt9.ropes[0].is_some() && tt9.ropes[1].is_some(), "TT9 must have both rope refs wired");
+        assert!(tt17.ropes[1].is_some(), "TT17 must have rope #3 wired");
+        assert!(tt7.ropes[1].is_some(), "TT7 must have steel cable #8 wired");
+
+        let segs3 = rope_segments(&engine.world, 3);
+        let segs8 = rope_segments(&engine.world, 8);
+        println!("Rope #3 segs: {:?}", segs3);
+        println!("Cable #8 segs: {:?}", segs8);
+        assert_eq!(segs3.len(), 1, "yellow rope #3 has 1 direct segment");
+        assert_eq!(segs8.len(), 4, "steel cable #8 has 4 segments through 3 pulleys");
+
+        // Verify pulleys have NO collision polygon vertices.
+        assert!(p4.vertices.is_empty() && p11.vertices.is_empty() && p12.vertices.is_empty());
+
+        // Print initial positions and run 180 ticks.
+        engine.world.begin_run();
+        for t in 1..=180 {
+            engine.world.step();
+            if matches!(t, 1 | 2 | 3 | 4 | 5 | 10 | 15 | 20 | 30 | 45 | 60 | 90 | 120 | 180) {
+                let b21 = engine.world.part(21).unwrap();
+                let b23 = engine.world.part(23).unwrap();
+                let c24 = engine.world.part(24).unwrap();
+                let t7 = engine.world.part(7).unwrap().frame;
+                let t9 = engine.world.part(9).unwrap().frame;
+                let t17 = engine.world.part(17).unwrap().frame;
+                println!(
+                    "t={t:3}: c24=({:3},{:3}) v=({:5},{:5}) b21=({:3},{:3}) b23=({:3},{:3}) frames=(7:{t7},9:{t9},17:{t17})",
+                    c24.pos.0, c24.pos.1, c24.vel.0, c24.vel.1,
+                    b21.pos.0, b21.pos.1, b23.pos.0, b23.pos.1,
+                );
+            }
+        }
+        let b21 = engine.world.part(21).unwrap();
+        let b23 = engine.world.part(23).unwrap();
+        let c24 = engine.world.part(24).unwrap();
+        let t7 = engine.world.part(7).unwrap().frame;
+        let t9 = engine.world.part(9).unwrap().frame;
+        let t17 = engine.world.part(17).unwrap().frame;
+
+        // Cannonball #24 must fall ONTO TT9 (below y=273), not float above AABB.
+        assert!(c24.pos.1 > 273, "Cannonball 24 should fall onto tilted TT9, got y={}", c24.pos.1);
+        assert_eq!(t9, 0, "TT9 should tip from frame 2 to 0");
+        assert_eq!(t17, 2, "TT17 should tip from frame 0 to 2 via rope #3");
+        assert_eq!(t7, 0, "TT7 should tip from frame 2 to 0 via steel cable #8");
+        assert!(b21.pos.0 < 400 && b21.pos.1 > 240, "Ball 21 should catapult left into basket area, got {:?}", b21.pos);
+        assert!(b23.pos.0 > 180, "Ball 23 should catapult right across bridge, got {:?}", b23.pos);
+    }
 }
