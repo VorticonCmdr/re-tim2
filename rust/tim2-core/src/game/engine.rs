@@ -138,6 +138,7 @@ pub struct Tim2Engine {
     pub prefs: PreferencesState,
     pub bin_solved_modal: Option<BinSolvedModal>,
     pub puzzle_splash_ticks: u32,
+    pub active_hint_popup: Option<usize>,
     pub profiles_dirty: bool,
     pub pending_language: Option<String>,
     pub help_state: HelpState,
@@ -198,6 +199,7 @@ impl Tim2Engine {
             prefs: PreferencesState::default(),
             bin_solved_modal: None,
             puzzle_splash_ticks: 0,
+            active_hint_popup: None,
             profiles_dirty: false,
             pending_language: None,
             help_state: HelpState::default(),
@@ -257,6 +259,7 @@ impl Tim2Engine {
         }
         self.selected = None;
         self.show_hints = false;
+        self.active_hint_popup = None;
         self.show_gravity = false;
         self.show_solved_banner = false;
         self.info_part = None;
@@ -975,6 +978,9 @@ impl Tim2Engine {
         self.tick_count = self.tick_count.wrapping_add(1);
         match self.mode {
             ScreenMode::IntroSierra => {
+                if self.tick_count == 1 {
+                    self.sound_queue.push(SoundEvent::PlaySfx(3616));
+                }
                 if self.tick_count > 72 {
                     self.mode = ScreenMode::IntroTitle;
                     self.tick_count = 0;
@@ -1173,6 +1179,23 @@ impl Tim2Engine {
             }
         }
 
+        // Dismiss active hint marker popup (`src/hintbox.c:show_hint_box`).
+        if self.active_hint_popup.is_some() {
+            self.active_hint_popup = None;
+            return;
+        }
+        // Check click on visible hint markers (`H1..H8`).
+        if self.show_hints && !self.world.running {
+            for (i, h) in self.world.hints.iter().enumerate() {
+                let hx = h.x + FIELD_LEFT - self.origin_x;
+                let hy = h.y + FIELD_TOP - self.origin_y;
+                if x >= hx && x <= hx + 22 && y >= hy && y <= hy + 22 {
+                    self.active_hint_popup = Some(i);
+                    self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                    return;
+                }
+            }
+        }
         // Edit-mode modal overlays (`dosreq.c`, `solve.c`, `hintbox.c`).
         if self.handle_edit_modal_click(x, y) {
             return;
@@ -1850,7 +1873,7 @@ impl Tim2Engine {
                     .descript_res
                     .get(&key)
                     .or_else(|| self.assets.descript_res.get(&(id as u32)))
-                    .cloned()
+                    .map(|s| s.trim_start_matches('@').to_string())
             })
             .unwrap_or_else(|| {
                 let done = self.solved.iter().filter(|&&b| b).count();
@@ -2527,6 +2550,18 @@ impl Tim2Engine {
         // Puzzle Title Splash banner (`src/puzzdisp.c`).
         if self.puzzle_splash_ticks > 0 {
             self.render_puzzle_splash();
+        }
+
+        // Individual Hint Marker Popup (`src/hintbox.c:show_hint_box`).
+        if let Some(hi) = self.active_hint_popup {
+            if let Some(h) = self.world.hints.get(hi).cloned() {
+                self.fb.draw_bevel_box(160, 120, 320, 118, 7, 15, 0);
+                self.fb.draw_bevel_box(166, 126, 308, 106, 14, 15, 6);
+                let hdr = format!("Hint #{}", hi + 1);
+                self.fb.draw_text_shadow(&self.assets.title_font, &hdr, 178, 134, 0, 15);
+                self.fb.draw_text_wrapped(&self.assets.sys_font, &h.text, 178, 160, 284, 48, 0, None, false, false);
+                self.fb.draw_text_wrapped(&self.assets.small_font, "Click anywhere to close", 178, 212, 284, 14, 8, None, true, true);
+            }
         }
 
         // Solved banner!

@@ -923,4 +923,257 @@ mod tests {
         assert!(engine.tour.is_some());
         engine.render(&mut rgba);
     }
+
+    #[test]
+    fn test_cd_audio_cue_musicbox_and_audio_banks() {
+        use super::game::Tim2Engine;
+        use super::res::audio_bank::{
+            cd_track_for_sound_id, parse_cue_tracks, parse_voc_stream, read_score,
+            read_sound_entry, CdAudioState,
+        };
+        use super::res::decompress::decode_lzh;
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        assert!(!engine.assets.music_tracks.is_empty(), "MUSIC.RES must load");
+        assert!(!engine.assets.sound_names.is_empty(), "SOUND.RES must load");
+
+        // Parse real unmodified game/cd/tim2.cue!
+        let cue = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/cd/tim2.cue"),
+        )
+        .expect("read tim2.cue");
+        let bin_len = std::fs::metadata(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/cd/tim2.bin"),
+        )
+        .expect("stat tim2.bin")
+        .len();
+        let spans = parse_cue_tracks(&cue, bin_len);
+        assert_eq!(spans.len(), 21, "tim2.cue must yield 21 Red Book audio tracks (2..22)");
+        assert_eq!(cd_track_for_sound_id(1001), Some(2));
+        assert_eq!(cd_track_for_sound_id(1000), Some(20));
+
+        // CdAudioState sequential & shuffle transitions.
+        let mut cd = CdAudioState::default();
+        assert!(cd.play(1001).is_some());
+        let next = cd.on_track_ended();
+        assert!(next.is_some(), "sequential mode advances track");
+        cd.mode = 3;
+        assert!(cd.on_track_ended().is_some(), "shuffle mode selects another track");
+
+        // Music Box modal opens & renders without panicking.
+        let mut rgba = vec![0u8; 640 * 480 * 4];
+        engine.load_puzzle(0, true).expect("load puzzle");
+        engine.open_music_box();
+        assert!(engine.music_box.open);
+        engine.render(&mut rgba);
+        engine.set_master_volume(5);
+        assert_eq!(engine.cd_audio.volume, 5);
+
+        // SSM score & sound entry & VOC header parsing smoke checks.
+        let mut entry_bytes = Vec::new();
+        entry_bytes.extend_from_slice(&8u32.to_le_bytes()); // len = 4 header + 4 data
+        entry_bytes.extend_from_slice(&42u16.to_le_bytes()); // id
+        entry_bytes.push(5); // priority
+        entry_bytes.push(1); // flags
+        entry_bytes.extend_from_slice(&[1, 2, 3, 4]);
+        let (ent, _) = read_sound_entry(&entry_bytes, 0).expect("parse sound entry");
+        assert_eq!(ent.id, 42);
+        assert_eq!(ent.data, vec![1, 2, 3, 4]);
+
+        let mut score = vec![0x84, 0x00, 0x07, 0x00, 12, 0, 2, 0, 0xFF, 0xFF, 0x00, 0x00, 0x90, 0x40];
+        let tr = read_score(&score, 7).expect("parse SSM score");
+        assert_eq!(tr.len(), 1);
+        assert_eq!(tr[0].data, vec![0x90, 0x40]);
+        score.clear();
+
+        let mut voc = b"Creative Voice File\x1a\x1a\x00\x0a\x01\x29\x11".to_vec();
+        voc.extend_from_slice(&[1, 5, 0, 0, 166, 0, 128, 130, 126, 0]);
+        let vs = parse_voc_stream(&voc).expect("parse VOC");
+        assert_eq!(vs.samples, vec![128, 130, 126]);
+
+        // LZH decoder smoke check (empty input returns empty vec gracefully).
+        assert_eq!(decode_lzh(&[], 0).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn test_junctions_marching_border_rewind_and_overlap() {
+        use super::game::Tim2Engine;
+        use super::gfx::junctions::{compute_corners, compute_tile_joints, uses_tile_joints};
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        assert!(uses_tile_joints(1));
+        assert!(uses_tile_joints(125));
+        assert!(!uses_tile_joints(0));
+
+        engine.start_workshop();
+        let w_h = engine.world.spawn_created_part(1, 100, 100, Some(true));
+        if let Some(p) = engine.world.part_mut(w_h) { p.size = (64, 16); p.default_size = (64, 16); }
+        let w_v = engine.world.spawn_created_part(1, 100, 116, Some(true));
+        if let Some(p) = engine.world.part_mut(w_v) { p.size = (16, 64); p.default_size = (16, 64); }
+        let (ja, _jb) = compute_tile_joints(&engine.world, engine.world.part(w_v).unwrap());
+        assert_eq!(ja, 7, "vertical wall meeting horizontal wall at top-left should compute joint 7");
+
+        let pool_h = engine.world.spawn_created_part(118, 200, 200, Some(true));
+        if let Some(p) = engine.world.part_mut(pool_h) { p.size = (32, 64); p.default_size = (32, 64); }
+        let _ = compute_corners(&engine.world, engine.world.part(pool_h).unwrap());
+
+        // Polygon overlap detects crossing walls.
+        assert!(engine.world.check_overlap(w_h) == false);
+        let w_overlap = engine.world.spawn_created_part(1, 108, 104, Some(true));
+        if let Some(p) = engine.world.part_mut(w_overlap) { p.size = (48, 16); p.default_size = (48, 16); }
+        engine.world.reset_part(w_overlap, &engine.assets.part_anims);
+        assert!(engine.world.check_overlap(w_overlap), "overlapping wall must be detected");
+
+        // Marching border renders cleanly.
+        engine.fb.draw_marching_border(20, 20, 40, 40, 1, 0);
+
+        // Multi-frame rewind buffer records & restores state during run.
+        engine.load_puzzle(0, true).expect("load TLEV1");
+        engine.world.begin_run();
+        for _ in 0..20 {
+            engine.world.step();
+        }
+        assert!(engine.world.can_rewind());
+        let before = engine.world.run_frames;
+        assert!(engine.world.rewind_steps(3));
+        assert!(engine.world.run_frames < before, "rewind must move run_frames backwards");
+        engine.world.end_run();
+    }
+
+    #[test]
+    fn test_profiles_sav_trophy_prefs_and_holidays() {
+        use super::game::{holiday_flags_for_date, PlayerProfile, ScreenMode, Tim2Engine};
+
+        let mut prof = PlayerProfile::default();
+        prof.name = "Tester".into();
+        prof.solved[0] = true;
+        prof.solved[42] = true;
+        prof.volume = 13;
+        prof.current_puzzle = 12;
+        let bytes = prof.to_sav_bytes();
+        let parsed = PlayerProfile::from_sav_bytes(&bytes).expect("reparse TIM.SAV");
+        assert_eq!(parsed.name, "Tester");
+        assert!(parsed.solved[0] && parsed.solved[42]);
+        assert!(!parsed.solved[1]);
+        assert_eq!(parsed.volume, 13);
+        assert_eq!(parsed.current_puzzle, 12);
+
+        // Seasonal holidays check.
+        assert_eq!(holiday_flags_for_date(10, 31, false), [false, false, true, false]);
+        assert_eq!(holiday_flags_for_date(12, 25, false), [false, false, false, true]);
+        assert_eq!(holiday_flags_for_date(6, 1, true), [true, true, true, true]);
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        let saved = engine.export_profiles();
+        engine.import_profiles(&saved);
+
+        // Bin solved silver & gold trophies.
+        for i in 0..40 {
+            engine.solved[i] = true;
+        }
+        engine.check_bin_solved_trophy(0);
+        assert!(engine.bin_solved_modal.as_ref().map(|m| !m.gold).unwrap_or(false));
+        for i in 0..206 {
+            engine.solved[i] = true;
+        }
+        engine.check_bin_solved_trophy(205);
+        assert!(engine.bin_solved_modal.as_ref().map(|m| m.gold).unwrap_or(false));
+
+        // SignIn & Preferences screens render cleanly.
+        let mut rgba = vec![0u8; 640 * 480 * 4];
+        engine.open_signin();
+        assert_eq!(engine.mode, ScreenMode::SignIn);
+        engine.render(&mut rgba);
+        engine.open_preferences();
+        assert_eq!(engine.mode, ScreenMode::Preferences);
+        engine.render(&mut rgba);
+    }
+
+    #[test]
+    fn test_help_tooltips_focus_duplicate_and_keymap() {
+        use super::game::{FocusOrder, KeymapTable, Tim2Engine, TooltipState};
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        assert!(!engine.assets.help_entries.is_empty(), "HELP.RES must load");
+
+        let mut focus = FocusOrder::default();
+        focus.widget_order(10, vec![10, 20, 30]);
+        assert_eq!(focus.move_focus(true), Some(20));
+        assert_eq!(focus.move_focus(true), Some(30));
+        assert_eq!(focus.move_focus(true), Some(10));
+        assert!(focus.in_tab_order(20));
+
+        let mut km = KeymapTable::default();
+        km.load_keymap("Space=run\r\nF=flip\r\n");
+        assert_eq!(km.translate_key("space"), "run");
+        assert_eq!(km.translate_key("f"), "flip");
+
+        let mut tt = TooltipState::default();
+        for _ in 0..13 {
+            tt.update(Some("Reset"));
+        }
+        assert!(tt.visible);
+        tt.reset();
+        assert!(!tt.visible);
+
+        // Duplicate selected part in Workshop.
+        engine.start_workshop();
+        let ball = engine.world.spawn_created_part(44, 120, 120, Some(false));
+        engine.selected = Some(ball);
+        assert!(engine.duplicate_selected_part());
+        assert_eq!(engine.world.parts.len(), 2);
+        assert_ne!(engine.selected, Some(ball));
+
+        // Help modal renders cleanly.
+        let mut rgba = vec![0u8; 640 * 480 * 4];
+        engine.open_help(Some(10006));
+        assert!(engine.help_state.open);
+        engine.render(&mut rgba);
+    }
+
+    #[test]
+    fn test_rec_replay_and_ilbm_snapshot() {
+        use super::game::Tim2Engine;
+        use super::res::replay_ilbm::{encode_ilbm, InputSnapshot, RecPlayer, RecRecorder};
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // Parse ALL 6 real DOS TOUR1..6.REC files directly from RESOURCE.001!
+        for i in 1..=6 {
+            let name = format!("TOUR{}.REC", i);
+            let raw = engine.assets.archive.get(&name).unwrap_or_else(|| panic!("missing {}", name));
+            let mut player = RecPlayer::from_bytes(raw.to_vec());
+            let mut frames = 0usize;
+            while player.next_frame().is_some() {
+                frames += 1;
+            }
+            assert!(frames > 10, "{} should decode multiple input frames (got {})", name, frames);
+        }
+
+        // RecRecorder -> RecPlayer roundtrip.
+        let mut rec = RecRecorder::default();
+        rec.start();
+        let s1 = InputSnapshot { pointer_x: 100, pointer_y: 200, buttons: 1, ..Default::default() };
+        let s2 = InputSnapshot { pointer_x: 150, pointer_y: 200, buttons: 0, ..Default::default() };
+        rec.record_frame(s1);
+        rec.record_frame(s2);
+        let data = rec.stop();
+        let mut p = RecPlayer::from_bytes(data);
+        assert_eq!(p.next_frame(), Some(s1));
+        assert_eq!(p.next_frame(), Some(s2));
+        assert_eq!(p.next_frame(), None);
+
+        // IFF/ILBM 640x480x8-plane encoder output validation.
+        let mut rgba = vec![0u8; 640 * 480 * 4];
+        engine.load_puzzle(0, true).expect("load TLEV1");
+        engine.render(&mut rgba);
+        let lbm = encode_ilbm(&engine.fb);
+        assert_eq!(&lbm[0..4], b"FORM");
+        assert_eq!(&lbm[8..12], b"ILBM");
+        assert_eq!(&lbm[12..16], b"BMHD");
+        let w = u16::from_be_bytes([lbm[20], lbm[21]]);
+        let h = u16::from_be_bytes([lbm[22], lbm[23]]);
+        assert_eq!((w, h), (640, 480));
+        assert!(lbm.len() > 307_200, "ILBM BODY should contain full 8-plane image");
+    }
 }
