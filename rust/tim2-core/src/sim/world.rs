@@ -1,0 +1,776 @@
+use super::part::{BeltState, Goal, Hint, MaterialState, Part, PartId, RopeState, Vertex};
+use super::part_defs::{build_runtime_part_types, mapped_type, RuntimePartType};
+use super::physics;
+use crate::gfx::framebuffer::SoundEvent;
+use crate::res::anim::AnimAsset;
+use crate::res::level::{LevelData, PartRecord, BELT, MATERIAL, PULLEY, ROPE};
+use crate::res::part_par::ParAsset;
+use std::collections::HashMap;
+
+#[derive(Clone, Debug)]
+pub struct BinSlot {
+    pub part_type: u16,
+    pub count: i32,
+    pub size: (i32, i32),
+    pub default_size: (i32, i32),
+    pub saved_frame: i32,
+    pub saved_flags2: u16,
+}
+
+#[derive(Clone, Debug)]
+struct SavedSnapshot {
+    parts: Vec<Part>,
+    static_ids: Vec<PartId>,
+    dynamic_ids: Vec<PartId>,
+    goals: Vec<Goal>,
+    goals_enabled: u16,
+    goal_delay: u32,
+}
+
+/// Complete TIM2 simulation arena replacing C far pointers with `PartId = usize`.
+pub struct SimWorld {
+    pub parts: Vec<Part>,
+    pub static_ids: Vec<PartId>,
+    pub dynamic_ids: Vec<PartId>,
+    pub part_types: Vec<RuntimePartType>,
+    pub goals: Vec<Goal>,
+    pub goals_enabled: u16,
+    pub goal_delay: u32,
+    pub goal_ticks: u32,
+    pub hints: Vec<Hint>,
+    pub air_density: i32,
+    pub gravity: i32,
+    pub name: String,
+    pub goal_text: String,
+    pub sound_id: i32,
+    pub bin_slots: Vec<BinSlot>,
+    pub running: bool,
+    pub run_frames: u32,
+    pub goal_status: i32,
+    pub sound_queue: Vec<SoundEvent>,
+    pub workshop_mode: bool,
+    snapshot: Option<SavedSnapshot>,
+    next_id: PartId,
+    rng_state: u32,
+}
+
+impl SimWorld {
+    pub fn new(pars: &HashMap<u16, ParAsset>) -> Self {
+        Self {
+            parts: Vec::new(),
+            static_ids: Vec::new(),
+            dynamic_ids: Vec::new(),
+            part_types: build_runtime_part_types(pars),
+            goals: Vec::new(),
+            goals_enabled: 0,
+            goal_delay: 0,
+            goal_ticks: 0,
+            hints: Vec::new(),
+            air_density: 67,
+            gravity: 272,
+            name: String::new(),
+            goal_text: String::new(),
+            sound_id: 1000,
+            bin_slots: Vec::new(),
+            running: false,
+            run_frames: 0,
+            goal_status: 0,
+            sound_queue: Vec::new(),
+            workshop_mode: false,
+            snapshot: None,
+            next_id: 0,
+            rng_state: 0x1234_5678,
+        }
+    }
+
+    pub fn rand_u16(&mut self) -> u16 {
+        self.rng_state = self.rng_state.wrapping_mul(1103515245).wrapping_add(12345);
+        ((self.rng_state >> 16) & 0xFFFF) as u16
+    }
+
+    pub fn clear(&mut self) {
+        self.parts.clear();
+        self.static_ids.clear();
+        self.dynamic_ids.clear();
+        self.goals.clear();
+        self.goals_enabled = 0;
+        self.goal_delay = 0;
+        self.goal_ticks = 0;
+        self.hints.clear();
+        self.bin_slots.clear();
+        self.running = false;
+        self.run_frames = 0;
+        self.goal_status = 0;
+        self.snapshot = None;
+        self.next_id = 0;
+    }
+
+    #[inline]
+    pub fn part(&self, id: PartId) -> Option<&Part> {
+        self.parts.iter().find(|p| p.id == id)
+    }
+
+    #[inline]
+    pub fn part_mut(&mut self, id: PartId) -> Option<&mut Part> {
+        self.parts.iter_mut().find(|p| p.id == id)
+    }
+
+    #[inline]
+    pub fn part_index(&self, id: PartId) -> Option<usize> {
+        self.parts.iter().position(|p| p.id == id)
+    }
+
+    /// Load a parsed `.LEV` file into the simulation world.
+    /// `puzzle_mode = true` moves unlocked parts (`!(flags3 & 0x40)`) into the parts bin,
+    /// matching `src/level.c:setup_puzzle`.
+    pub fn load_level(
+        &mut self,
+        level: &LevelData,
+        anims: &HashMap<u16, AnimAsset>,
+        puzzle_mode: bool,
+    ) {
+        self.clear();
+        self.workshop_mode = !puzzle_mode;
+        self.name = level.name.clone();
+        self.goal_text = level.goal.clone();
+        self.air_density = level.air_density as i32;
+        self.gravity = level.gravity as i32;
+        self.sound_id = level.sound_id as i32;
+        self.hints = level
+            .hints
+            .iter()
+            .filter(|h| !h.text.is_empty())
+            .map(|h| Hint {
+                x: h.x as i32,
+                y: h.y as i32,
+                direction: h.direction as i32,
+                text: h.text.clone(),
+            })
+            .collect();
+
+        physics::update_part_forces(self);
+
+        let total = level.static_parts.len() + level.bin_parts.len();
+        let mut id_table: Vec<PartId> = Vec::with_capacity(total);
+        for _ in 0..total {
+            let id = self.next_id;
+            self.next_id += 1;
+            id_table.push(id);
+            self.parts.push(Part {
+                id,
+                ..Default::default()
+            });
+        }
+
+        let resolve = |num: i16| -> Option<PartId> {
+            if num < 0 {
+                None
+            } else {
+                id_table.get(num as usize).copied()
+            }
+        };
+
+        for (i, rec) in level.static_parts.iter().enumerate() {
+            let id = id_table[i];
+            self.init_part_from_record(id, rec, &resolve);
+            self.static_ids.push(id);
+        }
+        let base_b = level.static_parts.len();
+        for (i, rec) in level.bin_parts.iter().enumerate() {
+            let id = id_table[base_b + i];
+            self.init_part_from_record(id, rec, &resolve);
+            self.dynamic_ids.push(id);
+        }
+
+        // Resolve pulley secondary ropes (`links[0]` chain -> `ropes[1]`).
+        for (i, rec) in level
+            .static_parts
+            .iter()
+            .chain(level.bin_parts.iter())
+            .enumerate()
+        {
+            if rec.part_type == PULLEY {
+                if let Some(q_id) = resolve(rec.pulley_link) {
+                    let q_rope = self.part(q_id).and_then(|q| q.ropes[0].clone());
+                    if let Some(p) = self.part_mut(id_table[i]) {
+                        p.ropes[1] = q_rope;
+                    }
+                }
+            }
+        }
+
+        // Reset outlines and animations for all loaded parts.
+        let all_ids: Vec<PartId> = id_table.clone();
+        for id in all_ids {
+            self.reset_part(id, anims);
+        }
+
+        // Load goals.
+        self.goals_enabled = level.goals_enabled;
+        self.goal_delay = level.goal_delay as u32;
+        for g in &level.goals {
+            if g.part_index >= 0 {
+                if let Some(pid) = resolve(g.part_index) {
+                    let ptype = self.part(pid).map(|p| p.part_type).unwrap_or(0);
+                    self.goals.push(Goal {
+                        part_id: Some(pid),
+                        part_type: ptype,
+                        first: g.first as i32,
+                        last: g.last as i32,
+                        count: g.count as i32,
+                        x: g.x as i32,
+                        y: g.y as i32,
+                        w: g.w as i32,
+                        h: g.h as i32,
+                    });
+                }
+            }
+        }
+
+        // Separate unlocked parts into the parts bin in puzzle mode.
+        if puzzle_mode {
+            let mut to_bin: Vec<PartId> = Vec::new();
+            for &id in self.static_ids.iter().chain(self.dynamic_ids.iter()) {
+                if let Some(p) = self.part(id) {
+                    // `flags3 & 0x40` = locked in place for puzzle mode.
+                    if (p.flags3 & 0x0040) == 0 {
+                        to_bin.push(id);
+                    }
+                }
+            }
+            for id in to_bin {
+                let ptype = match self.part(id) {
+                    Some(p) => p.part_type,
+                    None => continue,
+                };
+                if matches!(ptype, 8 | 10 | 76) {
+                    // Keep belts/ropes attached to locked parts if any; otherwise remove to bin.
+                    let connected_locked = self.part(id).map(|p| {
+                        if let Some(b) = &p.belt {
+                            let f = b.first.and_then(|fid| self.part(fid)).map(|q| q.flags3 & 0x40 != 0).unwrap_or(false);
+                            let l = b.last.and_then(|lid| self.part(lid)).map(|q| q.flags3 & 0x40 != 0).unwrap_or(false);
+                            f && l
+                        } else if let Some(r) = &p.ropes[0] {
+                            let f = r.first.and_then(|fid| self.part(fid)).map(|q| q.flags3 & 0x40 != 0).unwrap_or(false);
+                            let l = r.last.and_then(|lid| self.part(lid)).map(|q| q.flags3 & 0x40 != 0).unwrap_or(false);
+                            f && l
+                        } else {
+                            false
+                        }
+                    }).unwrap_or(false);
+                    if connected_locked {
+                        continue;
+                    }
+                }
+                self.return_part_to_bin(id);
+            }
+        } else {
+            // Workshop mode: unlock everything and provide a rich bin palette.
+            for p in &mut self.parts {
+                p.flags &= !0x8000;
+            }
+            let palette_types: &[u16] = &[
+                0, 9, 28, 44, 68, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 86, 15, 16, 18,
+                21, 22, 24, 25, 26, 27, 29, 31, 32, 33, 35, 36, 38, 39, 40, 42, 45, 46, 47, 50,
+                51, 52, 57, 58, 62, 67, 70, 72, 74, 76, 78, 88, 91, 92, 93, 94, 95, 96, 97, 98,
+                99, 100, 101, 102, 116, 117, 118, 120,
+            ];
+            for &ty in palette_types {
+                let d = &self.part_types[mapped_type(ty)];
+                let sz = (d.desc.size.0.max(16) as i32, d.desc.size.1.max(16) as i32);
+                self.bin_slots.push(BinSlot {
+                    part_type: ty,
+                    count: 99,
+                    size: sz,
+                    default_size: sz,
+                    saved_frame: 0,
+                    saved_flags2: d.desc.flags2,
+                });
+            }
+        }
+
+        // Update gear meshing, belts, ropes, and laser beams.
+        super::behaviors::reset_all_links(self);
+        super::belts_ropes::update_all_belts_and_ropes(self);
+    }
+
+    fn init_part_from_record(
+        &mut self,
+        id: PartId,
+        rec: &PartRecord,
+        resolve: &impl Fn(i16) -> Option<PartId>,
+    ) {
+        let mt = mapped_type(rec.part_type);
+        let td = self.part_types[mt].clone();
+        let p = match self.part_mut(id) {
+            Some(p) => p,
+            None => return,
+        };
+        p.part_type = rec.part_type;
+        p.flags = td.desc.flags | rec.flags;
+        p.flags2 = td.desc.flags2 | rec.flags2;
+        p.flags3 = td.desc.flags3 | rec.flags3;
+        p.saved_flags2 = p.flags2;
+        p.saved_frame = rec.saved_frame as i32;
+        p.frame = p.saved_frame;
+        p.prev_frame = p.saved_frame;
+        p.saved_state = rec.saved_state as i32;
+        p.state = p.saved_state;
+        p.size = (rec.size.0 as i32, rec.size.1 as i32);
+        p.default_size = (rec.default_size.0 as i32, rec.default_size.1 as i32);
+        if p.default_size.0 == 0 && p.default_size.1 == 0 {
+            p.default_size = (td.desc.size.0 as i32, td.desc.size.1 as i32);
+        }
+        if p.size.0 == 0 && p.size.1 == 0 {
+            p.size = p.default_size;
+        }
+        p.saved_pos = (rec.saved_pos.0 as i32, rec.saved_pos.1 as i32);
+        p.pos = p.saved_pos;
+        p.prev_pos = p.saved_pos;
+        p.sync_fixed_from_pos();
+        p.span_a[0] = rec.span_a0 as i32;
+        p.hub = (rec.hub.0 as i32, rec.hub.1 as i32);
+        p.radius = rec.radius as i32;
+        p.mass = td.mass;
+        p.extent = if td.extent.0 > 0 || td.extent.1 > 0 {
+            td.extent
+        } else {
+            p.default_size
+        };
+        p.anchors = [
+            (rec.anchors[0].0 as i32, rec.anchors[0].1 as i32),
+            (rec.anchors[1].0 as i32, rec.anchors[1].1 as i32),
+        ];
+
+        if let Some(b) = &rec.belt {
+            p.belt = Some(BeltState {
+                owner: id,
+                first: resolve(b.first),
+                last: resolve(b.last),
+                ends: [(0, 0); 4],
+            });
+        }
+        for i in 0..2 {
+            if let Some(r) = &rec.ropes[i] {
+                p.ropes[i] = Some(RopeState {
+                    owner: id,
+                    first: resolve(r.first),
+                    last: resolve(r.last),
+                    saved_first: resolve(r.first),
+                    saved_last: resolve(r.last),
+                    first_slot: r.first_slot,
+                    last_slot: r.last_slot,
+                    length: 0,
+                    slack: 0,
+                    ends: [(0, 0); 2],
+                });
+            }
+        }
+        p.links[0] = resolve(rec.paths[0]);
+        p.links[1] = resolve(rec.paths[1]);
+        p.links[2] = p.links[0];
+        p.links[3] = p.links[1];
+        p.links[4] = resolve(rec.links45[0]);
+        p.links[5] = resolve(rec.links45[1]);
+
+        if rec.part_type == MATERIAL {
+            if let Some(m) = &rec.material {
+                p.material = Some(MaterialState {
+                    density: m.density as i32,
+                    bounce: m.bounce as i32,
+                    friction: m.friction as i32,
+                    acceleration: m.acceleration as i32,
+                });
+                p.mass = m.mass as i32;
+            } else {
+                p.material = Some(MaterialState {
+                    density: td.density,
+                    bounce: td.bounce,
+                    friction: td.friction,
+                    acceleration: td.acceleration,
+                });
+            }
+        }
+    }
+
+    /// Initialize part vertices and type-specific runtime state.
+    pub fn reset_part(&mut self, id: PartId, anims: &HashMap<u16, AnimAsset>) {
+        let ptype = match self.part(id) {
+            Some(p) => p.part_type,
+            None => return,
+        };
+        let mt = mapped_type(ptype);
+        let td = self.part_types[mt].clone();
+        let (size, flags2, frame) = {
+            let p = self.part(id).unwrap();
+            (p.size, p.flags2, p.frame)
+        };
+
+        // Ensure sensible default sizes from animation bounds if zero.
+        if let Some(anim) = anims.get(&ptype) {
+            if let Some((_, _, w, h)) = anim.anim_bounds((frame.max(0) as usize).min(anim.count().saturating_sub(1))) {
+                if let Some(p) = self.part_mut(id) {
+                    if p.extent.0 <= 0 && w > 0 {
+                        p.extent.0 = w;
+                    }
+                    if p.extent.1 <= 0 && h > 0 {
+                        p.extent.1 = h;
+                    }
+                    if p.default_size.0 <= 0 && w > 0 {
+                        p.default_size.0 = w;
+                    }
+                    if p.default_size.1 <= 0 && h > 0 {
+                        p.default_size.1 = h;
+                    }
+                    if p.size.0 <= 0 && w > 0 {
+                        p.size.0 = w;
+                    }
+                    if p.size.1 <= 0 && h > 0 {
+                        p.size.1 = h;
+                    }
+                }
+            }
+        }
+
+        if let Some(p) = self.part_mut(id) {
+            if !td.shared_outlines.is_empty() {
+                let mut fidx = frame.max(0) as usize;
+                // Walls (`2`, `99..102`, `126`) offset by 4 when H-flipped (`src/walls.c`).
+                if matches!(ptype, 2 | 99 | 100 | 101 | 102 | 126) {
+                    fidx = (if (flags2 & 16) != 0 { 4 } else { 0 }) + (frame.max(0) as usize).min(3);
+                }
+                let outline = td
+                    .shared_outlines
+                    .get(fidx)
+                    .or_else(|| td.shared_outlines.first());
+                if let Some(ol) = outline {
+                    p.vertices = ol
+                        .iter()
+                        .map(|v| Vertex {
+                            x: v.x as i32,
+                            y: v.y as i32,
+                            angle: v.angle as i32,
+                        })
+                        .collect();
+                    p.recompute_vertex_angles();
+                }
+            } else if td.vertex_count == 4 || size.0 > 0 {
+                p.set_rect_vertices();
+            }
+        }
+
+        // Gear hub setup matching `src/gears.c:reset_gear`.
+        if ptype == 14 {
+            if let Some(p) = self.part_mut(id) {
+                p.hub = (17, 17);
+                p.radius = 5;
+            }
+        } else if ptype == 86 {
+            if let Some(p) = self.part_mut(id) {
+                p.hub = (8, 8);
+                p.radius = 3;
+            }
+        } else if ptype == 87 {
+            let (g, air) = physics::environment_forces(self.gravity, self.air_density);
+            if let Some(p) = self.part_mut(id) {
+                if let Some(m) = &mut p.material {
+                    m.acceleration = physics::relative_acceleration(m.density, air, g);
+                }
+            }
+        }
+    }
+
+    pub fn spawn_part_from_bin(
+        &mut self,
+        slot_index: usize,
+        x: i32,
+        y: i32,
+        anims: &HashMap<u16, AnimAsset>,
+    ) -> Option<PartId> {
+        let slot = self.bin_slots.get_mut(slot_index)?;
+        if slot.count <= 0 {
+            return None;
+        }
+        let ptype = slot.part_type;
+        let size = slot.size;
+        let default_size = slot.default_size;
+        let saved_frame = slot.saved_frame;
+        let saved_flags2 = slot.saved_flags2;
+        if !self.workshop_mode {
+            slot.count -= 1;
+            if slot.count == 0 {
+                self.bin_slots.remove(slot_index);
+            }
+        }
+
+        let id = self.next_id;
+        self.next_id += 1;
+        let mt = mapped_type(ptype);
+        let td = self.part_types[mt].clone();
+        let mut p = Part {
+            id,
+            part_type: ptype,
+            flags: td.desc.flags & !0x8000,
+            flags2: saved_flags2,
+            flags3: td.desc.flags3 & !0x0140,
+            frame: saved_frame,
+            saved_frame,
+            prev_frame: saved_frame,
+            pos: (x, y),
+            prev_pos: (x, y),
+            saved_pos: (x, y),
+            size,
+            default_size,
+            extent: if td.extent.0 > 0 || td.extent.1 > 0 {
+                td.extent
+            } else {
+                default_size
+            },
+            mass: td.mass,
+            saved_flags2,
+            ..Default::default()
+        };
+        if ptype == BELT {
+            p.belt = Some(BeltState {
+                owner: id,
+                first: None,
+                last: None,
+                ends: [(0, 0); 4],
+            });
+        } else if matches!(ptype, ROPE | 76) {
+            p.ropes[0] = Some(RopeState {
+                owner: id,
+                first: None,
+                last: None,
+                saved_first: None,
+                saved_last: None,
+                first_slot: 0,
+                last_slot: 0,
+                length: 0,
+                slack: 0,
+                ends: [(0, 0); 2],
+            });
+        } else if ptype == MATERIAL {
+            p.material = Some(MaterialState {
+                density: td.density,
+                bounce: td.bounce,
+                friction: td.friction,
+                acceleration: td.acceleration,
+            });
+        }
+        p.sync_fixed_from_pos();
+
+        let is_static = (p.flags & 0x4000) != 0;
+        self.parts.push(p);
+        if is_static {
+            self.static_ids.push(id);
+        } else {
+            self.dynamic_ids.push(id);
+        }
+        self.reset_part(id, anims);
+        super::behaviors::reset_all_links(self);
+        super::belts_ropes::update_all_belts_and_ropes(self);
+        Some(id)
+    }
+
+    pub fn return_part_to_bin(&mut self, id: PartId) {
+        let p = match self.part_index(id) {
+            Some(idx) => self.parts.remove(idx),
+            None => return,
+        };
+        self.static_ids.retain(|&x| x != id);
+        self.dynamic_ids.retain(|&x| x != id);
+
+        // Detach any belt or rope referencing this part.
+        for other in &mut self.parts {
+            if let Some(b) = &mut other.belt {
+                if b.first == Some(id) { b.first = None; }
+                if b.last == Some(id) { b.last = None; }
+            }
+            for r in other.ropes.iter_mut().flatten() {
+                if r.first == Some(id) { r.first = None; }
+                if r.last == Some(id) { r.last = None; }
+            }
+            for l in &mut other.links {
+                if *l == Some(id) { *l = None; }
+            }
+        }
+
+        if !self.workshop_mode {
+            if let Some(slot) = self.bin_slots.iter_mut().find(|s| s.part_type == p.part_type) {
+                slot.count += 1;
+            } else {
+                let d = &self.part_types[mapped_type(p.part_type)];
+                let sz = if p.default_size.0 > 0 { p.default_size } else { (d.desc.size.0.max(16) as i32, d.desc.size.1.max(16) as i32) };
+                self.bin_slots.push(BinSlot {
+                    part_type: p.part_type,
+                    count: 1,
+                    size: sz,
+                    default_size: sz,
+                    saved_frame: 0,
+                    saved_flags2: d.desc.flags2,
+                });
+            }
+        }
+        super::behaviors::reset_all_links(self);
+        super::belts_ropes::update_all_belts_and_ropes(self);
+    }
+
+    pub fn flip_part(&mut self, id: PartId, dir: u16, anims: &HashMap<u16, AnimAsset>) {
+        if let Some(p) = self.part_mut(id) {
+            if (p.flags & 0x8000) != 0 {
+                return;
+            }
+            if dir == 1 {
+                p.flags2 ^= 0x10;
+            } else if dir == 2 {
+                p.flags2 ^= 0x20;
+            } else if dir == 15 {
+                // Rotate (mirrors/lasers/pipes/inclines).
+                if matches!(p.part_type, 91 | 92 | 93 | 94 | 57 | 3) {
+                    p.frame = (p.frame + 1) % 4;
+                    p.saved_frame = p.frame;
+                } else {
+                    p.flags2 ^= 0x10;
+                }
+            }
+            p.saved_flags2 = p.flags2;
+        }
+        self.reset_part(id, anims);
+        super::behaviors::reset_all_links(self);
+    }
+
+    pub fn resize_part(&mut self, id: PartId, dw: i32, dh: i32, anims: &HashMap<u16, AnimAsset>) {
+        let mt = match self.part(id) {
+            Some(p) if (p.flags & 0x8000) == 0 && (p.flags2 & 0x80) != 0 => mapped_type(p.part_type),
+            _ => return,
+        };
+        let min_s = self.part_types[mt].min_size;
+        let max_s = self.part_types[mt].max_size;
+        if let Some(p) = self.part_mut(id) {
+            if matches!(p.part_type, 2 | 99 | 100 | 101 | 102 | 126) {
+                let nw = (p.size.0 + dw).clamp(min_s.0.max(16), max_s.0.max(64));
+                let step = (nw / 16).clamp(1, 4);
+                p.size.0 = step * 16;
+                p.size.1 = step * 16;
+                p.default_size = p.size;
+                p.frame = step - 1;
+                p.saved_frame = p.frame;
+            } else {
+                let nw = ((p.size.0 + dw) / 16) * 16;
+                let nh = ((p.size.1 + dh) / 16) * 16;
+                p.size.0 = nw.clamp(min_s.0.max(16), max_s.0.max(320));
+                p.size.1 = nh.clamp(min_s.1.max(16), max_s.1.max(240));
+                p.default_size = p.size;
+            }
+        }
+        self.reset_part(id, anims);
+    }
+
+    pub fn begin_run(&mut self) {
+        if self.running {
+            return;
+        }
+        // Snapshot current editor state so Stop restores it identically.
+        self.snapshot = Some(SavedSnapshot {
+            parts: self.parts.clone(),
+            static_ids: self.static_ids.clone(),
+            dynamic_ids: self.dynamic_ids.clone(),
+            goals: self.goals.clone(),
+            goals_enabled: self.goals_enabled,
+            goal_delay: self.goal_delay,
+        });
+        for p in &mut self.parts {
+            p.saved_pos = p.pos;
+            p.prev_pos = p.pos;
+            p.saved_frame = p.frame;
+            p.prev_frame = p.frame;
+            p.saved_state = p.state;
+            p.saved_flags2 = p.flags2;
+            p.vel = (0, 0);
+            p.sync_fixed_from_pos();
+        }
+        physics::update_part_forces(self);
+        super::behaviors::reset_all_links(self);
+        super::belts_ropes::update_all_belts_and_ropes(self);
+        self.goal_ticks = 0;
+        self.goal_status = 0;
+        self.run_frames = 0;
+        self.running = true;
+    }
+
+    pub fn end_run(&mut self) {
+        if !self.running {
+            return;
+        }
+        if let Some(snap) = self.snapshot.take() {
+            self.parts = snap.parts;
+            self.static_ids = snap.static_ids;
+            self.dynamic_ids = snap.dynamic_ids;
+            self.goals = snap.goals;
+            self.goals_enabled = snap.goals_enabled;
+            self.goal_delay = snap.goal_delay;
+        }
+        self.running = false;
+        self.goal_ticks = 0;
+        self.goal_status = 0;
+        self.run_frames = 0;
+        self.sound_queue.push(SoundEvent::StopAll);
+        super::behaviors::reset_all_links(self);
+        super::belts_ropes::update_all_belts_and_ropes(self);
+    }
+
+    pub fn step(&mut self) {
+        if !self.running {
+            return;
+        }
+        self.run_frames += 1;
+        physics::step_machine(self);
+    }
+
+    pub fn check_overlap(&self, id: PartId) -> bool {
+        let p = match self.part(id) {
+            Some(p) => p,
+            None => return false,
+        };
+        if matches!(p.part_type, 8 | 10 | 76) {
+            return false;
+        }
+        let (ax0, ay0, ax1, ay1) = p.bounds();
+        for &oid in self.static_ids.iter().chain(self.dynamic_ids.iter()) {
+            if oid == id {
+                continue;
+            }
+            if let Some(o) = self.part(oid) {
+                if matches!(o.part_type, 8 | 10 | 76) || (o.flags2 & 0x2000) != 0 {
+                    continue;
+                }
+                let (bx0, by0, bx1, by1) = o.bounds();
+                // Shrink slightly so touching edges are allowed.
+                if ax0 + 2 < bx1 - 2 && ax1 - 2 > bx0 + 2 && ay0 + 2 < by1 - 2 && ay1 - 2 > by0 + 2 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn hit_test(&self, wx: i32, wy: i32) -> Option<PartId> {
+        // Check dynamic parts first (on top), then static.
+        for &id in self.dynamic_ids.iter().rev().chain(self.static_ids.iter().rev()) {
+            if let Some(p) = self.part(id) {
+                if (p.flags2 & 0x2000) != 0 || (p.flags3 & 0x4000) != 0 {
+                    continue;
+                }
+                if matches!(p.part_type, 8 | 10 | 76) {
+                    continue;
+                }
+                let (x0, y0, x1, y1) = p.bounds();
+                if wx >= x0 && wx <= x1 && wy >= y0 && wy <= y1 {
+                    return Some(id);
+                }
+            }
+        }
+        None
+    }
+}

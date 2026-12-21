@@ -1,0 +1,440 @@
+use super::part::PartId;
+use super::part_defs::mapped_type;
+use super::trig::rotate_vector;
+use super::world::SimWorld;
+use crate::gfx::framebuffer::SoundEvent;
+
+/// Ported from `src/motion.asm:_environment_forces`.
+pub fn environment_forces(raw_gravity: i32, raw_air: i32) -> (i32, i32) {
+    let mut g = raw_gravity;
+    if g < 0x8C {
+        g = (g >> 2) + 1;
+    } else if g > 0x116 {
+        g <<= 1;
+    }
+    let mut air = raw_air;
+    if air < 0x46 {
+        air >>= 1;
+    } else {
+        air <<= 4;
+    }
+    (g, air)
+}
+
+/// Ported from `src/motion.asm:_relative_acceleration`.
+pub fn relative_acceleration(density: i32, air: i32, g: i32) -> i32 {
+    if density == air {
+        return 0;
+    }
+    if density > air {
+        if density == 0 {
+            return g;
+        }
+        g - ((g as i64 * air as i64) / density as i64) as i32
+    } else {
+        if air == 0 {
+            return -g;
+        }
+        ((g as i64 * density as i64) / air as i64) as i32 - g
+    }
+}
+
+/// Ported from `src/motion.asm:_update_part_forces`.
+pub fn update_part_forces(world: &mut SimWorld) {
+    let (g, air) = environment_forces(world.gravity, world.air_density);
+    for ty in 0..world.part_types.len() {
+        let density = world.part_types[ty].density;
+        let acc = relative_acceleration(density, air, g);
+        world.part_types[ty].acceleration = acc;
+        if ty == 0x14 || ty == 0x2B {
+            world.part_types[ty].terminal_velocity = 0x3000;
+            if ty == 0x14 {
+                world.part_types[ty].acceleration = 0;
+            }
+        } else {
+            if matches!(ty, 0x3F | 0x4F | 0x6D | 0x20 | 0x21) {
+                world.part_types[ty].acceleration = 0;
+            }
+            world.part_types[ty].terminal_velocity = (0x2600 - g).max(0x200);
+        }
+    }
+}
+
+/// Advance the entire machine by one fixed simulation tick (`src/motion.asm:_step_machine`).
+pub fn step_machine(world: &mut SimWorld) {
+    let dyn_ids = world.dynamic_ids.clone();
+    let static_ids = world.static_ids.clone();
+
+    // 1. Update dynamic part gravity/acceleration and integrate position.
+    for id in &dyn_ids {
+        let (ptype, flags2, flags3, mat_acc) = match world.part(*id) {
+            Some(p) => (
+                p.part_type,
+                p.flags2,
+                p.flags3,
+                p.material.map(|m| m.acceleration),
+            ),
+            None => continue,
+        };
+        if (flags2 & 0x2000) != 0 || (flags3 & 0x4000) != 0 {
+            continue;
+        }
+        let mt = mapped_type(ptype);
+        let td_acc = world.part_types[mt].acceleration;
+        let td_term = world.part_types[mt].terminal_velocity.max(0x400);
+        let acc = if ptype == 87 {
+            mat_acc.unwrap_or(td_acc)
+        } else {
+            td_acc
+        };
+
+        if let Some(p) = world.part_mut(*id) {
+            p.prev_pos = p.pos;
+            p.prev_frame = p.frame;
+            if (p.flags3 & 0x0800) != 0 {
+                p.vel.1 -= acc;
+            } else {
+                p.vel.1 += acc;
+            }
+            p.vel.0 = p.vel.0.clamp(-td_term, td_term);
+            p.vel.1 = p.vel.1.clamp(-td_term, td_term);
+            let manhattan = p.vel.0.abs() + p.vel.1.abs();
+            p.force = p.mass.saturating_mul(manhattan);
+
+            p.fixed_x = p.fixed_x.wrapping_add(p.vel.0);
+            p.fixed_y = p.fixed_y.wrapping_add(p.vel.1);
+            p.flags3 &= !0x0800;
+            p.pos.0 = p.fixed_x >> 9;
+            p.pos.1 = p.fixed_y >> 9;
+
+            // Off-world removal (`src/motion.asm:_integrate_position`: -1000..2000).
+            if p.pos.0 < -1000 || p.pos.0 > 2000 || p.pos.1 < -1000 || p.pos.1 > 2000 {
+                p.flags2 |= 0x2000;
+            }
+        }
+    }
+
+    // 2. Collision detection & response (dynamic vs static + dynamic vs dynamic).
+    for i in 0..dyn_ids.len() {
+        let a_id = dyn_ids[i];
+        let a_skip = world
+            .part(a_id)
+            .map(|p| (p.flags2 & 0x2000) != 0 || (p.flags3 & 0x4000) != 0)
+            .unwrap_or(true);
+        if a_skip {
+            continue;
+        }
+        // Static collisions.
+        for &b_id in &static_ids {
+            resolve_pair(world, a_id, b_id, true);
+        }
+        // Dynamic-dynamic collisions.
+        for &b_id in &dyn_ids[i + 1..] {
+            resolve_pair(world, a_id, b_id, false);
+        }
+    }
+
+    // 3. Belts & ropes constraint propagation.
+    super::belts_ropes::transfer_belt_drives(world);
+    super::belts_ropes::constrain_ropes(world);
+    super::belts_ropes::update_all_belts_and_ropes(world);
+
+    // 4. Per-part behaviors (rolling, gears, conveyors, fans, rockets, switches, lasers, etc.).
+    super::behaviors::update_all_behaviors(world);
+
+    // 5. Evaluate puzzle solve goals (`src/motion.asm:_check_goals`).
+    world.goal_status = check_goals(world);
+}
+
+fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool) {
+    let (a, b) = match (world.part(a_id), world.part(b_id)) {
+        (Some(a), Some(b)) => (a.clone(), b.clone()),
+        _ => return,
+    };
+    if (b.flags2 & 0x2000) != 0 || (b.flags3 & 0x4000) != 0 {
+        return;
+    }
+    if matches!(b.part_type, 8 | 10 | 76) || matches!(a.part_type, 8 | 10 | 76) {
+        return;
+    }
+    // Lasers and beams don't physically block.
+    if matches!(b.part_type, 91 | 92 | 93 | 95) {
+        return;
+    }
+
+    let (ax0, ay0, ax1, ay1) = a.bounds();
+    let (bx0, by0, bx1, by1) = b.bounds();
+    if ax1 <= bx0 || ax0 >= bx1 || ay1 <= by0 || ay0 >= by1 {
+        return;
+    }
+
+    // Incline / diagonal wall handling (`2`, `99..102`, `126`).
+    if matches!(b.part_type, 2 | 99 | 100 | 101 | 102 | 126) {
+        resolve_incline(world, a_id, &a, &b);
+        return;
+    }
+
+    let overlap_x = (ax1 - bx0).min(bx1 - ax0);
+    let overlap_y = (ay1 - by0).min(by1 - ay0);
+    if overlap_x <= 0 || overlap_y <= 0 {
+        return;
+    }
+
+    let a_bounce = part_bounce(world, &a);
+    let b_bounce = part_bounce(world, &b);
+    let restitution = a_bounce.min(b_bounce).clamp(0, 256);
+    let b_friction = part_friction(world, &b).clamp(0, 256);
+
+    // Notify behavior collision callbacks.
+    super::behaviors::on_collide(world, a_id, b_id);
+
+    // Determine contact normal (`0` = right, `2` = down, `4` = left, `6` = up).
+    let (mut nx, mut ny, pen, edge_angle) = if overlap_y <= overlap_x {
+        let acy = (ay0 + ay1) / 2;
+        let bcy = (by0 + by1) / 2;
+        if acy < bcy {
+            (0, -1, overlap_y, 0)
+        } else {
+            (0, 1, overlap_y, 0x8000)
+        }
+    } else {
+        let acx = (ax0 + ax1) / 2;
+        let bcx = (bx0 + bx1) / 2;
+        if acx < bcx {
+            (-1, 0, overlap_x, 0x4000)
+        } else {
+            (1, 0, overlap_x, 0xC000)
+        }
+    };
+
+    // Conveyors push horizontal velocity on top contact.
+    if b.part_type == 5 && ny == -1 && b.state != 0 {
+        if let Some(ap) = world.part_mut(a_id) {
+            let push = if b.state > 0 { 0x600 } else { -0x600 };
+            ap.vel.0 = (ap.vel.0 + push).clamp(-0x1200, 0x1200);
+        }
+    }
+
+    // Trampoline gives big upward bounce!
+    let effective_bounce = if b.part_type == 12 && ny == -1 {
+        265
+    } else {
+        restitution
+    };
+    if b.part_type == 12 && ny == -1 {
+        world.sound_queue.push(SoundEvent::PlaySfx(3021));
+    }
+
+    if b_static {
+        let mut play_bounce_sfx = false;
+        if let Some(ap) = world.part_mut(a_id) {
+            ap.pos.0 += nx * pen;
+            ap.pos.1 += ny * pen;
+            ap.sync_fixed_from_pos();
+            ap.contact_part = Some(b_id);
+            ap.impact_angle = edge_angle;
+
+            let mut vx = ap.vel.0;
+            let mut vy = ap.vel.1;
+            if ny != 0 {
+                let vn = vy * ny;
+                if vn < 0 {
+                    let bounced = -((vy * effective_bounce) >> 8);
+                    vy = if bounced.abs() < 64 { 0 } else { bounced };
+                    // Apply friction to tangent.
+                    vx = vx - ((vx * b_friction) >> 10);
+                    if vx.abs() < 16 {
+                        vx = 0;
+                    }
+                    if b.part_type != 12 && vn < -400 {
+                        play_bounce_sfx = true;
+                    }
+                }
+            } else {
+                let vn = vx * nx;
+                if vn < 0 {
+                    let bounced = -((vx * effective_bounce) >> 8);
+                    vx = if bounced.abs() < 64 { 0 } else { bounced };
+                }
+            }
+            ap.vel = (vx, vy);
+            ap.flags |= 1;
+        }
+        if play_bounce_sfx {
+            world.sound_queue.push(SoundEvent::PlaySfx(3004));
+        }
+    } else {
+        let half = (pen + 1) / 2;
+        if let Some(ap) = world.part_mut(a_id) {
+            ap.pos.0 += nx * half;
+            ap.pos.1 += ny * half;
+            ap.sync_fixed_from_pos();
+        }
+        if let Some(bp) = world.part_mut(b_id) {
+            bp.pos.0 -= nx * (pen - half);
+            bp.pos.1 -= ny * (pen - half);
+            bp.sync_fixed_from_pos();
+        }
+        let ma = a.mass.max(1) as i64;
+        let mb = b.mass.max(1) as i64;
+        let total = ma + mb;
+        let rvx = b.vel.0 - a.vel.0;
+        let rvy = b.vel.1 - a.vel.1;
+        let vel_along = rvx * (-nx) + rvy * (-ny);
+        if vel_along < 0 {
+            let e = effective_bounce as i64;
+            let j_num = -(256 + e) * vel_along as i64;
+            let impulse_a = ((j_num * mb) / (total * 256)) as i32;
+            let impulse_b = ((j_num * ma) / (total * 256)) as i32;
+            if let Some(ap) = world.part_mut(a_id) {
+                ap.vel.0 -= -nx * impulse_a;
+                ap.vel.1 -= -ny * impulse_a;
+                ap.contact_part = Some(b_id);
+            }
+            if let Some(bp) = world.part_mut(b_id) {
+                bp.vel.0 += -nx * impulse_b;
+                bp.vel.1 += -ny * impulse_b;
+                bp.contact_part = Some(a_id);
+            }
+            nx = -nx;
+            ny = -ny;
+            let _ = (nx, ny);
+        }
+    }
+}
+
+fn resolve_incline(world: &mut SimWorld, a_id: PartId, a: &super::part::Part, b: &super::part::Part) {
+    // 45-degree incline: flipped (`flags2 & 0x10`) slopes up-left (`\`), else slopes up-right (`/`).
+    let (ax0, ay0, ax1, ay1) = a.bounds();
+    let (bx0, by0, bx1, by1) = b.bounds();
+    let cx = (ax0 + ax1) / 2;
+    let cy = ay1;
+    let bw = (bx1 - bx0).max(1);
+    let bh = (by1 - by0).max(1);
+    let rel_x = (cx - bx0).clamp(0, bw);
+    let slope_down_right = (b.flags2 & 0x10) != 0;
+    let surface_y = if slope_down_right {
+        by0 + (rel_x * bh) / bw
+    } else {
+        by1 - (rel_x * bh) / bw
+    };
+
+    if cy >= surface_y && ay0 < by1 {
+        let bounce = part_bounce(world, a).min(part_bounce(world, b)).clamp(0, 220);
+        let angle = if slope_down_right { 0x2000 } else { 0xE000 };
+        if let Some(ap) = world.part_mut(a_id) {
+            let push_up = cy - surface_y;
+            ap.pos.1 -= push_up;
+            ap.sync_fixed_from_pos();
+            ap.contact_part = Some(b.id);
+            ap.impact_angle = angle;
+            // Rotate velocity into slope frame, bounce normal, rotate back (`bounce_contact`).
+            let (mut vx, mut vy) = ap.vel;
+            rotate_vector(&mut vx, &mut vy, angle);
+            if vy > 0 {
+                vy = -((vy * bounce) >> 8);
+                if vy.abs() < 64 {
+                    vy = 0;
+                }
+            }
+            rotate_vector(&mut vx, &mut vy, -angle);
+            // Encourage rolling down the incline!
+            vx += if slope_down_right { 64 } else { -64 };
+            ap.vel = (vx, vy);
+            ap.flags |= 1;
+        }
+    }
+}
+
+fn part_bounce(world: &SimWorld, p: &super::part::Part) -> i32 {
+    if p.part_type == 87 {
+        if let Some(m) = p.material {
+            return m.bounce;
+        }
+    }
+    world.part_types[mapped_type(p.part_type)].bounce
+}
+
+fn part_friction(world: &SimWorld, p: &super::part::Part) -> i32 {
+    if p.part_type == 87 {
+        if let Some(m) = p.material {
+            return m.friction;
+        }
+    }
+    world.part_types[mapped_type(p.part_type)].friction
+}
+
+/// Ported from `src/motion.asm:_check_goals`.
+/// Returns `0` for no goals, `1` for pending, `2` for satisfied!
+pub fn check_goals(world: &mut SimWorld) -> i32 {
+    if world.goals_enabled == 0 || world.goals.is_empty() {
+        world.goal_ticks = world.goal_ticks.saturating_add(1);
+        return 0;
+    }
+
+    let mut all_ok = true;
+    for g in &world.goals {
+        let target_type = match g.part_id {
+            Some(pid) => world
+                .part(pid)
+                .map(|p| p.part_type)
+                .unwrap_or(g.part_type),
+            None => continue,
+        };
+        let mut matched_count = 0i32;
+        let required = if g.count > 0 { g.count } else { 1 };
+
+        // Check parts of the matching type across dynamic + static lists.
+        for &id in world.dynamic_ids.iter().chain(world.static_ids.iter()) {
+            let p = match world.part(id) {
+                Some(p) => p,
+                None => continue,
+            };
+            if p.part_type != target_type {
+                continue;
+            }
+            // If specific single-part goal (`g.count == 0`), match only `g.part_id`.
+            if g.count == 0 && Some(id) != g.part_id {
+                continue;
+            }
+            let ok = if g.w == -1 {
+                // Off-screen goal (e.g. TLEV1 "Knock the eight ball off the screen.")
+                if (p.flags2 & 0x2000) != 0 {
+                    true
+                } else {
+                    let (cx, cy) = p.center();
+                    cx < 0 || cx > 640 || cy < 0 || cy > 400
+                }
+            } else if g.w > 0 && g.h > 0 {
+                // Target rectangle goal.
+                if (p.flags2 & 0x2000) != 0 {
+                    false
+                } else {
+                    let (cx, cy) = p.center();
+                    cx > g.x && cx < g.x + g.w && cy > g.y && cy < g.y + g.h
+                }
+            } else {
+                // Frame range goal (e.g. light turned on, mixer running, balloon popped).
+                p.frame >= g.first && p.frame <= g.last
+            };
+            if ok {
+                matched_count += 1;
+            }
+        }
+        if matched_count < required {
+            all_ok = false;
+            break;
+        }
+    }
+
+    world.goal_ticks = world.goal_ticks.saturating_add(1);
+    if all_ok {
+        if world.goal_ticks >= world.goal_delay {
+            2
+        } else {
+            1
+        }
+    } else {
+        1
+    }
+}

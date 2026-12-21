@@ -1,4 +1,6 @@
+pub mod gfx;
 pub mod res;
+pub mod sim;
 
 #[cfg(test)]
 mod tests {
@@ -128,6 +130,94 @@ mod tests {
         let sx_idx = parse_sx_index(arch.tim2_sx());
         assert!(!sx_idx.is_empty(), "TIM2.SX index should be non-empty");
         assert!(load_raw_sfx(&arch, 3001).is_some(), "missing SX_3001.RAW");
+    }
+
+    #[test]
+    fn test_sim_and_render_tlev1_to_5() {
+        use super::gfx::render::render_world;
+        use super::gfx::{Framebuffer, SCREEN_HEIGHT, SCREEN_WIDTH};
+        use super::sim::SimWorld;
+        use std::collections::HashMap;
+
+        let arch = load_game_archive();
+        let mut pars = HashMap::new();
+        let mut anims = HashMap::new();
+        let mut bmps = HashMap::new();
+        for t in 0..149u16 {
+            let pname = format!("PART{}.PAR", t);
+            if let Some(d) = arch.get(&pname) {
+                if let Ok(p) = ParAsset::from_bytes(d) {
+                    pars.insert(t, p);
+                }
+            }
+            let aname = format!("PART{}.ANM", t);
+            if let Some(d) = arch.get(&aname) {
+                if let Ok(a) = AnimAsset::from_bytes(d) {
+                    for bn in &a.bitmap_names {
+                        let key = bn.to_ascii_uppercase();
+                        if !bmps.contains_key(&key) {
+                            if let Some(bd) = arch.get(&key) {
+                                if let Ok(b) = BitmapAsset::from_bytes(bd) {
+                                    bmps.insert(key, b);
+                                }
+                            }
+                        }
+                    }
+                    anims.insert(t, a);
+                }
+            }
+        }
+
+        let pal = Palette::from_bytes(arch.get("TIM.PAL").unwrap()).unwrap();
+        let mut world = SimWorld::new(&pars);
+        let mut fb = Framebuffer::new();
+        fb.palette = pal;
+
+        for n in 1..=5 {
+            let lname = format!("TLEV{}.LEV", n);
+            let lev = LevelData::from_bytes(arch.get(&lname).unwrap()).unwrap();
+            world.load_level(&lev, &anims, true);
+            assert!(!world.parts.is_empty(), "{} has no parts", lname);
+
+            let initial_pos: Vec<(i32, i32)> = world
+                .dynamic_ids
+                .iter()
+                .filter_map(|&id| world.part(id).map(|p| p.pos))
+                .collect();
+
+            // Render initial frame.
+            fb.clear(0);
+            render_world(&mut fb, &world, &anims, &bmps, 0, 0, None, false, true);
+            let nonzero_px = fb.pixels.iter().filter(|&&c| c != 0).count();
+            assert!(nonzero_px > 100, "{} rendered blank frame", lname);
+
+            // Step simulation for 60 ticks.
+            world.begin_run();
+            for _ in 0..60 {
+                world.step();
+            }
+            let after_pos: Vec<(i32, i32)> = world
+                .dynamic_ids
+                .iter()
+                .filter_map(|&id| world.part(id).map(|p| p.pos))
+                .collect();
+            assert_eq!(initial_pos.len(), after_pos.len());
+            if !initial_pos.is_empty() && n == 1 {
+                assert_ne!(initial_pos, after_pos, "TLEV1 dynamic parts should move under gravity");
+            }
+            world.end_run();
+
+            // Verify Stop restores initial positions identically.
+            let restored_pos: Vec<(i32, i32)> = world
+                .dynamic_ids
+                .iter()
+                .filter_map(|&id| world.part(id).map(|p| p.pos))
+                .collect();
+            assert_eq!(initial_pos, restored_pos, "{} stop should restore positions", lname);
+        }
+        let mut rgba = vec![0u8; SCREEN_WIDTH * SCREEN_HEIGHT * 4];
+        fb.write_rgba(&mut rgba);
+        assert_eq!(rgba[3], 255);
     }
 
     #[test]
