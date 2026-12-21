@@ -481,9 +481,6 @@ fn test_moving_edges(
         let edge_angle = moving.vertices[mi].angle as u16;
         let eff_angle = edge_angle.wrapping_add(0x8000);
         let quad = angle_quadrant(eff_angle);
-        if cand.part_type == 21 && eff_angle != cand.vertices[0].angle as u16 {
-            continue;
-        }
         if (travel_dir
             .wrapping_add(0x8000)
             .wrapping_sub(edge_angle)
@@ -493,10 +490,10 @@ fn test_moving_edges(
             continue;
         }
         for ci in 0..cn {
-            let k = (ci + 1) % cn;
-            if cand.part_type == 21 && k > 1 {
-                continue;
+            if cand.part_type == 21 && ci > 0 {
+                break;
             }
+            let k = (ci + 1) % cn;
             let prev_va = cand.vertices[ci].angle as u16;
             let curr_va = cand.vertices[k].angle as u16;
             let d1 = prev_va.wrapping_sub(edge_angle).wrapping_add(0x8000) as i16;
@@ -1098,15 +1095,7 @@ fn respond_to_contact(world: &mut SimWorld, id: PartId, depth: u8) {
         }
     } else if (flags & 4) != 0 {
         if let Some(nid) = contact_part {
-            let ok1 = super::behaviors::on_collide(world, id, nid, edge, impact_angle);
-            let ok2 = super::behaviors::on_collide(
-                world,
-                nid,
-                id,
-                (edge + 4) & 7,
-                (impact_angle + 0x8000) & 0xFFFF,
-            );
-            if ok1 && ok2 {
+            if super::behaviors::on_collide(world, id, nid, edge, impact_angle) {
                 collide_pair(world, id);
             }
         }
@@ -1192,6 +1181,10 @@ pub fn step_machine(world: &mut SimWorld) {
             respond_to_contact(world, id, 0);
         }
     }
+
+    // 5b. Trace all laser beams & apply heat/activation (`src/motion.asm:3339-3366`).
+    super::behaviors::electric_light::trace_all_lasers(world);
+    super::behaviors::electric_light::check_all_lasers(world);
 
     // 6. Refresh belts, pulley orientations & rope endpoints.
     super::belts_ropes::update_all_belts_and_ropes(world);

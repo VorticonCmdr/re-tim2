@@ -4169,4 +4169,74 @@ mod tests {
             "terminal_velocity must be 0x2600 - air (DOS motion.asm:512-514)"
         );
     }
+
+    #[test]
+    fn test_batch4d_apply_effects_teeter_slap_and_switch_collide() {
+        use super::game::Tim2Engine;
+        use super::sim::behaviors;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // 1. apply_effects respects push direction for Switch (21):
+        //    frame < 4 only toggles on downward push (effect=1) hitting y+7;
+        //    frame >= 4 only toggles on upward push (effect=0) hitting y+25.
+        engine.start_workshop();
+        let src = engine.world.spawn_created_part(139, 100, 100, Some(true));
+        let sw = engine.world.spawn_created_part(21, 110, 95, Some(true));
+        engine.world.reset_part(sw, &engine.assets.part_anims);
+        if let Some(p) = engine.world.part_mut(sw) {
+            p.frame = 0;
+            p.saved_frame = 0;
+            p.state = 0;
+        }
+        // Upward push (effect=0) must NOT toggle a switch at frame 0.
+        behaviors::apply_effects(&mut engine.world, src, 0, 0, 40, -10, 30);
+        assert_eq!(engine.world.part(sw).unwrap().frame, 0);
+        // Downward push (effect=1) hitting sw.y+7=102 DOES toggle frame 0 -> 4.
+        behaviors::apply_effects(&mut engine.world, src, 1, 0, 40, -10, 30);
+        assert_eq!(engine.world.part(sw).unwrap().frame, 4);
+        assert_eq!(engine.world.part(sw).unwrap().state, 1);
+        // Downward push (effect=1) must NOT toggle a switch at frame 4.
+        behaviors::apply_effects(&mut engine.world, src, 1, 0, 40, -10, 35);
+        assert_eq!(engine.world.part(sw).unwrap().frame, 4);
+        // Upward push (effect=0) hitting sw.y+25=120 DOES toggle frame 4 -> 0.
+        behaviors::apply_effects(&mut engine.world, src, 0, 0, 40, 10, 30);
+        assert_eq!(engine.world.part(sw).unwrap().frame, 0);
+        assert_eq!(engine.world.part(sw).unwrap().state, 0);
+
+        // 2. Teeter-Totter (139) transitioning 1->0 slaps a Hamster Cage (6) on its right side (#057 pattern).
+        engine.start_workshop();
+        let tt = engine.world.spawn_created_part(139, 344, 288, Some(true));
+        if let Some(p) = engine.world.part_mut(tt) {
+            p.frame = 1;
+            p.prev_frame = 1;
+            p.state = -1;
+            p.force = 10000;
+        }
+        engine.world.reset_part(tt, &engine.assets.part_anims);
+        let cage = engine.world.spawn_created_part(6, 392, 264, Some(true));
+        engine.world.reset_part(cage, &engine.assets.part_anims);
+        engine.world.begin_run();
+        engine.world.step();
+        assert_eq!(engine.world.part(tt).unwrap().frame, 0);
+        assert_ne!(
+            engine.world.part(cage).unwrap().state,
+            0,
+            "teeter-totter 1->0 transition must slap hamster cage via apply_effects"
+        );
+        engine.world.end_run();
+
+        // 3. Diagonal bowling ball (43) dropping onto Switch (21) toggles it in #104 (Laser Coffee).
+        engine.load_puzzle(103, false).expect("load #104 Laser Coffee");
+        engine.world.begin_run();
+        let mut sw_toggled = false;
+        for _ in 0..30 {
+            engine.world.step();
+            if engine.world.part(11).map(|p| p.state != 0).unwrap_or(false) {
+                sw_toggled = true;
+                break;
+            }
+        }
+        assert!(sw_toggled, "#104 switch 11 must toggle when bowling ball hits it");
+        engine.world.end_run();
+    }
 }

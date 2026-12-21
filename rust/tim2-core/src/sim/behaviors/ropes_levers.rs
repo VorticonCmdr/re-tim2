@@ -696,6 +696,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
                 let p_mid_x = ppos.0 + (pdef_w >> 1);
                 let line = EDGES_3[new_frame.clamp(0, 2) as usize];
+                let mel_fall = world.anim_start(54, 8);
                 let riders = find_on_line(world, id, &line);
                 for qid in riders {
                     let (q_mid_x, q_mass) = match world.part(qid) {
@@ -716,6 +717,9 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                     };
                     if let Some(q) = world.part_mut(qid) {
                         q.vel = (vx, vy);
+                        if q.part_type == 54 && q.frame < mel_fall {
+                            q.frame = mel_fall;
+                        }
                         let saved_y = q.pos.1;
                         if vy < 0 {
                             q.prev_pos.1 = saved_y - 16;
@@ -747,6 +751,26 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                             ((q.pos.1 + 1) << 9) - 1
                         };
                     }
+                }
+                // Apply teeter-totter slap effects (`src/behavior/type3.c:388-475`).
+                match (new_frame, prev_frame) {
+                    (1, 0) => {
+                        super::apply_effects(world, id, 0, 0, 32, 16, 31);
+                        super::apply_effects(world, id, 1, 52, 79, 12, 24);
+                    }
+                    (2, 1) => {
+                        super::apply_effects(world, id, 0, 0, 32, 0, 16);
+                        super::apply_effects(world, id, 1, 52, 79, 24, 38);
+                    }
+                    (1, 2) => {
+                        super::apply_effects(world, id, 1, 0, 22, 10, 16);
+                        super::apply_effects(world, id, 0, 52, 79, 16, 32);
+                    }
+                    (0, 1) => {
+                        super::apply_effects(world, id, 1, 0, 22, 21, 38);
+                        super::apply_effects(world, id, 0, 52, 79, 0, 16);
+                    }
+                    _ => {}
                 }
             }
             if let Some(p) = world.part_mut(id) {

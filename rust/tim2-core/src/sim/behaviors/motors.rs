@@ -567,7 +567,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
             if frame >= s5 && frame <= s5 + 2 {
                 const OFFSETS_13: [i32; 3] = [-21, -34, -59];
                 let top_off = OFFSETS_13[(frame - s5) as usize];
-                super::apply_effects(world, id, 0, 31, top_off, 0);
+                super::apply_effects(world, id, 0, 0, 31, top_off, 0);
                 let wake_54 = world.anim_start(54, 8);
                 let targets = world.find_in_box(Some(id), 0x3000, pos.0, pos.1 + top_off, pos.0 + 31, pos.1);
                 for tid in targets {

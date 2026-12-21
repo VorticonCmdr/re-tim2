@@ -513,10 +513,6 @@ pub fn update_static_and_coffee_behaviors(world: &mut SimWorld) {
         }
     }
 
-    // Trace all laser beams & apply heat/activation to hit parts (`src/lasers.c`).
-    electric_light::trace_all_lasers(world);
-    electric_light::check_all_lasers(world);
-
     // Pass 6 (`L1dc9`): dynamic Coffee Pots (`62`) only.
     for &id in &dyn_ids {
         let run = world
@@ -670,33 +666,174 @@ pub fn activate_nearby(world: &mut SimWorld, source_id: PartId, left: i32, right
     }
 }
 
-/// Ported from `src/behavior/effects.c:apply_effects`.
-/// Triggers bump-activated devices inside a world-space effect box (e.g. from Jack-in-the-box).
-pub fn apply_effects(world: &mut SimWorld, source_id: PartId, left: i32, right: i32, top: i32, bottom: i32) {
+/// Ported from `src/behavior/effects.c:apply_effects` & `apply_effect`.
+/// Triggers bump-activated devices inside a source-relative effect box using the DOS push direction (`effect`: 0 = up, 1 = down).
+pub fn apply_effects(
+    world: &mut SimWorld,
+    source_id: PartId,
+    effect: i32,
+    left: i32,
+    right: i32,
+    top: i32,
+    bottom: i32,
+) {
+    use super::trig::between;
     let (sx, sy) = match world.part(source_id) {
         Some(p) => p.pos,
         None => return,
     };
-    let nearby = world.find_in_box(Some(source_id), 0x3000, sx + left, sy + top, sx + right, sy + bottom);
+    let eff_l = sx + left;
+    let eff_r = sx + right;
+    let eff_t = sy + top;
+    let eff_b = sy + bottom;
+    let nearby = world.find_in_box(Some(source_id), 0x3000, eff_l, eff_t, eff_r, eff_b);
     for qid in nearby {
-        let qtype = match world.part(qid) {
-            Some(q) => q.part_type,
+        let (qtype, qpos, qframe, qstate, qflags2) = match world.part(qid) {
+            Some(q) => (q.part_type, q.pos, q.frame, q.state, q.flags2),
             None => continue,
         };
+        let flipped = (qflags2 & 0x10) != 0;
+        let qx = qpos.0;
+        let qy = qpos.1;
         match qtype {
             6 => motors::activate_6(world, qid),
             15 => creatures::activate_15(world, qid),
-            16 | 25 | 22 | 37 | 77 | 78 | 137 => {
-                if let Some(q) = world.part_mut(qid) {
-                    if q.state == 0 {
+            16 => {
+                if qstate == 0 {
+                    let (a, b) = if flipped { (25, 45) } else { (0, 20) };
+                    if between(qx + a, eff_l, eff_r) || between(qx + b, eff_l, eff_r) {
+                        if let Some(q) = world.part_mut(qid) {
+                            q.state = 1;
+                        }
+                    }
+                }
+            }
+            37 | 77 => {
+                if qstate == 0 {
+                    let (a, b) = if flipped { (32, 54) } else { (0, 22) };
+                    if between(qx + a, eff_l, eff_r) || between(qx + b, eff_l, eff_r) {
+                        if let Some(q) = world.part_mut(qid) {
+                            q.state = 1;
+                        }
+                    }
+                }
+            }
+            25 => {
+                if qstate == 0 && effect == 1 {
+                    let (a, b) = if flipped { (25, 35) } else { (10, 20) };
+                    if between(qx + a, eff_l, eff_r) || between(qx + b, eff_l, eff_r) {
+                        if let Some(q) = world.part_mut(qid) {
+                            q.state = 1;
+                        }
+                    }
+                }
+            }
+            22 => {
+                if qstate == 0 && effect == 1
+                    && (between(qx + 11, eff_l, eff_r) || between(qx + 27, eff_l, eff_r))
+                {
+                    if let Some(q) = world.part_mut(qid) {
                         q.state = 1;
                     }
                 }
             }
-            21 => electric_light::toggle_switch_21(world, qid),
+            21 => {
+                if between(qx + 4, eff_l, eff_r) || between(qx + 12, eff_l, eff_r) {
+                    let do_toggle = (qframe < 4 && effect == 1 && between(qy + 7, eff_t, eff_b))
+                        || (qframe >= 4 && effect == 0 && between(qy + 25, eff_t, eff_b));
+                    if do_toggle {
+                        electric_light::toggle_switch_21(world, qid);
+                    }
+                }
+            }
+            78 => {
+                if qstate == 0
+                    && (between(qy + 8, eff_t, eff_b) || between(qy + 24, eff_t, eff_b))
+                    && (between(qx, eff_l, eff_r)
+                        || between(qx + 10, eff_l, eff_r)
+                        || between(qx + 32, eff_l, eff_r)
+                        || between(qx + 46, eff_l, eff_r))
+                {
+                    if let Some(q) = world.part_mut(qid) {
+                        q.state = 1;
+                    }
+                }
+            }
+            137 => {
+                if qstate == 0
+                    && (between(qy, eff_t, eff_b) || between(qy + 10, eff_t, eff_b))
+                {
+                    let (a, b) = if flipped { (26, 37) } else { (11, 22) };
+                    if between(qx + a, eff_l, eff_r) || between(qx + b, eff_l, eff_r) {
+                        if let Some(q) = world.part_mut(qid) {
+                            q.state = 1;
+                        }
+                    }
+                }
+            }
             3 | 139 => {
-                if let Some(q) = world.part_mut(qid) {
-                    q.state = if q.frame < 1 { 1 } else { -1 };
+                let mut new_state = None;
+                if effect == 1 {
+                    match qframe {
+                        0 => {
+                            if (between(qx + 52, eff_l, eff_r) || between(qx + 79, eff_l, eff_r))
+                                && (between(qy, eff_t, eff_b) || between(qy + 14, eff_t, eff_b))
+                            {
+                                new_state = Some(1);
+                            }
+                        }
+                        1 => {
+                            if between(qy + 16, eff_t, eff_b) || between(qy + 23, eff_t, eff_b) {
+                                if between(qx + 52, eff_l, eff_r) || between(qx + 79, eff_l, eff_r) {
+                                    new_state = Some(1);
+                                }
+                                if between(qx, eff_l, eff_r) || between(qx + 22, eff_l, eff_r) {
+                                    new_state = Some(-1);
+                                }
+                            }
+                        }
+                        2 => {
+                            if (between(qx, eff_l, eff_r) || between(qx + 22, eff_l, eff_r))
+                                && (between(qy, eff_t, eff_b) || between(qy + 14, eff_t, eff_b))
+                            {
+                                new_state = Some(-1);
+                            }
+                        }
+                        _ => {}
+                    }
+                } else {
+                    match qframe {
+                        0 => {
+                            if (between(qx, eff_l, eff_r) || between(qx + 22, eff_l, eff_r))
+                                && (between(qy + 27, eff_t, eff_b) || between(qy + 38, eff_t, eff_b))
+                            {
+                                new_state = Some(1);
+                            }
+                        }
+                        1 => {
+                            if between(qy + 16, eff_t, eff_b) || between(qy + 23, eff_t, eff_b) {
+                                if between(qx + 52, eff_l, eff_r) || between(qx + 79, eff_l, eff_r) {
+                                    new_state = Some(-1);
+                                }
+                                if between(qx, eff_l, eff_r) || between(qx + 22, eff_l, eff_r) {
+                                    new_state = Some(1);
+                                }
+                            }
+                        }
+                        2 => {
+                            if (between(qx + 52, eff_l, eff_r) || between(qx + 79, eff_l, eff_r))
+                                && (between(qy + 27, eff_t, eff_b) || between(qy + 38, eff_t, eff_b))
+                            {
+                                new_state = Some(-1);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(st) = new_state {
+                    if let Some(q) = world.part_mut(qid) {
+                        q.state = st;
+                    }
                 }
             }
             _ => {}

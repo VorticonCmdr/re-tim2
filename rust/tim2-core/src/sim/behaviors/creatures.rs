@@ -453,18 +453,18 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                     if let Some(p) = world.part_mut(id) {
                         p.span_a[0] = 0;
                         p.pos.0 = orig_x + step;
-                        p.sync_fixed_from_pos();
+                        p.fixed_x = p.pos.0 << 9;
                     }
                     if world.check_overlap(id) {
                         if let Some(p) = world.part_mut(id) {
                             p.pos.0 = orig_x - step;
-                            p.sync_fixed_from_pos();
+                            p.fixed_x = p.pos.0 << 9;
                         }
                         if world.check_overlap(id) {
                             if let Some(p) = world.part_mut(id) {
                                 p.pos.0 = orig_x;
                                 p.frame = 0;
-                                p.sync_fixed_from_pos();
+                                p.fixed_x = p.pos.0 << 9;
                             }
                         } else if let Some(p) = world.part_mut(id) {
                             p.frame = s_run[di];
@@ -841,7 +841,18 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                     let nx = pos.0 + if flipped { -dx_abs } else { dx_abs };
                     if let Some(p) = world.part_mut(id) {
                         p.pos.0 = nx;
-                        p.sync_fixed_from_pos();
+                        if contact_part.is_some() && (flags3 & 0x0800) == 0 {
+                            let ia = p.impact_angle as u16;
+                            if flipped && ia != 0 && (ia & 0x8000) == 0 {
+                                let dy = if is_run { dx_abs } else { 2 };
+                                p.pos.1 += dy;
+                                p.fixed_y = p.pos.1 << 9;
+                            } else if !flipped && (ia & 0x8000) != 0 {
+                                p.pos.1 += 2;
+                                p.fixed_y = p.pos.1 << 9;
+                            }
+                        }
+                        p.fixed_x = p.pos.0 << 9;
                         p.vel.0 = 0;
                     }
                 }
@@ -944,7 +955,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
             }
             if frame == s_eat[di] + 1 || frame == s_chomp[di] + 1 {
                 let (l, r) = if flipped { (64, 80) } else { (0, 16) };
-                super::apply_effects(world, id, l, r, -17, 0);
+                super::apply_effects(world, id, 0, l, r, -17, 0);
             }
         }
         // Leprechaun (`65` — `src/behavior/type65.c:update_65`).

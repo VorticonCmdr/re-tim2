@@ -55,7 +55,8 @@ fn clip_beam(part: &Part, a: (i32, i32), b: (i32, i32)) -> Option<((i32, i32), i
         return None;
     };
     let n = verts.len();
-    for i in 0..n {
+    let edge_limit = if part.part_type == 21 { 1.min(n) } else { n };
+    for i in 0..edge_limit {
         let next = (i + 1) % n;
         let x1 = left + verts[i].0;
         let y1 = top + verts[i].1;
@@ -708,10 +709,15 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
             if cur_frame >= s0 + 4 && cur_frame <= s0 + 6 {
                 const OFFSETS_81: [i32; 3] = [-32, -50, -74];
                 let top_off = OFFSETS_81[(cur_frame - s0 - 4) as usize];
+                let mel_fall = world.anim_start(54, 8);
+                super::apply_effects(world, id, 0, 8, 38, top_off, 0);
                 let above = world.find_in_box(Some(id), 0x1000, pos.0 + 8, pos.1 + top_off, pos.0 + 38, pos.1);
                 for aid in above {
                     if let Some(ap) = world.part_mut(aid) {
                         ap.vel.1 = -speed_for_mass_81(ap.mass);
+                        if ap.part_type == 54 && ap.frame < mel_fall {
+                            ap.frame = mel_fall;
+                        }
                     }
                 }
                 if let Some(p) = world.part_mut(id) {
@@ -993,6 +999,9 @@ pub fn check_all_lasers(world: &mut SimWorld) {
                 } else if fx >= left && fx <= right && (fy - top).abs() <= 4 {
                     p.span_b[0] += 1;
                 }
+            }
+            if hit_target.is_some() {
+                break;
             }
         }
     }
