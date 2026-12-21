@@ -480,7 +480,7 @@ impl Tim2Engine {
                 }
             }
             ScreenMode::IntroTitle => {
-                if self.tick_count > 96 {
+                if self.tick_count > 192 {
                     self.mode = ScreenMode::MainMenu;
                     self.tick_count = 0;
                     self.fb.palette = self.assets.game_palette.clone();
@@ -818,11 +818,51 @@ impl Tim2Engine {
         }
 
         // Render original `MAINMENU.ITF` artwork using `MAINMENU.ANM`.
+        // Matches `src/iface.c:89`: only animated widgets draw their animation frame.
         if let (Some(itf), Some(anm)) = (
             self.assets.interfaces.get("MAINMENU.ITF"),
             self.assets.ui_anims.get("MAINMENU.ANM"),
         ) {
             for w in itf.widgets.iter().rev() {
+                if !w.animated {
+                    match w.id {
+                        16001 => {
+                            self.fb.draw_bevel_box(
+                                w.x as i32,
+                                w.y as i32,
+                                w.w as i32,
+                                w.h as i32,
+                                7,
+                                15,
+                                8,
+                            );
+                        }
+                        16002..=16007 => {
+                            self.fb.draw_bevel_box(
+                                w.x as i32,
+                                w.y as i32,
+                                w.w as i32,
+                                w.h as i32,
+                                8,
+                                5,
+                                15,
+                            );
+                        }
+                        16017 => {
+                            self.fb.draw_bevel_box(
+                                w.x as i32,
+                                w.y as i32,
+                                w.w as i32,
+                                w.h as i32,
+                                8,
+                                5,
+                                15,
+                            );
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
                 if w.tag == 0 {
                     continue;
                 }

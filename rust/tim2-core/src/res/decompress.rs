@@ -106,10 +106,11 @@ pub fn decode_lzw(src: &[u8], out_len: usize) -> Result<Vec<u8>, String> {
             }
             src_pos += take;
             bit_index = 0;
-            bits_avail = take * 8 - (*width - 1);
-            if bits_avail == 0 || take * 8 < *width {
+            if take * 8 < *width {
+                bits_avail = 0;
                 return None;
             }
+            bits_avail = take * 8 - (*width - 1);
         }
 
         // Read `width` LSB-first bits from `bit_buf` starting at `bit_index`.
@@ -147,7 +148,9 @@ pub fn decode_lzw(src: &[u8], out_len: usize) -> Result<Vec<u8>, String> {
         };
         if code == 0x100 {
             clear_pending = true;
-            next_code = 0x101;
+            // Matches src/video/lzw.asm lines 162-165 (`v_lzw_next = 0x100`):
+            // the trailing dictionary insert writes into slot 0x100 and advances to 0x101.
+            next_code = 0x100;
             code = match next_lzw_code(&mut width, &mut mask, next_code, &mut clear_pending) {
                 Some(c) => c,
                 None => break,

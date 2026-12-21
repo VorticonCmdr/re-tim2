@@ -68,6 +68,10 @@ mod tests {
         let title = ScreenImage::from_bytes(arch.get("TITLE.SCR").unwrap()).expect("TITLE.SCR");
         assert_eq!((title.width, title.height), (640, 377));
         assert!(title.pixels.iter().any(|&p| p != 0));
+        // Verify bottom quarter of TITLE.SCR is properly decoded (not zeroed from LZW desync).
+        let bottom_start = (title.height as usize - 60) * title.width as usize;
+        let bottom_nonzero = title.pixels[bottom_start..].iter().filter(|&&p| p != 0).count();
+        assert!(bottom_nonzero > 10_000, "TITLE.SCR bottom rows mostly empty: {}", bottom_nonzero);
 
         // All 6 FNT fonts
         let fnts = arch.list_with_ext("FNT");

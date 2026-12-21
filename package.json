@@ -1,0 +1,17 @@
+{
+  "name": "tim2-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build:wasm": "cargo build -p tim2-web --target wasm32-unknown-unknown --release --offline && wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/tim2_web.wasm",
+    "build:wasm:dev": "cargo build -p tim2-web --target wasm32-unknown-unknown --offline && wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/debug/tim2_web.wasm",
+    "dev": "vite --host",
+    "build": "npm run build:wasm && vite build",
+    "preview": "vite preview --host"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0",
+    "vite": "^6.2.0"
+  }
+}
