@@ -48,9 +48,11 @@
       <section id="enh-playbar" class="enh-playbar enh-only hidden">
         <div class="goal-strip">
           <div class="goal-nav">
-            <button id="enh-btn-prev" type="button" class="sm-btn" title="Previous Puzzle ([)">‹</button>
+            <div class="nav-pair">
+              <button id="enh-btn-prev" type="button" class="sm-btn" title="Previous Puzzle ([)">‹</button>
+              <button id="enh-btn-next" type="button" class="sm-btn" title="Next Puzzle (])">›</button>
+            </div>
             <strong id="enh-goal-title">#1: Loading…</strong>
-            <button id="enh-btn-next" type="button" class="sm-btn" title="Next Puzzle (])">›</button>
           </div>
           <span id="enh-goal-desc" class="goal-desc"></span>
           <div id="enh-goal-badges" class="goal-badges"></div>
@@ -58,7 +60,7 @@
         </div>
         <div class="sim-strip">
           <div class="sim-group">
-            <button id="enh-btn-run" type="button" class="accent" title="Run / Stop (Space)">▶ Go</button>
+            <button id="enh-btn-run" type="button" class="go-btn" title="Run / Stop (Space)">▶ Go</button>
             <button id="enh-btn-pause" type="button" disabled title="Pause / Resume (P)">Pause</button>
             <button id="enh-btn-step" type="button" title="Single-Frame Step (.)">Step</button>
             <select id="enh-speed" title="Simulation Speed">

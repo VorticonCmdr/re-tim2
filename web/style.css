@@ -155,6 +155,29 @@ button.accent.running {
   color: #fff;
 }
 
+button.go-btn {
+  background: #22c55e;
+  color: #052e16;
+  border-color: #15803d;
+  font-weight: 700;
+}
+
+button.go-btn:hover:not(:disabled) {
+  background: #4ade80;
+  border-color: #16a34a;
+}
+
+button.go-btn.running {
+  background: var(--danger);
+  border-color: #b91c1c;
+  color: #fff;
+}
+
+button.go-btn.running:hover:not(:disabled) {
+  background: #f87171;
+  border-color: #dc2626;
+}
+
 .sm-btn {
   padding: 3px 7px;
   font-size: 11px;
@@ -191,8 +214,15 @@ button.accent.running {
 .goal-nav {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 13px;
+}
+
+.nav-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
 .goal-desc {

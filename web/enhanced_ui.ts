@@ -386,7 +386,11 @@ export class EnhancedUI {
     };
 
     this.attachEvents();
-    void this.tryLoadShareHash();
+    if (window.location.hash.startsWith("#share=")) {
+      void this.tryLoadShareHash();
+    } else {
+      this.tryLoadLevelParam();
+    }
     this.loop(performance.now());
   }
 
@@ -989,6 +993,35 @@ export class EnhancedUI {
         // ignore quota errors
       }
     }, 600);
+  }
+
+  private tryLoadLevelParam(): boolean {
+    const params = new URLSearchParams(window.location.search);
+    const raw = (params.get("level") ?? params.get("puzzle") ?? "").trim();
+    if (!raw) return false;
+    if (/^\d+$/.test(raw)) {
+      const idx = Math.max(0, Math.min(205, Number(raw) - 1));
+      const ok = this.api.load_puzzle(idx, true);
+      if (ok && !this.enhanced) this.applyMode(true);
+      return ok;
+    }
+    const needle = raw.toUpperCase();
+    const withExt = needle.endsWith(".LEV") ? needle : `${needle}.LEV`;
+    try {
+      const items = JSON.parse(this.api.get_puzzle_catalog_json() || "[]") as PuzzleCatalogItem[];
+      const match = items.find((p) => {
+        const fn = p.filename.toUpperCase();
+        return fn === needle || fn === withExt;
+      });
+      if (match) {
+        const ok = this.api.load_puzzle(match.index, true);
+        if (ok && !this.enhanced) this.applyMode(true);
+        return ok;
+      }
+    } catch {
+      // ignore catalog parse errors
+    }
+    return false;
   }
 
   private async tryLoadShareHash(): Promise<void> {
@@ -1643,10 +1676,15 @@ export class EnhancedUI {
       return;
     }
 
-    // Detect puzzle switch -> offer draft restore if a WIP draft exists.
+    // Detect puzzle switch -> sync `?level=` query param & offer draft restore if a WIP draft exists.
     if (!state.workshop_mode && state.current_puzzle !== this.lastPuzzleSeen) {
       this.lastPuzzleSeen = state.current_puzzle;
       this.lastBinKey = "";
+      const url = new URL(window.location.href);
+      url.searchParams.set("level", String(state.current_puzzle + 1));
+      if (url.href !== window.location.href) {
+        history.replaceState(null, "", url.pathname + url.search + url.hash);
+      }
       const hasDraft = localStorage.getItem(DRAFT_PREFIX + state.current_puzzle) !== null;
       if (hasDraft) {
         this.draftPromptPuzzle = state.current_puzzle;
