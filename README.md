@@ -27,7 +27,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
-4584, 458F, 4592, 4597, 45A0, 45A3, 45A6 and 45AA add `-Y` for overlay callbacks.
+4584, 458F, 4592, 4597, 45A0, 45A3, 45A6, 45AA and 45AD add `-Y` for overlay callbacks.
 The parts bin, file dialog, music box, hint editor, player progress,
 level and sign-in modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -43,7 +43,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 74 it checks the
+and the frame data in DGROUP. For overlays 49 through 75 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -183,12 +183,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/backdrop.c (overlay 72) | 6B3B0–6B5AF | 3 | 512 |
 | src/signin.c (overlay 73) | 6B5C0–6BF88 | 6 | 2,505 |
 | src/loadsave.c (overlay 74) | 6C070–6C13F | 2 | 208 |
-| **Game code segments, including tables** | | **1,157** | **272,524** |
+| src/tour.c (overlay 75) | 6C150–6C403 | 4 | 692 |
+| **Game code segments, including tables** | | **1,161** | **273,216** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **280,713** |
+| **Code segments including overlay and string runtimes** | | | **281,405** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -280,6 +281,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 73 alignment padding | 6C065–6C06F | | 11 |
 | Overlay 74 resident stub and entry table | 4AEA0–4AEC9 | | 42 |
 | Overlay 74 ordered fixups | 6C140–6C14F | | 16 |
+| Overlay 75 resident stub and entry table | 4AED0–4AF03 | | 52 |
+| Overlay 75 ordered fixups | 6C404–6C44B | | 72 |
+| Overlay 75 alignment padding | 6C44C–6C44F | | 4 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -309,6 +313,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/backdrop.c bitmap handle and frame | 4EBBC–4EBBF | | 4 |
 | src/signin.c filenames, tab order, literals and alignment | 4EBC0–4EC03 | | 68 |
 | src/loadsave.c tab order, interface filename and alignment | 4EC04–4EC19 | | 22 |
+| src/tour.c tab order, filenames and replay format | 4EC1A–4EC53 | | 58 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -327,7 +332,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,819 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,855 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1039,7 +1044,7 @@ two style relocations. Only the draw methods are set in these styles.
 | 05F0 | Text box and 16 part choices | Overlay 61 |
 | 0670 | Hint count, eight 261-byte hints and eight widgets | Overlays 65 and 69 |
 | 0FE0 | Player settings and puzzle progress, including 250 status bytes | Overlay 67 |
-| 1120 | One 40-byte widget | Overlay 75 |
+| 1120 | Guided tour input widget | Overlay 75 |
 
 The [overlay data](src/ovstate.c) uses field names and types inferred
 from reads, writes and record strides in the overlay code. Overlay 53
@@ -1265,8 +1270,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 98,048 bytes of payload for overlays
-49 through 74. Overlays 75 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 98,816 bytes of payload for overlays
+49 through 75. Overlays 76 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2553,6 +2558,42 @@ padding. Its SHA-256 is
 An isolated DOSBox-X probe checked all 65,536 callback inputs and eight
 chooser scenarios using simulated dialog services. It verified the default
 button, tab order, command results, cleanup and interface failure path.
+
+### Segment 45AD is complete
+
+FBOV row 75 describes a 52-byte resident stub at 45AD:0000–0033.
+All four routines in [tour.c](src/tour.c) match from C with
+`bcc -c -mm -2 -O -G -Z -Y`.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 002F | `show_tour` |
+| 0231 | 002A | `tour_event` |
+| 0289 | 0020 | `tour_input` |
+| 02AF | 0025 | `draw_tour` |
+
+The [menu](src/menu.c) opens the guided tour with event 26013. The
+selector saves the player's progress path at DS:7CA6 and centers the
+396×213 dialog from `TOUR.ITF` across both display areas. The jump
+table at 0279 handles Help, Done and six tour buttons. Buttons 28005
+through 28010 select recordings `TOUR1.REC` through `TOUR6.REC`.
+
+The game sets up `TIM.SAV` for the tour. When [replay](src/replay.c)
+starts, the selector adds widget 65124 at 422B:1120. Its draw callback
+is empty. Its input callback stops dispatch and requests notification
+when input is active or was already seen. The [dialog dispatcher](src/dialog.asm)
+then reopens the selector, which stops playback, removes the widget and
+reloads the saved progress path.
+
+The 768-byte payload at 6C150–6C44F contains 692 code bytes, 36 ordered
+fixups and four padding bytes. The fixups cover 30 far calls, three
+callback pointers and three references to segment 422B. Its SHA-256 is
+`5c4d5508a94121944d293dc30bcf37dd15255af1479812aff1c759b0f83f74b7`.
+
+An isolated DOSBox-X probe used the installed dialog bounds and simulated
+widget, replay and save services. It checked all six choices, Help, Done,
+input interruption, progress restoration, cleanup and failures to load
+the interface or start playback.
 
 ### Extending the build
 

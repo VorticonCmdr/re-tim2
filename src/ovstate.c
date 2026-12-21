@@ -72,5 +72,5 @@ char hint_padding[6] = {0};
 Progress progress = {0};
 char progress_padding[1] = {0};
 
-/* 1120. Overlay 75 registers this widget with add_widget. */
-Widget widget_75 = {0};
+/* 1120. Overlay 75 monitors input during guided tour playback. */
+Widget tour_widget = {0};

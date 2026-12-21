@@ -288,6 +288,8 @@ def check(work, image):
         ('sign-in data', 0x4ebc0, 0x4ec04),
         ('load/save stub', 0x4aea0, 0x4aeca),
         ('load/save data', 0x4ec04, 0x4ec1a),
+        ('tour stub', 0x4aed0, 0x4af04),
+        ('tour data', 0x4ec1a, 0x4ec54),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

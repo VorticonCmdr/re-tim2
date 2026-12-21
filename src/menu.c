@@ -37,7 +37,7 @@ int setup_match(void);
 int far_number(Text);
 unsigned far_length(const char far *);
 void draw_text_box(Box);
-void ov75_2f(void);
+void show_tour(void);
 void ov76_2a(void);
 void ov80_2a(void);
 
@@ -212,7 +212,7 @@ void menu_event(register unsigned id)
         menu_result = 1;
         break;
     case 26013:
-        ov75_2f();
+        show_tour();
         mode = 7;
         break;
     case 26014:

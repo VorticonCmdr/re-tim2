@@ -794,7 +794,7 @@ class LayoutTests(unittest.TestCase):
             (0x4a0, 'FILE_INDICES'), (0x5a0, 'FILE_PATH'),
             (0x5f0, 'CHOICE_BOX'), (0x608, 'PART_CHOICES'),
             (0x670, 'HINT_COUNT'), (0x672, 'HINTS'), (0xe9a, 'HINT_WIDGETS'),
-            (0xfe0, 'PROGRESS'), (0x1120, 'WIDGET_75'),
+            (0xfe0, 'PROGRESS'), (0x1120, 'TOUR_WIDGET'),
         ]:
             self.assertEqual(entries[offset], label)
         self.assertEqual(data[:0xd0], bytes(0xd0))
@@ -2607,6 +2607,54 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 74)
                 linked[start+offset] ^= 1
 
+    def test_tour_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(75, CODE)
+        self.assertEqual(check_segment(self.image, linked, 75), (52, 0))
+        self.assertEqual(check_overlay(self.image, linked, 75), (692, 36, 4))
+        stub = word(linked, 8) * 16 + 0x45ad0
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (98048, 692, 72, 4))
+        self.assertEqual([word(linked, stub+34+5*i) for i in range(count)],
+                         [0x289, 0x2af, 0x231, 0])
+        self.assertEqual(self.map_entries(75), {
+            0: 'SHOW_TOUR', 0x231: 'TOUR_EVENT', 0x289: 'TOUR_INPUT', 0x2af: 'DRAW_TOUR'})
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        fixups = unpack_from('<36H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[75].fixups)
+        # The menu and the replay widget's notification both enter show_tour.
+        for site in (0x29d0+0xf3, 0x4f90+0x496):
+            self.assertEqual(unpack_from('<BHH', linked, payload+site), (0x9a, 0x2f, 75*8))
+        self.assertEqual({p: word(linked, start+p)//8 for p in fixups if linked[start+p-3] != 0x9a},
+                         {0x13b: 75, 0x1b3: 31, 0x1c5: 75, 0x1d5: 75, 0x1f3: 31, 0x201: 31})
+        self.assertEqual([word(linked, start+p) for p in (0x13e, 0x1cc, 0x1dc)],
+                         [0x2a, 0x25, 0x20])
+        self.assertEqual(unpack_from('<8H', linked, start+0x279), (0x24a, 0x267) + (0x26d,)*6)
+
+    def test_tour_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'tour data',
+                                             0x4ec1a, 0x4ec54), (58, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(unpack_from('<9H', linked, ds+0x3aca),
+                         (28005, 28006, 28007, 28008, 28009, 28010, 28004, 28003, 0))
+        self.assertEqual(linked[ds+0x3adc:ds+0x3b04],
+                         b'TOUR.ITF\0sign_in.bmp\0TIM.SAV\0TOUR%d.REC\0')
+        names = self.map_entries(83)
+        self.assertEqual((names[0x7ca4], names[0x7ca6]), ('TOUR_RESULT', 'TOUR_PATH'))
+
+    def test_tour_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 98048
+        for region, offset in [('code', 0), ('code', 0x279), ('code', 691),
+                               ('fixups', 692), ('padding', 767)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 75 ' + region):
+                    check_overlay(self.image, linked, 75)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2719,6 +2767,7 @@ class LayoutTests(unittest.TestCase):
             (72, '45A3', 0x4ae30, 0x4ae5e),
             (73, '45A6', 0x4ae60, 0x4ae9d),
             (74, '45AA', 0x4aea0, 0x4aec9),
+            (75, '45AD', 0x4aed0, 0x4af03),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

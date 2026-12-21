@@ -17,6 +17,8 @@ int resource_eof(int);
 char far *far_copy(char far *, const char far *);
 unsigned read_u16(int);
 int write_u16(int, unsigned);
+int set_replay(char *, int);
+int set_recording(char *, int);
 void replay_input(void);
 void record_input(void);
 

@@ -47,7 +47,7 @@ extrn _load_tooltips:far
 extrn _bin_event:far
 extrn _panel_event:far
 extrn _suggest_filename:far
-extrn _ov75_2f:far
+extrn _show_tour:far
 extrn _play_sound:far
 extrn _poll_input:far
 extrn _present_frame:far
@@ -315,7 +315,7 @@ _notify_control proc far
     jz L010b
     cmp ax,28bh
     jnz L0114
-    call _ov75_2f
+    call _show_tour
     mov word ptr ds:[_mode],7
     jmp short L0114
 L0100:
