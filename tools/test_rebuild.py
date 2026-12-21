@@ -2893,6 +2893,42 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 80)
                 linked[start+offset] ^= 1
 
+    def test_split_screen_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(81, CODE)
+        self.assertEqual(check_segment(self.image, linked, 81), (37, 0))
+        self.assertEqual(check_overlay(self.image, linked, 81), (114, 6, 2))
+        base = word(linked, 8) * 16
+        stub = base + 0x45c10
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (102368, 114, 12, 1))
+        self.assertEqual(word(linked, stub+34), 0)
+        self.assertEqual(self.map_entries(81), {0: 'ENSURE_SPLIT_SCREEN'})
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        fixups = unpack_from('<6H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[81].fixups)
+        # Palette, cursor, screen split, clipping and two rectangle fills.
+        self.assertEqual([unpack_from('<BHH', linked, start+p-3) for p in sorted(fixups)], [
+            (0x9a, 0x233c, 4*8), (0x9a, 0x53a, 18*8), (0x9a, 0x1e72, 18*8),
+            (0x9a, 0x2fa, 9*8), (0x9a, 0x384e, 4*8), (0x9a, 0x384e, 4*8)])
+        # The resident loop and the menu, intro and credits overlays share the stub.
+        self.assertEqual(unpack_from('<BHH', linked, base+0x1a00f-self.image.header),
+                         (0x9a, 0x20, 0x45c1))
+        for site in (0x4f90+0x2c8, 0x16bd0+0x256, 0x18780+0x7d):
+            self.assertEqual(unpack_from('<BHH', linked, payload+site), (0x9a, 0x20, 81*8))
+
+    def test_split_screen_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 102368
+        for region, offset in [('code', 0), ('code', 113), ('fixups', 114),
+                               ('fixups', 125), ('padding', 126), ('padding', 127)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 81 ' + region):
+                    check_overlay(self.image, linked, 81)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -3011,6 +3047,7 @@ class LayoutTests(unittest.TestCase):
             (78, '45B7', 0x4af70, 0x4afa8),
             (79, '45BB', 0x4afb0, 0x4afd9),
             (80, '45BE', 0x4afe0, 0x4b00e),
+            (81, '45C1', 0x4b010, 0x4b034),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

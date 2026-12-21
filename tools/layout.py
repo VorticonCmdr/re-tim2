@@ -284,7 +284,8 @@ OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE',
             67: 'PROGRESS', 68: 'PARTLOAD', 69: 'LEVEL', 70: 'TOOLS', 71: 'INTRO',
             72: 'BACKDROP', 73: 'SIGNIN', 74: 'LOADSAVE', 75: 'TOUR', 76: 'USERPREF',
-            77: 'SYSRES', 78: 'CREDITS', 79: 'BINSOLVE', 80: 'PUZZDISP'}
+            77: 'SYSRES', 78: 'CREDITS', 79: 'BINSOLVE', 80: 'PUZZDISP',
+            81: 'SPLITVGA'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -353,7 +354,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    81: {'_ensure_split_screen': 0x20},
     82: {'_ov82_20': 0x20, '_init_material': 0x48,
          '_ov82_75': 0x75, '_ov82_b6': 0xb6, '_ov82_ca': 0xca,
          '_ov82_cf': 0xcf, '_ov82_101': 0x101},

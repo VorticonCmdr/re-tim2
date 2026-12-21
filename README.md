@@ -28,7 +28,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
 4584, 458F, 4592, 4597, 45A0, 45A3, 45A6, 45AA, 45AD, 45B1, 45B4, 45B7,
-45BB and 45BE add `-Y` for overlay callbacks.
+45BB, 45BE and 45C1 add `-Y` for overlay callbacks.
 The parts bin, file dialog, music box, hint editor, player progress,
 level and sign-in modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -44,7 +44,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 80 it checks the
+and the frame data in DGROUP. For overlays 49 through 81 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -190,12 +190,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/credits.c (overlay 78) | 6C9D0–6CE10 | 5 | 1,089 |
 | src/binsolve.c (overlay 79) | 6CE60–6CF79 | 2 | 282 |
 | src/puzzdisp.c (overlay 80) | 6CFA0–6D1F0 | 3 | 593 |
-| **Game code segments, including tables** | | **1,175** | **276,453** |
+| src/splitvga.c (overlay 81) | 6D230–6D2A1 | 1 | 114 |
+| **Game code segments, including tables** | | **1,176** | **276,567** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **284,642** |
+| **Code segments including overlay and string runtimes** | | | **284,756** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -304,6 +305,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 80 resident stub and entry table | 4AFE0–4B00E | | 47 |
 | Overlay 80 ordered fixups | 6D1F1–6D22C | | 60 |
 | Overlay 80 alignment padding | 6D22D–6D22F | | 3 |
+| Overlay 81 resident stub and entry table | 4B010–4B034 | | 37 |
+| Overlay 81 ordered fixups | 6D2A2–6D2AD | | 12 |
+| Overlay 81 alignment padding | 6D2AE–6D2AF | | 2 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -357,7 +361,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,999 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 3,005 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1295,8 +1299,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 102,368 bytes of payload for overlays
-49 through 80. Overlays 81 and 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 102,496 bytes of payload for overlays
+49 through 81. Only overlay 82 still has a STUBSEG reservation.
 
 ### Segment 44E8 is complete
 
@@ -2789,6 +2793,34 @@ An isolated DOSBox-X probe used the installed widget bounds and four
 localized puzzle labels with simulated interface, drawing and audio
 services. It checked 56 combinations of bin, label and narration state,
 all 65,536 callback inputs, interface load failure and audio cleanup.
+
+### Segment 45C1 is complete
+
+FBOV row 81 describes a 37-byte resident stub at 45C1:0000–0024.
+The single routine in [splitvga.c](src/splitvga.c) matches from C with
+`bcc -c -mm -2 -O -G -Z -Y`.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0020 | `ensure_split_screen` |
+
+[Playfield setup](src/loop.c), the [menu](src/menu.c), the
+[intro](src/intro.c) and the [credits](src/credits.c) share this entry.
+It returns immediately if `video_rows` is nonzero. Otherwise it selects
+the black palette, hides the cursor and asks [split_screen](src/split.c)
+for a 377-row playfield. It saves the returned lower display height in
+`video_rows`, resets clipping and clears the lower display at A000
+before clearing the playfield at `page_base`.
+
+The 128-byte payload at 6D230–6D2AF contains 114 code bytes, six ordered
+far-call fixups and two padding bytes. Its SHA-256 is
+`9e8b38b1c0d19f36d30b10d03b2881a54ec845eb0ceb172cb7772f37e3a87fcd`.
+
+An isolated DOSBox-X probe used the rebuilt layout and clipping code
+with simulated video services. It checked the fill order and dimensions
+for modes 13, 14 and 15 and verified that repeated calls leave an active
+split alone. In mode 8 the split request returns zero, so the first
+fill has zero height and the second covers the full screen.
 
 ### Extending the build
 
