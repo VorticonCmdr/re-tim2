@@ -367,6 +367,7 @@ fn handle_pointer_and_keys(
         (KeyCode::KeyD, KeyAction::Duplicate),
         (KeyCode::KeyM, KeyAction::Music),
         (KeyCode::F1, KeyAction::Help),
+        (KeyCode::F12, KeyAction::Screenshot),
         (KeyCode::Tab, KeyAction::Tab),
         (KeyCode::ArrowLeft, KeyAction::Left),
         (KeyCode::ArrowRight, KeyAction::Right),

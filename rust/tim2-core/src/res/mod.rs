@@ -7,6 +7,7 @@ pub mod iface;
 pub mod level;
 pub mod palette;
 pub mod part_par;
+pub mod replay_ilbm;
 pub mod screen;
 pub mod sound;
 pub mod strings;

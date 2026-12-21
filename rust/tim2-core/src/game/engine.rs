@@ -9,6 +9,7 @@ use crate::gfx::framebuffer::{Framebuffer, SoundEvent, SCREEN_HEIGHT, SCREEN_WID
 use crate::gfx::render::render_world;
 use crate::res::audio_bank::{CdAudioCmd, CdAudioState};
 use crate::res::level::LevelData;
+use crate::res::replay_ilbm::{encode_ilbm, InputSnapshot, RecPlayer, RecRecorder};
 use crate::res::ResourceArchive;
 use crate::sim::part::PartId;
 use crate::sim::world::{ResizeEdge, SimWorld};
@@ -73,6 +74,7 @@ pub enum KeyAction {
     Help,
     Music,
     Tab,
+    Screenshot,
     Left,
     Right,
     Up,
@@ -142,6 +144,9 @@ pub struct Tim2Engine {
     pub tooltip: TooltipState,
     pub focus: FocusOrder,
     pub keymap: KeymapTable,
+    pub rec_recorder: RecRecorder,
+    pub rec_player: Option<RecPlayer>,
+    pub snapshot_counter: u32,
     drag: DragMode,
     hovered_menu_id: Option<u16>,
     pub(crate) sound_queue: Vec<SoundEvent>,
@@ -199,6 +204,9 @@ impl Tim2Engine {
             tooltip: TooltipState::default(),
             focus: FocusOrder::default(),
             keymap: KeymapTable::default(),
+            rec_recorder: RecRecorder::default(),
+            rec_player: None,
+            snapshot_counter: 0,
             drag: DragMode::None,
             hovered_menu_id: None,
             sound_queue: Vec::new(),
@@ -900,6 +908,9 @@ impl Tim2Engine {
                 KeyAction::Music => {
                     self.open_music_box();
                 }
+                KeyAction::Screenshot => {
+                    self.save_ilbm_snapshot();
+                }
                 KeyAction::Tab => {
                     match &mut self.edit_modal {
                         EditModal::FileDialog { focus_field, .. } => {
@@ -921,7 +932,46 @@ impl Tim2Engine {
         }
     }
 
+    /// Trigger an uncompressed 8-plane `.LBM` screenshot download (`src/snapshot.c`, `src/ilbm.c`).
+    pub fn save_ilbm_snapshot(&mut self) {
+        self.snapshot_counter += 1;
+        let bytes = encode_ilbm(&self.fb);
+        let name = format!("TIM2_{:03}.LBM", self.snapshot_counter);
+        self.pending_download = Some((name.clone(), bytes));
+        self.status_message = format!("Saved screenshot {}", name);
+        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+    }
+
+    pub fn start_rec_replay(&mut self, resource_name: &str) -> bool {
+        if let Some(raw) = self.assets.archive.get(resource_name) {
+            self.rec_player = Some(RecPlayer::from_bytes(raw.to_vec()));
+            return true;
+        }
+        false
+    }
+
     pub fn tick(&mut self) {
+        if self.rec_recorder.active {
+            self.rec_recorder.record_frame(InputSnapshot {
+                buttons: if self.mouse_down { 1 } else { 0 },
+                other_buttons: 0,
+                mouse_x: self.mouse_x.max(0) as u16,
+                mouse_y: self.mouse_y.max(0) as u16,
+                key_down: 0,
+                modifiers: 0,
+                pointer_x: self.mouse_x.max(0) as u16,
+                pointer_y: self.mouse_y.max(0) as u16,
+                restrict_mouse: false,
+            });
+        }
+        if let Some(player) = &mut self.rec_player {
+            if let Some(snap) = player.next_frame() {
+                self.mouse_x = (snap.pointer_x as i32).clamp(0, SCREEN_WIDTH as i32 - 1);
+                self.mouse_y = (snap.pointer_y as i32).clamp(0, SCREEN_HEIGHT as i32 - 1);
+            } else {
+                self.rec_player = None;
+            }
+        }
         self.tick_count = self.tick_count.wrapping_add(1);
         match self.mode {
             ScreenMode::IntroSierra => {
