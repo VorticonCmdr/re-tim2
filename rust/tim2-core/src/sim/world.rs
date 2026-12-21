@@ -661,7 +661,11 @@ impl SimWorld {
         p.size = (rec.size.0 as i32, rec.size.1 as i32);
         p.default_size = (rec.default_size.0 as i32, rec.default_size.1 as i32);
         if p.default_size.0 == 0 && p.default_size.1 == 0 {
-            p.default_size = (td.desc.size.0 as i32, td.desc.size.1 as i32);
+            if p.size.0 != 0 || p.size.1 != 0 {
+                p.default_size = p.size;
+            } else {
+                p.default_size = (td.desc.size.0 as i32, td.desc.size.1 as i32);
+            }
         }
         if p.size.0 == 0 && p.size.1 == 0 {
             p.size = p.default_size;
@@ -735,8 +739,81 @@ impl SimWorld {
         }
     }
 
+    /// Ported from `src/clone.c:138-264` (`size_part`).
+    pub fn size_part(&mut self, id: PartId, anims: &HashMap<u16, AnimAsset>) {
+        let (ptype, frame, flags3) = match self.part(id) {
+            Some(p) => (p.part_type, p.frame, p.flags3),
+            None => return,
+        };
+        let mt = mapped_type(ptype);
+        let td_extent = self.part_types[mt].extent;
+        let td_size = (
+            self.part_types[mt].desc.size.0 as i32,
+            self.part_types[mt].desc.size.1 as i32,
+        );
+        match ptype {
+            // Empty (connector) parts.
+            8 | 10 | 76 => {
+                if let Some(p) = self.part_mut(id) {
+                    p.size = (0, 0);
+                    p.extent = (0, 0);
+                }
+            }
+            // Fixed-size parts (keep `default_size` and mirror it into `extent`).
+            1 | 2 | 5 | 46 | 48 | 56 | 60 | 82 | 83 | 84 | 85 | 97 | 99 | 100 | 101 | 102
+            | 111 | 112 | 113 | 118 | 121 | 122 | 123 | 124 | 125 | 126 | 127 | 203 | 205
+            | 271 | 280 => {
+                if let Some(p) = self.part_mut(id) {
+                    if p.default_size.0 > 0 || p.default_size.1 > 0 {
+                        p.size = p.default_size;
+                    } else if p.size.0 > 0 || p.size.1 > 0 {
+                        p.default_size = p.size;
+                    }
+                    p.extent = p.size;
+                }
+            }
+            // Animated parts (size, extent, and default_size all track the current frame bounds).
+            4 | 7 | 57 | 58 | 71 | 88 => {
+                if let Some(anim) = anims.get(&ptype) {
+                    let idx = (frame.max(0) as usize).min(anim.count().saturating_sub(1));
+                    if let Some((_, _, w, h)) = anim.anim_bounds(idx) {
+                        if let Some(p) = self.part_mut(id) {
+                            p.size = (w, h);
+                            p.extent = (w, h);
+                            p.default_size = (w, h);
+                        }
+                    }
+                }
+            }
+            // Normal parts.
+            _ => {
+                if let Some(anim) = anims.get(&ptype) {
+                    let idx = (frame.max(0) as usize).min(anim.count().saturating_sub(1));
+                    if let Some((_, _, w, h)) = anim.anim_bounds(idx) {
+                        if let Some(p) = self.part_mut(id) {
+                            p.size = (w, h);
+                            p.extent = if (flags3 & 0x1000) != 0 {
+                                (w, h)
+                            } else if td_extent.0 > 0 || td_extent.1 > 0 {
+                                td_extent
+                            } else {
+                                (w, h)
+                            };
+                            p.default_size = if td_size.0 != 0 || td_size.1 != 0 {
+                                td_size
+                            } else {
+                                p.extent
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Initialize part vertices and type-specific runtime state.
     pub fn reset_part(&mut self, id: PartId, anims: &HashMap<u16, AnimAsset>) {
+        self.size_part(id, anims);
         let ptype = match self.part(id) {
             Some(p) => p.part_type,
             None => return,
@@ -747,32 +824,6 @@ impl SimWorld {
             let p = self.part(id).unwrap();
             (p.size, p.flags2, p.frame)
         };
-
-        // Ensure sensible default sizes from animation bounds if zero.
-        if let Some(anim) = anims.get(&ptype) {
-            if let Some((_, _, w, h)) = anim.anim_bounds((frame.max(0) as usize).min(anim.count().saturating_sub(1))) {
-                if let Some(p) = self.part_mut(id) {
-                    if p.extent.0 <= 0 && w > 0 {
-                        p.extent.0 = w;
-                    }
-                    if p.extent.1 <= 0 && h > 0 {
-                        p.extent.1 = h;
-                    }
-                    if p.default_size.0 <= 0 && w > 0 {
-                        p.default_size.0 = w;
-                    }
-                    if p.default_size.1 <= 0 && h > 0 {
-                        p.default_size.1 = h;
-                    }
-                    if p.size.0 <= 0 && w > 0 {
-                        p.size.0 = w;
-                    }
-                    if p.size.1 <= 0 && h > 0 {
-                        p.size.1 = h;
-                    }
-                }
-            }
-        }
 
         if !td.shared_outlines.is_empty() {
             if ptype == 47 {
@@ -1342,7 +1393,7 @@ impl SimWorld {
                 new_pos.0 = pos_x;
                 new_size.0 = size_x;
                 if is_incline {
-                    new_size.1 = size_x;
+                    new_size.1 = 32;
                 } else if is_pipe97 {
                     new_size.1 = 38;
                 } else if is_pool_wall {
@@ -1357,7 +1408,7 @@ impl SimWorld {
                 size_x = size_x.clamp(min_x, max_x);
                 new_size.0 = size_x;
                 if is_incline {
-                    new_size.1 = size_x;
+                    new_size.1 = 32;
                 } else if is_pipe97 {
                     new_size.1 = 38;
                 } else if is_pool_wall {
@@ -1436,12 +1487,12 @@ impl SimWorld {
                     new_pos.0 += 16;
                     new_size.0 -= 16;
                     if new_size.0 < min_x { backed_out = true; }
-                    if is_incline { new_size.1 = new_size.0; }
+                    if is_incline { new_size.1 = 32; }
                 }
                 ResizeEdge::Right => {
                     new_size.0 -= 16;
                     if new_size.0 < min_x { backed_out = true; }
-                    if is_incline { new_size.1 = new_size.0; }
+                    if is_incline { new_size.1 = 32; }
                 }
                 ResizeEdge::Top => {
                     new_pos.1 += 16;

@@ -597,12 +597,12 @@ mod tests {
         let w2 = engine.world.part(wall2).unwrap();
         assert!(w2.pos.0 + w2.size.0 <= 188, "resize must stop before overlapping blocker");
 
-        // Incline (`2`): square 16..64 with frame 0..3.
+        // Incline (`2`): 16..64 wide, height 32, frame 0..3.
         let inc = engine.world.spawn_created_part(2, 200, 200, Some(true));
         if let Some(i) = engine.world.part_mut(inc) { i.size = (32, 32); i.default_size = (32, 32); }
         engine.world.reset_part(inc, &engine.assets.part_anims);
         assert!(engine.world.resize_part_to_edge(inc, ResizeEdge::Right, 200 + 64, &engine.assets.part_anims));
-        assert_eq!(engine.world.part(inc).unwrap().size, (64, 64));
+        assert_eq!(engine.world.part(inc).unwrap().size, (64, 32));
         assert_eq!(engine.world.part(inc).unwrap().frame, 3);
 
         // Conveyor Belt (`5`): 32..96 updates frame = idx*5 and hub.
@@ -2190,6 +2190,7 @@ mod tests {
         let pw = engine.world.spawn_created_part(118, 100, 100, Some(true));
         if let Some(p) = engine.world.part_mut(pw) {
             p.size = (64, 32);
+            p.default_size = p.size;
             p.flags2 &= !0x20;
         }
         engine.world.reset_part(pw, &engine.assets.part_anims);
@@ -2201,6 +2202,7 @@ mod tests {
         assert_eq!(vcoords(&engine.world, pw), vec![(0, 3), (63, 3), (63, 31), (0, 31)]);
         if let Some(p) = engine.world.part_mut(pw) {
             p.size = (32, 64);
+            p.default_size = p.size;
             p.flags2 &= !0x20;
         }
         engine.world.reset_part(pw, &engine.assets.part_anims);
@@ -2699,6 +2701,7 @@ mod tests {
         let blocker = engine.world.spawn_created_part(1, 140, 180, Some(true));
         if let Some(p) = engine.world.part_mut(blocker) {
             p.size = (32, 48);
+            p.default_size = p.size;
         }
         engine.world.reset_part(blocker, &engine.assets.part_anims);
         for _ in 0..3 {
@@ -3647,6 +3650,140 @@ mod tests {
             ui.matches("\"satisfied\":true").count(),
             4,
             "All 4 blimp goals must report satisfied:true in UI JSON: {ui}"
+        );
+    }
+
+    #[test]
+    fn test_tlev18_flipped_incline_rendering_and_solution() {
+        let archive = load_game_archive();
+        let mut engine = crate::game::Tim2Engine::new(archive).expect("init engine");
+        engine.set_enhanced_mode(true);
+        engine.load_puzzle(17, true).expect("load TLEV18");
+        engine.puzzle_splash_ticks = 0;
+
+        // 1. Verify the H-flipped Yellow Brick Incline (A[4]) has extent == size == (64, 32).
+        let (inc_id, inc_pos, inc_size, inc_extent) = engine
+            .world
+            .parts
+            .iter()
+            .find(|p| p.part_type == 126 && (p.flags2 & 0x10) != 0)
+            .map(|p| (p.id, p.pos, p.size, p.extent))
+            .expect("flipped type-126 incline in TLEV18");
+        assert_eq!(inc_pos, (456, 200));
+        assert_eq!(inc_size, (64, 32));
+        assert_eq!(inc_extent, (64, 32));
+
+        // 2. Render A[4] in isolation onto a clear framebuffer and verify exact X bounds.
+        let saved_flags: Vec<(usize, u16)> = engine
+            .world
+            .parts
+            .iter()
+            .filter(|p| p.id != inc_id)
+            .map(|p| (p.id, p.flags2))
+            .collect();
+        for &(id, _) in &saved_flags {
+            if let Some(p) = engine.world.part_mut(id) {
+                p.flags2 |= 0x2000;
+            }
+        }
+        let mut fb = crate::gfx::framebuffer::Framebuffer::new();
+        const BG: u8 = 250;
+        fb.clear(BG);
+        crate::gfx::render::render_world(
+            &mut fb,
+            &engine.world,
+            &engine.assets.part_anims,
+            &engine.assets.bitmaps,
+            0,
+            0,
+            None,
+            false,
+            false,
+        );
+        for &(id, fl) in &saved_flags {
+            if let Some(p) = engine.world.part_mut(id) {
+                p.flags2 = fl;
+            }
+        }
+
+        let mut min_x = fb.width as i32;
+        let mut max_x = -1i32;
+        let mut under_ball_px = 0usize;
+        for y in 0..fb.height as i32 {
+            for x in 0..fb.width as i32 {
+                if fb.pixels[(y as usize) * fb.width + (x as usize)] != BG {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    if (492..=518).contains(&x) && (200..=231).contains(&y) {
+                        under_ball_px += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            min_x >= 456 && max_x <= 519,
+            "Flipped incline A[4] rendered out of bounds: x=[{min_x}, {max_x}] (expected within [456, 519])"
+        );
+        assert!(
+            under_ball_px > 0,
+            "Expected yellow-brick pixels under Tennis Ball at x=492..518, y=200..231"
+        );
+
+        // 3. Verify physics: spawn the bin Boxing Glove (type 35) flipped right to punch the
+        //    Balloon Dog, and verify the right Tennis Ball rolls down A[4] to trigger A[5].
+        let right_glove_id = engine
+            .world
+            .parts
+            .iter()
+            .find(|p| p.part_type == 35 && p.pos == (397, 193))
+            .map(|p| p.id)
+            .expect("pre-placed right boxing glove");
+        let glove_slot = engine
+            .world
+            .bin_slots
+            .iter()
+            .position(|s| s.part_type == 35)
+            .expect("boxing glove in bin");
+        let left_glove_id = engine
+            .world
+            .spawn_part_from_bin(glove_slot, 184, 259, &engine.assets.part_anims)
+            .expect("spawn left boxing glove");
+        engine.world.flip_part(left_glove_id, 1, &engine.assets.part_anims);
+
+        engine.toggle_run();
+        let mut right_glove_triggered = false;
+        for _ in 0..600 {
+            engine.world.step();
+            if let Some(rg) = engine.world.part(right_glove_id) {
+                if rg.frame != rg.saved_frame || rg.state != rg.saved_state {
+                    right_glove_triggered = true;
+                }
+            }
+            if engine.world.goal_status == 2 {
+                break;
+            }
+        }
+        let gloves: Vec<(usize, (i32, i32), i32, i32, u16)> = engine
+            .world
+            .parts
+            .iter()
+            .filter(|p| p.part_type == 35)
+            .map(|p| (p.id, p.pos, p.frame, p.state, p.flags2))
+            .collect();
+        let balloons: Vec<(usize, (i32, i32), i32, u16)> = engine
+            .world
+            .parts
+            .iter()
+            .filter(|p| p.part_type == 4)
+            .map(|p| (p.id, p.pos, p.frame, p.flags2))
+            .collect();
+        assert!(
+            right_glove_triggered,
+            "Right boxing glove A[5] must be triggered by Tennis Ball rolling down A[4]! gloves={gloves:?} balloons={balloons:?}"
+        );
+        assert_eq!(
+            engine.world.goal_status, 2,
+            "Level #18 must be SOLVED with left glove at (184, 259) flipped right! gloves={gloves:?} balloons={balloons:?}"
         );
     }
 }

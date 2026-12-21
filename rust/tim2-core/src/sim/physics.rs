@@ -177,8 +177,8 @@ struct SweptBox {
 }
 
 fn compute_swept_bounds(p: &Part) -> SweptBox {
-    let w = p.default_size.0.max(p.size.0).max(4);
-    let h = p.default_size.1.max(p.size.1).max(4);
+    let w = if p.default_size.0 > 0 { p.default_size.0 } else { p.size.0 }.max(4);
+    let h = if p.default_size.1 > 0 { p.default_size.1 } else { p.size.1 }.max(4);
     let left = p.pos.0;
     let top = p.pos.1;
     let travel_x = left - p.prev_pos.0;
@@ -407,8 +407,8 @@ fn test_candidate_edges(
             let off_edge = Edge {
                 x1: CORNER_DX[quad],
                 y1: CORNER_DY[quad],
-                x2: (cx2 - cx1) + CORNER_DX[quad],
-                y2: (cy2 - cy1) + CORNER_DY[quad],
+                x2: cand_edge.x2 + CORNER_DX[quad],
+                y2: cand_edge.y2 + CORNER_DY[quad],
             };
             let cont = continuous_contact(prev_contact, prev_angle, prev_quad, edge_angle);
             if !cont {
@@ -535,8 +535,8 @@ fn test_moving_edges(
             let off_edge = Edge {
                 x1: -CORNER_DX[quad],
                 y1: -CORNER_DY[quad],
-                x2: (mx2 - mx1) - CORNER_DX[quad],
-                y2: (my2 - my1) - CORNER_DY[quad],
+                x2: m_edge.x2 - CORNER_DX[quad],
+                y2: m_edge.y2 - CORNER_DY[quad],
             };
             let cont = continuous_contact(prev_contact, prev_angle, prev_quad, eff_angle);
             if !cont {
