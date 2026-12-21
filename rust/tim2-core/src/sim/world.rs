@@ -213,7 +213,7 @@ impl SimWorld {
             part_type,
             flags: (td.desc.flags & !0x8000) | 0x0010,
             flags2: td.desc.flags2,
-            flags3: td.desc.flags3,
+            flags3: td.desc.flags3 & !0x0140,
             saved_flags2: td.desc.flags2,
             pos: (x, y),
             prev_pos: (x, y),

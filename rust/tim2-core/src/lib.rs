@@ -3453,4 +3453,127 @@ mod tests {
         let ov = engine.export_overlay_json();
         assert!(ov.starts_with('{') && ov.contains("\"trails\":["));
     }
+
+    #[test]
+    fn test_draft_preserves_locked_parts_and_level12_belt_range() {
+        let archive = load_game_archive();
+        let mut engine = crate::game::Tim2Engine::new(archive).expect("init engine");
+        engine.set_enhanced_mode(true);
+        engine.load_puzzle(11, true).expect("load TLEV12");
+        engine.puzzle_splash_ticks = 0;
+
+        // 1. All pre-placed parts are locked (0x8000) and cannot be selected, flipped, resized, or deleted.
+        let conv_id = engine
+            .world
+            .static_ids
+            .iter()
+            .copied()
+            .find(|&id| {
+                engine
+                    .world
+                    .part(id)
+                    .map(|p| p.part_type == 5 && (p.pos.0 - 344).abs() <= 2 && (p.pos.1 - 136).abs() <= 2)
+                    .unwrap_or(false)
+            })
+            .expect("pre-placed conveyor A[13] in TLEV12");
+        assert_ne!(engine.world.part(conv_id).unwrap().flags & 0x8000, 0);
+        assert!(!engine.world.flip_part(conv_id, 1, &engine.assets.part_anims));
+        assert!(!engine.world.grow_or_shrink_part(conv_id, 16, &engine.assets.part_anims));
+        engine.selected = Some(conv_id);
+        assert!(!engine.apply_selected_action("delete"));
+        assert!(!engine.apply_selected_action("flip_h"));
+        assert!(!engine.apply_selected_action("duplicate"));
+        engine.selected = None;
+
+        // 2. Pinwheel placed >140px away cannot connect to conveyor via belt and sets clear status message.
+        let pw_slot = engine
+            .world
+            .bin_slots
+            .iter()
+            .position(|s| s.part_type == 40)
+            .expect("pinwheel in bin");
+        let belt_slot = engine
+            .world
+            .bin_slots
+            .iter()
+            .position(|s| s.part_type == 8)
+            .expect("belt in bin");
+        let pw_id = engine
+            .place_from_bin_at(pw_slot, 540, 220)
+            .expect("place pinwheel far");
+        assert!(crate::sim::belts_ropes::connect_belt(&mut engine.world, conv_id, pw_id).is_none());
+
+        let pw_center = engine.world.part(pw_id).map(|p| (p.pos.0 + p.hub.0, p.pos.1 + p.hub.1)).unwrap();
+        let conv_center = engine.world.part(conv_id).map(|p| (p.pos.0 + p.hub.0, p.pos.1 + p.hub.1)).unwrap();
+        engine.start_bin_drag(belt_slot);
+        engine.on_mouse_down(conv_center.0, conv_center.1, false);
+        engine.on_mouse_down(pw_center.0, pw_center.1, false);
+        assert!(
+            engine.status_message.contains("Belt too long"),
+            "Expected out-of-range message, got: {}",
+            engine.status_message
+        );
+        engine.cancel_drag();
+
+        // 3. Moving pinwheel within 140px succeeds and creates an unlocked belt.
+        if let Some(p) = engine.world.part_mut(pw_id) {
+            p.pos = (351, 188);
+            p.saved_pos = (351, 188);
+            p.sync_fixed_from_pos();
+        }
+        let bid = crate::sim::belts_ropes::connect_belt(&mut engine.world, conv_id, pw_id)
+            .expect("connect belt within 140px");
+        assert_eq!(engine.world.part(bid).unwrap().flags & 0x8000, 0);
+        assert_eq!(engine.world.part(bid).unwrap().flags3 & 0x0040, 0);
+
+        // 4. Exporting & re-importing draft preserves lock on pre-placed parts while keeping player parts unlocked.
+        let draft = engine.export_draft_bytes();
+        engine.import_draft_bytes(11, &draft).expect("re-import draft");
+        let conv_after = engine
+            .world
+            .static_ids
+            .iter()
+            .copied()
+            .find(|&id| {
+                engine
+                    .world
+                    .part(id)
+                    .map(|p| p.part_type == 5 && (p.pos.0 - 344).abs() <= 2 && (p.pos.1 - 136).abs() <= 2)
+                    .unwrap_or(false)
+            })
+            .expect("conveyor after draft restore");
+        let pw_after = engine
+            .world
+            .static_ids
+            .iter()
+            .copied()
+            .find(|&id| {
+                engine
+                    .world
+                    .part(id)
+                    .map(|p| p.part_type == 40 && (p.pos.0 - 351).abs() <= 2 && (p.pos.1 - 188).abs() <= 2)
+                    .unwrap_or(false)
+            })
+            .expect("pinwheel after draft restore");
+        let belt_after = crate::sim::belts_ropes::belt_owner_of(&engine.world, pw_after)
+            .expect("belt after draft restore");
+        assert_ne!(
+            engine.world.part(conv_after).unwrap().flags & 0x8000,
+            0,
+            "Pre-placed conveyor MUST remain locked after draft restore"
+        );
+        assert_eq!(
+            engine.world.part(pw_after).unwrap().flags & 0x8000,
+            0,
+            "Player-placed pinwheel MUST remain unlocked after draft restore"
+        );
+        assert_eq!(
+            engine.world.part(belt_after).unwrap().flags & 0x8000,
+            0,
+            "Player-placed belt MUST remain unlocked after draft restore"
+        );
+        assert!(!engine.world.flip_part(conv_after, 1, &engine.assets.part_anims));
+        assert!(!engine.world.grow_or_shrink_part(conv_after, 16, &engine.assets.part_anims));
+        assert!(engine.world.flip_part(pw_after, 1, &engine.assets.part_anims));
+    }
 }

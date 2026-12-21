@@ -399,7 +399,21 @@ export class PlayfieldOverlay {
     // 6. Valid connector highlights & rubberband line.
     if (data.connectors.length > 0 || data.conn_line.length >= 2) {
       const pulse = 1 + 0.16 * Math.sin(nowMs * 0.009);
+      const isBelt = data.drag_kind === "connect_belt";
       ctx.save();
+      if (isBelt && data.conn_line.length >= 2) {
+        const [hx, hy] = worldToScreen(tf, data.conn_line[0][0], data.conn_line[0][1]);
+        const dx = data.conn_line[1][0] - data.conn_line[0][0];
+        const dy = data.conn_line[1][1] - data.conn_line[0][1];
+        const inRange = dx * dx + dy * dy < 140 * 140;
+        ctx.strokeStyle = inRange ? "rgba(56, 189, 248, 0.35)" : "rgba(245, 158, 11, 0.45)";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(hx, hy, 140 * tf.scale, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       for (const c of data.connectors) {
         const [sx, sy] = worldToScreen(tf, c.x, c.y);
         const col = c.in_range ? "#22c55e" : "#f59e0b";
@@ -410,9 +424,18 @@ export class PlayfieldOverlay {
         ctx.arc(sx, sy, (c.kind === "pulley" ? 9 : 7) * pulse, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        if (c.kind === "belt" && !c.in_range) {
+          drawBadge(ctx, sx, sy + 18, "Too far", "rgba(245,158,11,0.92)", "#111");
+        }
       }
       if (data.conn_line.length >= 2) {
-        ctx.strokeStyle = data.drag_kind === "connect_belt" ? "#38bdf8" : "#facc15";
+        let lineColor = "#facc15";
+        if (isBelt) {
+          const dx = data.conn_line[1][0] - data.conn_line[0][0];
+          const dy = data.conn_line[1][1] - data.conn_line[0][1];
+          lineColor = dx * dx + dy * dy < 140 * 140 ? "#38bdf8" : "#f59e0b";
+        }
+        ctx.strokeStyle = lineColor;
         ctx.lineWidth = 2.2;
         ctx.setLineDash([6, 4]);
         ctx.beginPath();

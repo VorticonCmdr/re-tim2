@@ -633,6 +633,13 @@ impl Tim2Engine {
                 pos += 4;
             }
             self.world.load_level(&lev, &self.assets.part_anims, false);
+            for p in &mut self.world.parts {
+                if (p.flags3 & 0x0040) != 0 {
+                    p.flags |= 0x8000;
+                } else {
+                    p.flags &= !0x8000;
+                }
+            }
             self.world.workshop_mode = false;
             self.world.bin_slots.clear();
             for (pt, cnt) in remaining_bins {
@@ -662,6 +669,13 @@ impl Tim2Engine {
         } else {
             let lev = LevelData::from_bytes(bytes)?;
             self.world.load_level(&lev, &self.assets.part_anims, false);
+            for p in &mut self.world.parts {
+                if (p.flags3 & 0x0040) != 0 {
+                    p.flags |= 0x8000;
+                } else {
+                    p.flags &= !0x8000;
+                }
+            }
             self.world.workshop_mode = false;
             self.current_puzzle = puzzle_idx.min(TOTAL_PUZZLES - 1);
             self.selected = None;

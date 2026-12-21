@@ -2028,6 +2028,13 @@ impl Tim2Engine {
                                     return;
                                 } else {
                                     self.undo_stack.pop();
+                                    let c1 = self.world.part(first_id).map(|p| (p.pos.0 + p.hub.0, p.pos.1 + p.hub.1));
+                                    let c2 = self.world.part(hit_id).map(|p| (p.pos.0 + p.hub.0, p.pos.1 + p.hub.1));
+                                    if let (Some(a), Some(b)) = (c1, c2) {
+                                        if !crate::sim::belts_ropes::belt_distance_ok(a, b) {
+                                            self.status_message = "Belt too long! Move parts closer (max 140px).".into();
+                                        }
+                                    }
                                 }
                             }
                         } else {
