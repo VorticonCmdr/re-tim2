@@ -26,7 +26,6 @@ unsigned far_length(const char far *);
 void restore_box(void far *, int, int, int, int);
 void capture_box(void far *, int, int, int, int);
 void draw_text_box(Box);
-void ov66_20(char *);
 
 /* TLINK assigns resident entry slots in reverse declaration order. */
 void load_tooltips(void);
@@ -240,7 +239,7 @@ void show_tooltips(void)
             y += bmp->height + 8;
             if (bmp->height + y + 8 > screen_height) {
                 mouse_update(1, 1);
-                ov66_20(tip_page_name);
+                capture_screen(tip_page_name);
                 pen_color = fill_color = 3;
                 fill_style = 1;
                 draw_page = game_page;
@@ -250,5 +249,5 @@ void show_tooltips(void)
         }
     }
     mouse_update(1, 1);
-    ov66_20(tip_last_name);
+    capture_screen(tip_last_name);
 }

@@ -272,6 +272,7 @@ def check(work, image):
         ('solution editor data', 0x4e9ba, 0x4ea46),
         ('hint editor stub', 0x4ab90, 0x4ac05),
         ('hint editor data', 0x4ea46, 0x4ea96),
+        ('screen capture stub', 0x4ac10, 0x4ac35),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

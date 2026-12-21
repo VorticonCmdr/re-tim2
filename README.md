@@ -26,8 +26,8 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570 and 4579 add `-Y` for
-overlay callbacks.
+4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579 and 4581
+add `-Y` for overlay callbacks.
 The parts bin, file dialog, music box and hint editor also use `-a1` for byte alignment.
 The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
@@ -42,7 +42,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 65 it checks the
+and the frame data in DGROUP. For overlays 49 through 66 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -173,12 +173,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/profesor.c (overlay 63) | 61290–61CEC | 9 | 2,653 |
 | src/solve.c (overlay 64) | 61DB0–646D7 | 23 | 10,536 |
 | src/hintbox.c (overlay 65) | 649E0–66018 | 19 | 5,689 |
-| **Game code segments, including tables** | | **1,075** | **249,766** |
+| src/capture.c (overlay 66) | 661E0–66200 | 1 | 33 |
+| **Game code segments, including tables** | | **1,076** | **249,799** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **257,955** |
+| **Code segments including overlay and string runtimes** | | | **257,988** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -244,6 +245,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 65 resident stub and entry table | 4AB90–4AC04 | | 117 |
 | Overlay 65 ordered fixups | 66019–661BA | | 418 |
 | Overlay 65 alignment padding | 661BB–661DF | | 37 |
+| Overlay 66 resident stub and entry table | 4AC10–4AC34 | | 37 |
+| Overlay 66 ordered fixups | 66201–66206 | | 6 |
+| Overlay 66 alignment padding | 66207–6620F | | 9 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -284,7 +288,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,063 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,066 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1222,8 +1226,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 73,616 bytes of payload for overlays
-49 through 65. Overlays 66 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 73,664 bytes of payload for overlays
+49 through 66. Overlays 67 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2130,6 +2134,28 @@ An isolated DOSBox-X probe exercised all 19 routines with the rebuilt
 checked version 273 and 274 reads, a write round trip, visibility,
 handle selection, rotation, drag limits, saving, deletion, insertion,
 voice replay and animation wraparound.
+
+### Segment 4581 is complete
+
+FBOV row 66 describes a 37-byte resident stub at 4581:0000–0024.
+Its only entry at 4581:0020 invokes `capture_screen` at code offset
+0000 in [capture.c](src/capture.c). All 33 bytes match with
+`bcc -c -mm -2 -O -G -Z -Y`.
+
+[finish_frame](src/frame.c) passes `TIM` and [show_tooltips](src/tooltip.c)
+passes `DESCRIPT` for each page. The wrapper selects the default cursor,
+copies `game_page` to `work_page` and passes the name as a far pointer to
+[snapshot](src/snapshot.c). It restores the cursor and leaves the game
+page selected. The three fixups at 001D, 0015 and 0006 correspond to
+the calls to 1A31:126F, 30FC:2111 and 1A31:1233 in reverse code order.
+
+The 48-byte payload at 661E0–6620F includes six fixup bytes and nine
+alignment bytes. Its SHA-256 is
+`d6090544a1680a11c73c507e9a7d8e812dcf50a06fcb3879e84140cd05e6de66`.
+An isolated DOSBox-X probe used the rebuilt cursor helpers, snapshot
+and string routines with simulated cursor and file services. It checked
+page selection, cursor restoration and the filenames `TIM0.LBM`,
+`DESCRIP1.LBM` and `DESCRIP2.LBM` with zero, one and two existing files.
 
 ### Extending the build
 

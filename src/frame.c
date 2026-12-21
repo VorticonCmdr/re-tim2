@@ -5,7 +5,6 @@
 
 extern int quit_requested, timer_paused;
 void shutdown(int);
-void ov66_20(char *);
 int cd_state(int);
 void cd_015c(int);
 int show_cursor(int);
@@ -18,7 +17,7 @@ void finish_frame(int update)
     if (quit_requested)
         shutdown(1);
     if (scan_code == 0x1f && (modifiers & 2))
-        ov66_20("TIM");
+        capture_screen("TIM");
     mouse_update(update, 0);
     if (level_number <= 5000 && ((buttons | other_buttons) & 2) &&
         sound_state(3000, -2))

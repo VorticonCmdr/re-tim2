@@ -281,7 +281,7 @@ UNITS = {
 OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ', 56: 'MUSICBOX', 57: 'SOLVED',
             58: 'GRAVITY', 59: 'INFO', 60: 'HELP', 61: 'PROGPART', 62: 'HTLOCK',
-            63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX'}
+            63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -347,7 +347,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    66: {'_ov66_20': 0x20},
     67: {'_ov67_34': 0x34, '_ov67_52': 0x52, '_ov67_57': 0x57, '_ov67_5c': 0x5c,
          '_ov67_75': 0x75, '_ov67_7a': 0x7a, '_ov67_7f': 0x7f, '_ov67_84': 0x84,
          '_ov67_89': 0x89, '_ov67_8e': 0x8e,

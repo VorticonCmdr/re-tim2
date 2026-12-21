@@ -2165,6 +2165,39 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 65)
                 linked[start+offset] ^= 1
 
+    def test_screen_capture_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(66, CODE)
+        self.assertEqual(check_segment(self.image, linked, 66), (37, 0))
+        self.assertEqual(check_overlay(self.image, linked, 66), (33, 3, 9))
+        base = word(linked, 8) * 16
+        stub = base + 0x45810
+        self.assertEqual(unpack_from('<IHHH', linked, stub+4), (73616, 33, 6, 1))
+        self.assertEqual(word(linked, stub+34), 0)
+        self.assertEqual(self.map_entries(66), {0: 'CAPTURE_SCREEN'})
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + 73616
+        self.assertEqual(unpack_from('<3H', linked, start+33), (0x1d, 0x15, 0x06))
+        self.assertEqual([unpack_from('<BHH', linked, start+p) for p in (3, 18, 26)],
+                         [(0x9a, 0x1233, 10*8), (0x9a, 0x2111, 18*8), (0x9a, 0x126f, 10*8)])
+        # The resident frame handler calls the stub directly. Both tooltip
+        # captures reference its FBOV row and pass separate DESCRIPT strings.
+        self.assertEqual(unpack_from('<BHBHH', linked, base+0x15620+0x78a),
+                         (0x68, 0x47c, 0x9a, 0x20, 0x4581))
+        tooltip = payload + self.image.overlays[51].offset - self.image.fbov - 16
+        self.assertEqual([unpack_from('<BHBHH', linked, tooltip+p) for p in (0x7f8, 0x852)],
+                         [(0x68, 0x327b, 0x9a, 0x20, 66*8), (0x68, 0x3284, 0x9a, 0x20, 66*8)])
+
+    def test_screen_capture_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 73616
+        for region, offset in [('code', 14), ('code', 32), ('fixups', 33), ('padding', 47)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 66 ' + region):
+                    check_overlay(self.image, linked, 66)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2268,6 +2301,7 @@ class LayoutTests(unittest.TestCase):
             (63, '456B', 0x4aab0, 0x4aafc),
             (64, '4570', 0x4ab00, 0x4ab8d),
             (65, '4579', 0x4ab90, 0x4ac04),
+            (66, '4581', 0x4ac10, 0x4ac34),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

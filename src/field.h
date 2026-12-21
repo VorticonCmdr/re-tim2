@@ -85,6 +85,7 @@ void reset_clip(void);
 void paint_field(void);
 void present_frame(void);
 void finish_frame(int);
+void capture_screen(char *);
 void draw_field(int);
 void draw_preview(void);
 
