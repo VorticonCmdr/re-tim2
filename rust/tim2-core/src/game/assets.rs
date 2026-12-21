@@ -107,7 +107,7 @@ impl AssetCache {
         // Preload core UI interfaces & their referenced animations/bitmaps.
         let mut ui_anims = HashMap::new();
         let mut interfaces = HashMap::new();
-        for itf_name in ["MAINMENU.ITF", "CNTRLPNL.ITF", "PARTSBIN.ITF", "GOALBAR.ITF"] {
+        for itf_name in ["MAINMENU.ITF", "CNTRLPNL.ITF", "PARTSBIN.ITF", "GOALBAR.ITF", "HEDTOHED.ITF"] {
             if let Some(d) = archive.get(itf_name) {
                 if let Ok(itf) = InterfaceAsset::from_bytes(d) {
                     let anm_key = itf.anim_name.to_ascii_uppercase();

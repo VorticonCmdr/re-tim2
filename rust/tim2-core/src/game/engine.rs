@@ -1,5 +1,6 @@
 use super::assets::AssetCache;
 use super::editor::{CustomLevelEntry, EditModal};
+use super::head2hed::{HeadToHeadState, H2H_TICKS_PER_SEC};
 use crate::gfx::framebuffer::{Framebuffer, SoundEvent, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::gfx::render::render_world;
 use crate::res::level::LevelData;
@@ -40,6 +41,7 @@ pub enum ScreenMode {
     MainMenu,
     PuzzlePicker,
     Credits,
+    HeadToHeadSetup,
     Playfield,
 }
 
@@ -112,6 +114,7 @@ pub struct Tim2Engine {
     pub custom_levels_dirty: bool,
     pub pending_download: Option<(String, Vec<u8>)>,
     pub pending_upload_request: bool,
+    pub h2h: HeadToHeadState,
     drag: DragMode,
     hovered_menu_id: Option<u16>,
     pub(crate) sound_queue: Vec<SoundEvent>,
@@ -154,6 +157,7 @@ impl Tim2Engine {
             custom_levels_dirty: false,
             pending_download: None,
             pending_upload_request: false,
+            h2h: HeadToHeadState::default(),
             drag: DragMode::None,
             hovered_menu_id: None,
             sound_queue: Vec::new(),
@@ -242,6 +246,9 @@ impl Tim2Engine {
     }
 
     pub fn is_text_input_active(&self) -> bool {
+        if self.mode == ScreenMode::HeadToHeadSetup && self.h2h.editing_name != 0 {
+            return true;
+        }
         match &self.edit_modal {
             EditModal::FileDialog { focus_field, .. } => *focus_field != 0,
             EditModal::GoalEditor { editing_text, .. } => *editing_text != 0,
@@ -252,6 +259,14 @@ impl Tim2Engine {
 
     pub fn on_char(&mut self, ch: char) {
         if !ch.is_ascii() || ch.is_ascii_control() {
+            return;
+        }
+        if self.mode == ScreenMode::HeadToHeadSetup {
+            if self.h2h.editing_name == 1 && self.h2h.name_a.len() < 12 {
+                self.h2h.name_a.push(ch);
+            } else if self.h2h.editing_name == 2 && self.h2h.name_b.len() < 12 {
+                self.h2h.name_b.push(ch);
+            }
             return;
         }
         match &mut self.edit_modal {
@@ -283,6 +298,14 @@ impl Tim2Engine {
     }
 
     pub fn on_backspace(&mut self) {
+        if self.mode == ScreenMode::HeadToHeadSetup {
+            if self.h2h.editing_name == 1 {
+                self.h2h.name_a.pop();
+            } else if self.h2h.editing_name == 2 {
+                self.h2h.name_b.pop();
+            }
+            return;
+        }
         match &mut self.edit_modal {
             EditModal::FileDialog { filename, title, focus_field, .. } => {
                 if *focus_field == 1 {
@@ -475,6 +498,9 @@ impl Tim2Engine {
                 self.mode = ScreenMode::MainMenu;
                 self.fb.palette = self.assets.game_palette.clone();
             }
+            ScreenMode::HeadToHeadSetup => {
+                self.handle_h2h_setup_click(self.mouse_x, self.mouse_y);
+            }
             ScreenMode::Playfield => {
                 self.handle_playfield_click(self.mouse_x, self.mouse_y, right_button);
             }
@@ -578,6 +604,7 @@ impl Tim2Engine {
                                 }
                             }
                             self.selected = Some(id);
+                            self.h2h.record_bin_pick(id);
                             self.sound_queue.push(SoundEvent::PlaySfx(3611));
                         }
                     }
@@ -647,6 +674,15 @@ impl Tim2Engine {
                     self.fb.palette = self.assets.game_palette.clone();
                 }
             }
+            ScreenMode::HeadToHeadSetup => {
+                if matches!(action, KeyAction::Escape) {
+                    self.h2h.active = false;
+                    self.mode = ScreenMode::MainMenu;
+                    self.fb.palette = self.assets.game_palette.clone();
+                } else if matches!(action, KeyAction::Enter) {
+                    self.start_h2h_match();
+                }
+            }
             ScreenMode::Playfield => match action {
                 KeyAction::Escape => {
                     if self.edit_modal != EditModal::None {
@@ -663,6 +699,8 @@ impl Tim2Engine {
                     } else if self.world.running {
                         self.toggle_run();
                     } else {
+                        self.h2h.active = false;
+                        self.h2h.round_modal = None;
                         self.mode = ScreenMode::MainMenu;
                         self.fb.palette = self.assets.game_palette.clone();
                     }
@@ -786,6 +824,15 @@ impl Tim2Engine {
                 self.credits_scroll += 1;
             }
             ScreenMode::Playfield => {
+                if self.h2h.active && self.h2h.turn_banner_ticks > 0 {
+                    self.h2h.turn_banner_ticks -= 1;
+                }
+                if self.h2h.active && !self.world.running && self.h2h.round_modal.is_none() && self.edit_modal == EditModal::None {
+                    self.h2h.timer_ticks -= 1;
+                    if self.h2h.timer_ticks <= 0 {
+                        self.h2h_end_turn();
+                    }
+                }
                 if self.world.running {
                     self.world.step();
                     // Emit any ANIM_PLAY opcodes for parts whose animation frame changed.
@@ -800,13 +847,18 @@ impl Tim2Engine {
                             }
                         }
                     }
-                    if self.world.goal_status == 2 && !self.show_solved_banner {
-                        self.show_solved_banner = true;
-                        if !self.world.workshop_mode && self.current_puzzle < TOTAL_PUZZLES {
-                            self.solved[self.current_puzzle] = true;
+                    if self.world.goal_status == 2 && !self.show_solved_banner && self.h2h.round_modal.is_none() {
+                        if self.h2h.active {
+                            self.h2h.on_round_won();
+                            self.sound_queue.push(SoundEvent::PlaySfx(3617));
+                        } else {
+                            self.show_solved_banner = true;
+                            if !self.world.workshop_mode && self.test_snapshot.is_none() && self.current_puzzle < TOTAL_PUZZLES {
+                                self.solved[self.current_puzzle] = true;
+                            }
+                            // Authentic puzzle-solved sound (`src/solved.c:39`).
+                            self.sound_queue.push(SoundEvent::PlaySfx(3617));
                         }
-                        // Authentic puzzle-solved sound (`src/solved.c:39`).
-                        self.sound_queue.push(SoundEvent::PlaySfx(3617));
                     }
                 }
             }
@@ -834,15 +886,19 @@ impl Tim2Engine {
         match id {
             16010 => {
                 // Play next unsolved puzzle.
+                self.h2h.active = false;
                 let next = (0..TOTAL_PUZZLES)
                     .find(|&i| !self.solved[i])
                     .unwrap_or(self.current_puzzle);
                 let _ = self.load_puzzle(next, true);
             }
-            16011 | 16015 => self.start_workshop(),
+            16011 | 16015 => {
+                self.h2h.active = false;
+                self.start_workshop();
+            }
             16012 => {
-                // Head-to-Head puzzles (bin 5).
-                let _ = self.load_puzzle(BIN_STARTS[5], true);
+                // 2-Player Head-to-Head setup (`src/head2hed.c`).
+                self.open_h2h_setup();
             }
             16013 | 16014 => {
                 self.mode = ScreenMode::PuzzlePicker;
@@ -906,6 +962,13 @@ impl Tim2Engine {
     }
 
     fn handle_playfield_click(&mut self, x: i32, y: i32, right_button: bool) {
+        // Head-to-Head round/match result modal.
+        if self.h2h.active && self.h2h.round_modal.is_some() {
+            if self.handle_h2h_modal_click(x, y) {
+                return;
+            }
+        }
+
         // Edit-mode modal overlays (`dosreq.c`, `solve.c`, `hintbox.c`).
         if self.handle_edit_modal_click(x, y) {
             return;
@@ -1107,6 +1170,11 @@ impl Tim2Engine {
             }
             // Start dragging from bin slot (`y = 72..307`, 5 rows of 47px).
             if !self.world.running && y >= 72 && y < 307 {
+                if !self.h2h.can_pick_from_bin() {
+                    self.status_message = "Turn limit: already picked 1 new part this turn!".into();
+                    self.sound_queue.push(SoundEvent::PlaySfx(3620));
+                    return;
+                }
                 let row = ((y - 72) / 47) as usize;
                 let slot_idx = self.bin_scroll + row;
                 if slot_idx < self.world.bin_slots.len() {
@@ -1119,6 +1187,9 @@ impl Tim2Engine {
 
         // Bottom Goal Bar (`y > FIELD_BOTTOM`).
         if y > FIELD_BOTTOM {
+            if self.h2h.active && !self.world.running && (512..=618).contains(&x) && (392..=420).contains(&y) {
+                self.h2h_end_turn();
+            }
             return;
         }
 
@@ -1390,6 +1461,12 @@ impl Tim2Engine {
                     }
                 }
             }
+            if !self.h2h.can_edit_part(hit_id) {
+                self.status_message = "Turn limit: already edited 1 part this turn! Press END TURN.".into();
+                self.sound_queue.push(SoundEvent::PlaySfx(3620));
+                return;
+            }
+            self.h2h.record_edit_part(hit_id);
             self.selected = Some(hit_id);
             if right_button {
                 self.world.flip_part(hit_id, 15, &self.assets.part_anims);
@@ -1449,6 +1526,7 @@ impl Tim2Engine {
             ScreenMode::MainMenu => self.render_main_menu(),
             ScreenMode::PuzzlePicker => self.render_puzzle_picker(),
             ScreenMode::Credits => self.render_credits(),
+            ScreenMode::HeadToHeadSetup => self.render_h2h_setup(),
             ScreenMode::Playfield => self.render_playfield(),
         }
 
@@ -2018,31 +2096,67 @@ impl Tim2Engine {
         // Bottom Goal Bar (`y = 377..479`).
         self.fb.draw_bevel_box(0, 377, 640, 103, 7, 15, 8);
         self.fb.draw_bevel_box(12, 386, 616, 84, 8, 5, 15);
-        let header = if self.world.workshop_mode {
-            "WORKSHOP MODE (Drag parts from bin; Space to run, R to clear)".to_string()
+        if self.h2h.active {
+            let secs = (self.h2h.timer_ticks.max(0) + H2H_TICKS_PER_SEC - 1) / H2H_TICKS_PER_SEC;
+            let timer_col = if secs <= 10 { 12 } else { 14 };
+            let p1_col = if self.h2h.current_player == 0 { 14 } else { 7 };
+            let p2_col = if self.h2h.current_player == 1 { 11 } else { 7 };
+            let p1_txt = format!(
+                "{}{}: {}",
+                if self.h2h.current_player == 0 { "> " } else { "  " },
+                self.h2h.name_a,
+                self.h2h.score_a
+            );
+            let p2_txt = format!(
+                "{}{}: {}",
+                if self.h2h.current_player == 1 { "> " } else { "  " },
+                self.h2h.name_b,
+                self.h2h.score_b
+            );
+            self.fb.draw_text_shadow(&self.assets.sys_font, &p1_txt, 22, 392, p1_col, 0);
+            self.fb.draw_text_shadow(&self.assets.sys_font, &p2_txt, 180, 392, p2_col, 0);
+            let clk = format!("R{}  {:02}:{:02}", self.h2h.round_index, secs / 60, secs % 60);
+            self.fb.draw_text_shadow(&self.assets.sys_font, &clk, 355, 392, timer_col, 0);
+            self.fb.draw_bevel_box(512, 392, 106, 26, 6, 14, 0);
+            self.fb.draw_text_wrapped(&self.assets.small_font, "END TURN", 512, 398, 106, 14, 15, Some(0), true, true);
+            let quota = format!(
+                "New: {}/1  Edit: {}/1  |  {}",
+                if self.h2h.drag_a.is_some() { 1 } else { 0 },
+                if self.h2h.drag_b.is_some() { 1 } else { 0 },
+                self.world.goal_text
+            );
+            self.fb.draw_text_wrapped(&self.assets.sys_font, &quota, 22, 422, 596, 42, 15, Some(0), false, false);
         } else {
-            let solved_tag = if self.solved[self.current_puzzle] { " [SOLVED]" } else { "" };
-            format!("#{}: {}{}", self.current_puzzle + 1, self.world.name, solved_tag)
-        };
-        self.fb.draw_text_shadow(&self.assets.sys_font, &header, 22, 393, 14, 0);
+            let header = if self.test_snapshot.is_some() {
+                format!("TEST MODE: {} (click EDIT to return)", self.world.name)
+            } else if self.world.workshop_mode {
+                format!("EDIT MODE: {} (FILE to save/load, TEST to playtest)", self.world.name)
+            } else {
+                let solved_tag = if self.solved[self.current_puzzle] { " [SOLVED]" } else { "" };
+                format!("#{}: {}{}", self.current_puzzle + 1, self.world.name, solved_tag)
+            };
+            self.fb.draw_text_shadow(&self.assets.sys_font, &header, 22, 393, 14, 0);
 
-        let body = if self.show_hints && !self.world.hints.is_empty() {
-            format!("HINT: {}", self.world.hints[0].text)
-        } else {
-            self.world.goal_text.clone()
-        };
-        self.fb.draw_text_wrapped(
-            &self.assets.sys_font,
-            &body,
-            22,
-            412,
-            596,
-            52,
-            15,
-            Some(0),
-            false,
-            false,
-        );
+            let body = if self.show_hints && !self.world.hints.is_empty() {
+                format!("HINT: {}", self.world.hints[0].text)
+            } else if !self.status_message.is_empty() && self.world.workshop_mode {
+                self.status_message.clone()
+            } else {
+                self.world.goal_text.clone()
+            };
+            self.fb.draw_text_wrapped(
+                &self.assets.sys_font,
+                &body,
+                22,
+                412,
+                596,
+                52,
+                15,
+                Some(0),
+                false,
+                false,
+            );
+        }
 
         // Environment dialog overlay (`src/gravity.c:98-105`).
         if self.show_gravity {
@@ -2111,6 +2225,11 @@ impl Tim2Engine {
 
         // Edit Mode modals (`dosreq.c`, `solve.c`, `hintbox.c`).
         self.render_edit_modal();
+
+        // Head-to-Head round / match victory modal.
+        if self.h2h.active && self.h2h.round_modal.is_some() {
+            self.render_h2h_modal();
+        }
 
         // Solved banner!
         if self.show_solved_banner {
