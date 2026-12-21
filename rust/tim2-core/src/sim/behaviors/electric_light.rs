@@ -193,9 +193,18 @@ pub fn on_collide(
             }
             false
         }
-        // Flashlight (`25` — `src/behavior/type25.c:collide_25`): top button turns it on!
+        // Flashlight (`25` — `src/behavior/type25.c:collide_25`): mirrored top button turns it on!
         25 => {
-            if edge == 0 {
+            let (flipped, vc) = match world.part(target_id) {
+                Some(t) => ((t.flags2 & 0x10) != 0, t.vertices.len().max(6) as i32),
+                None => return true,
+            };
+            let eff_edge = if flipped {
+                ((vc - edge - 2) % vc + vc) % vc
+            } else {
+                edge
+            };
+            if eff_edge == 0 {
                 if let Some(t) = world.part_mut(target_id) {
                     t.state = 1;
                 }
@@ -232,30 +241,48 @@ pub fn on_collide(
     }
 }
 
-pub fn on_pull(world: &mut SimWorld, target_id: PartId, target_type: u16, direction: i32) {
+pub fn on_pull_checked(world: &mut SimWorld, target_id: PartId, target_type: u16, direction: i32) -> bool {
+    let dry_run = (direction & 0x8000) != 0;
     match target_type {
         // Captain Z Super Phazer (`27`): pulling trigger fires energy pulse (`type 20`)!
         27 => {
-            if (direction & 0x18) != 0 || direction != 0 {
+            if !dry_run && ((direction & 0x18) != 0 || (direction & 0x7FFF) != 0) {
                 if let Some(p) = world.part_mut(target_id) {
                     if p.state == 0 && p.span_b[0] > 0 {
                         p.state = 1;
                     }
                 }
             }
+            false
         }
-        // Lava Lamp (`29`): pulling chain turns light on!
+        // Lava Lamp (`29` — `src/behavior/type29.c:pull_29`): blocks up-pull and already-on pull.
         29 => {
-            if (direction & 4) != 0 {
-                if let Some(p) = world.part_mut(target_id) {
-                    if p.state == 0 {
+            if direction == 1 {
+                return false;
+            }
+            let dir_bits = direction & 6;
+            if dir_bits == 2 {
+                return true;
+            }
+            if dir_bits == 4 {
+                let state = world.part(target_id).map(|p| p.state).unwrap_or(0);
+                if state != 0 {
+                    return true;
+                }
+                if !dry_run {
+                    if let Some(p) = world.part_mut(target_id) {
                         p.state = 1;
                     }
                 }
             }
+            false
         }
-        _ => {}
+        _ => false,
     }
+}
+
+pub fn on_pull(world: &mut SimWorld, target_id: PartId, target_type: u16, direction: i32) {
+    let _ = on_pull_checked(world, target_id, target_type, direction);
 }
 
 pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
@@ -279,20 +306,19 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
             }
         }
-        // Flashlight (`25`) & Lava Lamp (`29`): emit light activating Solar Panel (`38`) / Magnifying Glass (`30`).
-        25 | 29 => {
+        // Flashlight (`25` — `src/behavior/type25.c:update_25`): advances 0 -> 1 -> 2 and lights Magnifying Glass (`30`).
+        25 => {
             let (state, pos, size, flipped) = match world.part(id) {
                 Some(p) => (p.state, p.pos, p.size, (p.flags2 & 0x10) != 0),
                 None => return,
             };
             if state != 0 {
-                let count = world.anim_count(ptype).max(2) as i32;
                 if let Some(p) = world.part_mut(id) {
-                    p.frame = if p.frame + 1 >= count { 1.min(count - 1) } else { p.frame + 1 };
+                    if p.frame < 2 {
+                        p.frame += 1;
+                    }
                 }
-                let (x0, x1) = if ptype == 29 {
-                    (pos.0 - 160, pos.0 + size.0 + 160)
-                } else if flipped {
+                let (x0, x1) = if flipped {
                     (pos.0 - 200, pos.0)
                 } else {
                     (pos.0 + size.0, pos.0 + size.0 + 200)
@@ -300,7 +326,33 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 let lit = world.find_in_box(Some(id), 0x2000, x0, pos.1 - 40, x1, pos.1 + size.1 + 40);
                 for lid in lit {
                     if let Some(lp) = world.part_mut(lid) {
-                        if matches!(lp.part_type, 30 | 38) {
+                        if lp.part_type == 30 {
+                            lp.state = 1;
+                        }
+                    }
+                }
+            }
+        }
+        // Lava Lamp (`29` — `src/behavior/type29.c:update_29`): loops at tag 3 and updates chain anchor.
+        29 => {
+            let (state, pos, size) = match world.part(id) {
+                Some(p) => (p.state, p.pos, p.size),
+                None => return,
+            };
+            if state != 0 {
+                let count = world.anim_count(29).max(2) as i32;
+                let loop_start = world.anim_start(29, 3).max(1).min(count - 1);
+                if let Some(p) = world.part_mut(id) {
+                    p.frame += 1;
+                    if p.frame >= count {
+                        p.frame = loop_start;
+                    }
+                }
+                reset(world, id, 29);
+                let lit = world.find_in_box(Some(id), 0x2000, pos.0 - 160, pos.1 - 40, pos.0 + size.0 + 160, pos.1 + size.1 + 40);
+                for lid in lit {
+                    if let Some(lp) = world.part_mut(lid) {
+                        if lp.part_type == 30 {
                             lp.state = 1;
                         }
                     }
@@ -376,12 +428,56 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 p.frame = if lit { 1 } else { 0 };
             }
         }
-        // Solar Panel (`38`): resets each tick; energized by light sources.
+        // Solar Panel (`38` — `src/behavior/type38.c:update_38`): detects active light sources within ±26 px.
         38 => {
-            let state = world.part(id).map(|p| p.state).unwrap_or(0);
-            if state != 0 {
-                propagate_outlet_power(world, id);
+            let (pos, size) = match world.part(id) {
+                Some(p) => (p.pos, p.size),
+                None => return,
+            };
+            let sw = size.0.max(72);
+            let sh = size.1.max(32);
+            let nearby = world.find_in_box(Some(id), 0x3000, pos.0 - 26, pos.1 - 26, pos.0 + sw + 26, pos.1 + sh + 26);
+            let p_mid_x = pos.0 + sw / 2;
+            let mut lit = false;
+            for nid in nearby {
+                let Some(q) = world.part(nid) else { continue };
+                if q.state == 0 {
+                    continue;
+                }
+                match q.part_type {
+                    25 => {
+                        let q_left = (q.pos.0 + q.default_size.0 / 2) < p_mid_x;
+                        let q_flipped = (q.flags2 & 0x10) != 0;
+                        if (q_left && !q_flipped) || (!q_left && q_flipped) {
+                            lit = true;
+                        }
+                    }
+                    29 | 34 | 41 | 45 | 138 => lit = true,
+                    79 => {
+                        if q.state == 1 {
+                            lit = true;
+                        }
+                    }
+                    36 | 70 | 75 | 78 | 80 | 109 => {
+                        if q.frame > 0 {
+                            lit = true;
+                        }
+                    }
+                    _ => {}
+                }
+                if lit {
+                    break;
+                }
             }
+            if let Some(p) = world.part_mut(id) {
+                p.state = i32::from(lit);
+                if lit {
+                    p.frame |= 4;
+                } else {
+                    p.frame &= !4;
+                }
+            }
+            propagate_outlet_power(world, id);
         }
         // Can Opener (`67` — `src/behavior/type67.c:update_67`): commits & stops at final frame.
         67 => {

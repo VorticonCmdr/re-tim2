@@ -1662,4 +1662,130 @@ mod tests {
         assert!((1..=4).contains(&engine.world.part(m1).unwrap().frame));
         assert!((1..=4).contains(&engine.world.part(m2).unwrap().frame));
     }
+
+    #[test]
+    fn test_tlev7_all_items_and_full_solution() {
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::{connect_rope, free_rope_slot_at, rope_anchor_world_pos};
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // Load Level #7 ("Lights and Solar Panels", `TLEV7.LEV`) in puzzle mode.
+        engine.load_puzzle(6, true).expect("load TLEV7.LEV");
+        assert_eq!(engine.world.name, "Lights and Solar Panels");
+
+        let bin_count = |w: &super::sim::SimWorld, pt: u16| -> i32 {
+            w.bin_slots.iter().filter(|s| s.part_type == pt).map(|s| s.count).sum()
+        };
+        assert_eq!(bin_count(&engine.world, 76), 1, "bin must contain 1 Steel Cable (76)");
+        assert_eq!(bin_count(&engine.world, 25), 1, "bin must contain 1 Flashlight (25)");
+
+        let find_part = |w: &super::sim::SimWorld, pt: u16, x: i32, y: i32| -> usize {
+            w.parts
+                .iter()
+                .find(|p| p.part_type == pt && p.pos == (x, y))
+                .unwrap_or_else(|| panic!("missing part type={pt} at ({x},{y})"))
+                .id
+        };
+        let tt_0 = find_part(&engine.world, 139, 288, 328);
+        let lamp_3 = find_part(&engine.world, 29, 339, 173);
+        let tt_7 = find_part(&engine.world, 3, 112, 296);
+        let motor_8 = find_part(&engine.world, 50, 423, 200);
+        let flash_9 = find_part(&engine.world, 25, 486, 172);
+        let solar_10 = find_part(&engine.world, 38, 411, 169);
+        let motor_11 = find_part(&engine.world, 50, 257, 58);
+        let solar_12 = find_part(&engine.world, 38, 187, 50);
+        let conv_13 = find_part(&engine.world, 5, 264, 40);
+        let lamp_14 = find_part(&engine.world, 29, 163, 39);
+        let conv_17 = find_part(&engine.world, 5, 392, 152);
+        let bball_19 = find_part(&engine.world, 9, 451, 120);
+        let bball_20 = find_part(&engine.world, 9, 267, 8);
+
+        // Steel Cable [5] went to bin, so TT [0] slot 1 and Lava Lamp [3] slot 0 must be free!
+        assert!(engine.world.part(tt_0).unwrap().ropes[1].is_none());
+        assert!(engine.world.part(lamp_3).unwrap().ropes[0].is_none());
+        // Locked Rope [15] and Belts [16]/[18] must remain on the playfield!
+        assert!(engine.world.part(tt_7).unwrap().ropes[1].is_some());
+        assert!(engine.world.part(lamp_14).unwrap().ropes[0].is_some());
+
+        // 1. Pre-placed chain reactions BEFORE placing bin parts.
+        engine.world.begin_run();
+        let mut saw_conv17_left = false;
+        let mut saw_conv13_right = false;
+        for _ in 0..90 {
+            engine.world.step();
+            if engine.world.part(conv_17).unwrap().state < 0 {
+                saw_conv17_left = true;
+            }
+            if engine.world.part(conv_13).unwrap().state > 0 {
+                saw_conv13_right = true;
+            }
+        }
+        assert!(engine.world.part(tt_7).unwrap().frame >= 1, "Cannonball [23] must tip TT [7] to pull Lava Lamp [14] chain");
+        assert_eq!(engine.world.part(lamp_14).unwrap().state, 1, "Rope [15] must turn Lava Lamp [14] ON");
+        assert!((7..=21).contains(&engine.world.part(lamp_14).unwrap().frame), "Lava Lamp [14] must loop in 7..=21, got {}", engine.world.part(lamp_14).unwrap().frame);
+        assert_eq!(engine.world.part(solar_12).unwrap().state, 1, "Lava Lamp [14] must light Solar Panel [12]");
+        assert_ne!(engine.world.part(solar_12).unwrap().frame & 4, 0, "Solar Panel [12] must show lit frame bit");
+        assert_eq!(engine.world.part(motor_11).unwrap().state, 1, "Solar Panel [12] must power Motor [11]");
+        assert!(saw_conv13_right, "Motor [11] must drive Conveyor [13] RIGHT");
+        assert_eq!(engine.world.part(flash_9).unwrap().state, 1, "Ball [21] must turn ON H-flipped Flashlight [9]");
+        assert_eq!(engine.world.part(flash_9).unwrap().frame, 2, "Flashlight [9] must stay lit at frame 2");
+        assert_eq!(engine.world.part(solar_10).unwrap().state, 1, "Flashlight [9] must light Solar Panel [10]");
+        assert_ne!(engine.world.part(solar_10).unwrap().frame & 4, 0, "Solar Panel [10] must show lit frame bit");
+        assert_eq!(engine.world.part(motor_8).unwrap().state, 1, "Solar Panel [10] must power flipped Motor [8]");
+        assert!(saw_conv17_left, "Flipped Motor [8] must drive Conveyor [17] LEFT");
+        assert!(engine.world.part(bball_19).unwrap().pos.0 < 451, "Basketball [19] must roll LEFT off Conveyor [17]");
+        assert!(engine.world.part(bball_20).unwrap().pos.0 > 267, "Basketball [20] must roll RIGHT off Conveyor [13]");
+        assert_eq!(engine.world.part(lamp_3).unwrap().state, 0, "Lava Lamp [3] must stay OFF without Steel Cable");
+        assert_ne!(engine.world.goal_status, 2, "Level #7 must NOT be solved before placing bin parts");
+        engine.world.end_run();
+
+        // 2. Flashlight direction check on Solar Panel (38): facing AWAY must NOT light panel.
+        let away_fl = engine.world.spawn_created_part(25, 380, 169, Some(true));
+        if let Some(p) = engine.world.part_mut(away_fl) {
+            p.flags2 |= 0x10; // left of panel [10], flipped to face LEFT (away!)
+            p.state = 1;
+            p.frame = 2;
+        }
+        engine.world.reset_part(away_fl, &engine.assets.part_anims);
+        let test_panel = engine.world.spawn_created_part(38, 411, 260, Some(true));
+        engine.world.reset_part(test_panel, &engine.assets.part_anims);
+        if let Some(p) = engine.world.part_mut(away_fl) {
+            p.pos = (375, 260);
+        }
+        engine.world.begin_run();
+        for _ in 0..5 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(test_panel).unwrap().state, 0, "Flashlight facing AWAY must NOT light Solar Panel");
+        engine.world.end_run();
+        engine.world.return_part_to_bin(away_fl);
+        engine.world.return_part_to_bin(test_panel);
+
+        // 3. Full Level #7 solution using ONLY real bin parts -> `goal_status == 2`!
+        let fl_slot = engine.world.bin_slots.iter().position(|s| s.part_type == 25).expect("flashlight bin slot");
+        let fl_6 = engine.world.spawn_part_from_bin(fl_slot, 453, 312, &engine.assets.part_anims).expect("spawn flashlight");
+
+        let a1 = rope_anchor_world_pos(engine.world.part(tt_0).unwrap(), 1);
+        let l0 = rope_anchor_world_pos(engine.world.part(lamp_3).unwrap(), 0);
+        let slot_tt = free_rope_slot_at(&engine.world, tt_0, a1.0, a1.1).expect("TT0 right slot free");
+        let slot_lamp = free_rope_slot_at(&engine.world, lamp_3, l0.0, l0.1).expect("lamp3 slot free");
+        assert_eq!(slot_tt, 1);
+        assert_eq!(slot_lamp, 0);
+        let cable_slot = engine.world.bin_slots.iter().position(|s| s.part_type == 76).expect("cable bin slot");
+        let _cable = connect_rope(&mut engine.world, 76, tt_0, slot_tt, &[], lamp_3, slot_lamp).expect("connect steel cable");
+        engine.world.bin_slots.remove(cable_slot);
+
+        engine.world.begin_run();
+        for _ in 0..180 {
+            engine.world.step();
+            if engine.world.goal_status == 2 {
+                break;
+            }
+        }
+        assert_eq!(engine.world.part(fl_6).unwrap().frame, 2, "Cannonball [22] must turn on placed Flashlight [6]");
+        assert_eq!(engine.world.part(flash_9).unwrap().frame, 2, "Flashlight [9] must stay lit at frame 2");
+        assert_eq!(engine.world.part(lamp_3).unwrap().state, 1, "Tipping TT [0] must pull Steel Cable and turn on Lava Lamp [3]");
+        assert_eq!(engine.world.part(lamp_14).unwrap().state, 1, "Lava Lamp [14] must stay on");
+        assert_eq!(engine.world.goal_status, 2, "Level #7 must be SOLVED (goal_status == 2) when all 4 lights are on!");
+    }
 }

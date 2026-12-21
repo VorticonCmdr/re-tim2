@@ -393,10 +393,7 @@ pub fn on_pull_checked(
             air_fire::on_pull(world, puller_id, target_id, target_type, direction);
             false
         }
-        27 | 29 => {
-            electric_light::on_pull(world, target_id, target_type, direction);
-            false
-        }
+        27 | 29 => electric_light::on_pull_checked(world, target_id, target_type, direction),
         31 | 89 | 90 => {
             motors::on_pull(world, target_id, target_type, direction);
             false

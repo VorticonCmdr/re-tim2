@@ -559,39 +559,6 @@ impl SimWorld {
                 if (p.flags3 & 0x0040) != 0 {
                     continue;
                 }
-                if matches!(p.part_type, 8 | 10 | 76) {
-                    // Keep belts/ropes whose endpoints are both locked.
-                    let connected_locked = if let Some(b) = &p.belt {
-                        let f = b
-                            .first
-                            .and_then(|fid| self.part(fid))
-                            .map(|q| (q.flags3 & 0x40) != 0)
-                            .unwrap_or(false);
-                        let l = b
-                            .last
-                            .and_then(|lid| self.part(lid))
-                            .map(|q| (q.flags3 & 0x40) != 0)
-                            .unwrap_or(false);
-                        f && l
-                    } else if let Some(r) = &p.ropes[0] {
-                        let f = r
-                            .first
-                            .and_then(|fid| self.part(fid))
-                            .map(|q| (q.flags3 & 0x40) != 0)
-                            .unwrap_or(false);
-                        let l = r
-                            .last
-                            .and_then(|lid| self.part(lid))
-                            .map(|q| (q.flags3 & 0x40) != 0)
-                            .unwrap_or(false);
-                        f && l
-                    } else {
-                        false
-                    };
-                    if connected_locked {
-                        continue;
-                    }
-                }
                 to_bin.push(*id);
             }
             // If any pulley is unlocked, also remove the rope attached to it (`src/level.c:518-537`).

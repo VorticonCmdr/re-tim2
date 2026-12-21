@@ -196,15 +196,19 @@ pub fn on_collide(
     target_id: PartId,
     target_type: u16,
     edge: i32,
-    _impact_angle: i32,
+    impact_angle: i32,
 ) -> bool {
     match target_type {
         // Conveyor Belt (`5` — `src/behavior/type5.c:collide_5`): push top in `+state`, bottom in `-state`.
         5 => {
             let state = world.part(target_id).map(|p| p.state).unwrap_or(0);
-            if state != 0 && (edge == 0 || edge == 4) {
+            let m_flags2 = world.part(mover_id).map(|p| p.flags2).unwrap_or(0);
+            let ang_i16 = impact_angle as i16;
+            let top_hit = (edge == 0 && (m_flags2 & 0x1000) == 0) || (-2048..=2048).contains(&ang_i16);
+            let bot_hit = edge == 2 && (m_flags2 & 0x1000) == 0;
+            if state != 0 && (top_hit || bot_hit) {
                 let step = state.abs() << 11;
-                let dir = if edge == 0 { state.signum() } else { -state.signum() };
+                let dir = if top_hit { state.signum() } else { -state.signum() };
                 if let Some(mp) = world.part_mut(mover_id) {
                     if dir > 0 {
                         mp.vel.0 = (mp.vel.0 + step).min(step);
