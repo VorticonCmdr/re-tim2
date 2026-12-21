@@ -148,6 +148,15 @@ def compare(image, linked, ranges):
     return len(relocs)
 
 
+def check_relocation_order(image, linked):
+    """Check TLINK's ordering across segments after verifying the site set."""
+    sites = set(relocations(linked))
+    expected = [(off, para) for off, para in relocation_records(image.data)
+                if para * 16 + off in sites]
+    if list(relocation_records(linked)) != expected:
+        raise ValueError('MZ relocation encoding or order differs across segments')
+
+
 def check_ordered_range(image, linked, name, first, last):
     """Compare a file range and its relocation records in linker order."""
     compare(image, linked, [(name, first, last)])
@@ -306,6 +315,7 @@ def check(work, image):
                   for r in image.relocs)
     if count != checked:
         raise ValueError('Unexpected relocation outside the recovered regions')
+    check_relocation_order(image, linked)
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
     # Partial runtime contributions also retain fixup order.
@@ -331,7 +341,7 @@ def check(work, image):
         paragraph = image.segments[index].paragraph
         print(f'Overlay {paragraph:04X}: {size} bytes, {fixups} ordered fixups and {padding} padding bytes exact')
         total += size
-    print(f'{total} code segment bytes, {count} MZ relocation sites verified')
+    print(f'{total} code segment bytes, {count} ordered MZ relocation records verified')
 
 
 def main():

@@ -4,7 +4,7 @@ from struct import pack, pack_into, unpack_from
 import unittest
 
 from layout import CODE, OVERLAYS, UNITS
-from rebuild import check_ordered_range, check_overlay, check_segment, compare
+from rebuild import check_ordered_range, check_overlay, check_relocation_order, check_segment, compare
 from tim2 import DGROUP_PARTS, Image, ROOT, fbov_directory, relocation_records, word
 from trigtab import arctangent, cosine
 
@@ -3198,6 +3198,22 @@ class LayoutTests(unittest.TestCase):
         ds = base + self.image.segments[83].base
         self.assertEqual(linked[ds+0x6138:ds+0x619e],
                          pack('<6H', 1, 0, 1, 63, 64, 63) + b'String reference out of range\0'*3)
+
+    def test_cross_segment_relocations(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        check_relocation_order(self.image, linked)
+        # The last draw_leaf fixup is immediately followed by the two
+        # VQT callbacks in DGROUP. Swap across this boundary so that
+        # each segment taken separately still has the right order.
+        records = list(relocation_records(linked))
+        index = records.index((0x57e, 0x3ad7))
+        self.assertEqual(records[index+1:index+3], [(0x58fa, 0x45d5), (0x58fe, 0x45d5)])
+        pos = word(linked, 24) + 4*index
+        linked[pos:pos+8] = linked[pos+4:pos+8] + linked[pos:pos+4]
+        check_segment(self.image, linked, 25)
+        check_segment(self.image, linked, 83)
+        with self.assertRaisesRegex(ValueError, 'order differs across segments'):
+            check_relocation_order(self.image, linked)
 
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()

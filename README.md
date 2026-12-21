@@ -388,8 +388,10 @@ Offsets below are inclusive file offsets in the installed executable.
 | Stack alignment and initial stack | 541BC–5423F | | 132 |
 | Borland C0.ASM code | 05400–056A2 | | 675 |
 
-All 3,930 MZ relocation sites and all 3,070 overlay fixups in the partial
-link match. The installed executable has 4,206 MZ relocation sites. See the
+All 3,930 MZ relocation records and all 3,070 overlay fixups in the
+partial link match. After checking the set of sites, the verifier compares
+the entire MZ sequence with the corresponding records from the original
+4,206, including their order across segments. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. The totals count only fully linked matches. The preliminary
 library scans that skip linker operands are separate.
@@ -408,6 +410,14 @@ The FBOV directory at 0x54240 points to 94 segment records at 0x4A310.
 The mapper parses 34 overlays, 311 stub entries and 3,070 overlay fixups.
 The calls listing shows candidates with a relocated far-call operand.
 It omits near calls and indirect dispatch.
+
+TLINK emits MZ relocations in object order. For example, the part table
+relocations occur between two groups of 1A31 code references. The far
+widget and style tables follow the code that uses them. In 3AD7 the
+four calls from `draw_leaf` precede the two DGROUP drawing callbacks,
+then the code references resume. [The link order](tools/layout.py)
+preserves these boundaries while the initial segment declarations
+keep the load addresses fixed.
 
 ### Segment 0000 is partially complete
 

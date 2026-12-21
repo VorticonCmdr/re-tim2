@@ -5,6 +5,11 @@ void multiply_long(void);
 void shift_left_long(void);
 unsigned char near palette_color(int);
 
+/* DS:58F8. These callbacks follow draw_leaf's code fixups in the MZ table. */
+void (*vqt_fill)(int, int, int, int) = fill_box;
+void (*vqt_pixel)(int, int, int) = put_pixel;
+BitReader get_bits = read_bits;
+
 void near draw_leaf(int x, int y, unsigned w, unsigned h)
 {
     int bottom, right;

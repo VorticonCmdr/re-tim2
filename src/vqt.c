@@ -7,10 +7,6 @@ void near flip_x(int, int, int, int);
 void near flip_y(int, int, int, int);
 void near flip_xy(int, int, int, int);
 
-void (*vqt_fill)(int, int, int, int) = fill_box;
-void (*vqt_pixel)(int, int, int) = put_pixel;
-BitReader get_bits = read_bits;
-
 BitStream *open_vqt(unsigned char huge *data)
 {
     if (vqt_busy) return 0;

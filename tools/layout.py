@@ -28,6 +28,14 @@ OVERLAY_MEMBERS = {'OVRHALT', 'OVRHP', 'OVRMAN', 'OVRSWAP', 'OVRUSER',
 # CM.LIB fills the rest of _TEXT after the overlay halt routines.
 CM_CODE = ('CM.LIB', 0x67f1, 0xf5f6)
 
+# C and assembly names for Borland's register-based helpers. Define these
+# relative to the beginning of _TEXT, independently of object link order.
+RUNTIME_ALIASES = {
+    '_multiply_long': 0x180a, '_compare_huge': 0x1821,
+    '_divide_long': 0x18f0, '_unsigned_divide_long': 0x18f7,
+    '_shift_left_long': 0x199e, '_shift_right_long': 0x19bf,
+}
+
 UNITS = {
     0: ('RUNTIME', [
         ('ovrhalt', 0x67bc, 0x67f0),
@@ -306,10 +314,7 @@ CODE = {
         '_open_output': 0xb20, '_close_output': 0xc9d, '_resource_read': 0xd10,
         '_resource_seek': 0xe6d, '_resource_tell': 0xf2a, '_read_byte': 0xfdc,
         '_resource_write': 0x10d5, '_write_byte': 0x1135, '_game_malloc': 0x127a,
-        '_game_calloc': 0x12bf, '_game_free': 0x130c,
-        # Friendly aliases used by the assembly and VQT code for Borland helpers.
-        '_multiply_long': 0x180a, '_divide_long': 0x18f0, '_unsigned_divide_long': 0x18f7,
-        '_shift_left_long': 0x199e, '_shift_right_long': 0x19bf, '_compare_huge': 0x1821},
+        '_game_calloc': 0x12bf, '_game_free': 0x130c},
     1: {'_config_step': 0x6, '_change_language': 0x36b, '_list_languages': 0x49d},
     2: {'_cd_0001': 0x1, '_stop_cd': 0xe, '_cd_drive': 0x18, '_cd_play': 0x22,
         '_cd_pause': 0x106, '_cd_state': 0x11d, '_cd_015c': 0x15c, '_cd_busy': 0x2cb},
@@ -564,7 +569,7 @@ def generate(work, image):
     # TLINK creates one FBOV row per segment, including empty ones.
     # Declare the resident segments before C0M so that _FARDATA, its
     # last far data slot, follows the other eight far state segments.
-    order = [(segment_name(i), 'CODE' if i < 31 else 'FAR_DATA', 0, {})
+    order = [(segment_name(i), 'CODE' if i < 31 else 'FAR_DATA', 0, RUNTIME_ALIASES if i == 0 else {})
              for i in range(40)]
     alignment = {segment_name(i): value for i, value in CODE_ALIGNMENT.items()}
     alignment['TRIG_TEXT'] = WORD
@@ -615,7 +620,7 @@ def generate(work, image):
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 for name in OVERLAYS.values():
                     objects.extend(f'/o {obj} /o-' for obj in overlay_objects(name))
-            if obj == 'sound':
+            if obj == 'search':
                 objects.extend(['GAMEVARS', 'PARTDEFS'])
             if obj == 'input':
                 # Last turn and the simulation constants precede the TIM string.
@@ -639,4 +644,16 @@ def generate(work, image):
     ])
     if specs:
         flush()
+    # TLINK emits MZ records in object order, interleaving different
+    # segments. ORDER already fixes the segment layout independently.
+    for before, group in [
+        ('TEXTFX', ['CURSORS', 'CLASSES']),
+        ('SOUND', ['FXSTYLE']),
+        ('ANIM', ['TSTATE', 'DEFSTYLE']),
+        ('OVRDAT', ['OVRHALT', 'OVRHP']),
+    ]:
+        for obj in group:
+            objects.remove(obj)
+        position = objects.index(before)
+        objects[position:position] = group
     return objects
