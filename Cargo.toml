@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = [
+    "rust/tim2-core",
+    "rust/tim2-web",
+]
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
