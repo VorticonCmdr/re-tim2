@@ -2102,6 +2102,69 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 64)
                 linked[start+offset] ^= 1
 
+    def test_hint_editor_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(65, CODE)
+        self.assertEqual(check_segment(self.image, linked, 65), (117, 0))
+        self.assertEqual(check_overlay(self.image, linked, 65), (5689, 209, 37))
+        stub = word(linked, 8) * 16 + 0x45790
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (67472, 5689, 418, 17))
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        names = self.map_entries(65)
+        self.assertEqual([names[pos] for pos in entries], [
+            'HINT_HANDLE', 'CONFIRM_DELETE_HINT', 'HINT_VOICE_EVENT', 'MOVE_HINT',
+            'SAVE_HINT', 'HINT_EVENT', 'HINT_INPUT', 'REGISTER_HINT', 'DRAW_HINT_HANDLES',
+            'HINTS_VISIBLE', 'HIDE_HINTS', 'SHOW_HINTS', 'COUNT_HINTS', 'CLEAR_HINTS',
+            'WRITE_HINTS', 'READ_HINTS', 'SHOW_HINT_BOX'])
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        fixups = unpack_from('<209H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[65].fixups)
+        # 126 far calls, 79 references to the hint records and four callbacks.
+        refs = [p for p in fixups if code[p-3] != 0x9a]
+        self.assertEqual(len(refs), 83)
+        self.assertEqual({p for p in refs if word(code, p) != 31*8},
+                         {0x19f, 0x1b7, 0x7e9, 0x823})
+        self.assertEqual(unpack_from('<H5xH', code, 0x19f), (9*8, 0x4c4f))
+        self.assertEqual(unpack_from('<H5xH', code, 0x1b7), (65*8, 0x3e))
+        self.assertEqual(unpack_from('<HBH', code, 0x7e9), (65*8, 0x68, 0x2a))
+        self.assertEqual(unpack_from('<HBH', code, 0x823), (65*8, 0x68, 0x39))
+        # add_hint and delete_hint are local to the overlay.
+        prologues = {m.start() for m in re.finditer(b'\x55\x8b\xec', code)}
+        self.assertEqual(prologues, set(entries) | {0x349, 0x3c3})
+        self.assertEqual(unpack_from('<4H', code, 0xd48), (0xd20, 0x915, 0x92e, 0x9b1))
+        self.assertEqual(unpack_from('<4H', code, 0x11ad), (0x1041, 0x1058, 0x106f, 0x1085))
+
+    def test_hint_editor_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'hint editor data',
+                                             0x4ea46, 0x4ea96), (80, 1))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual([symbols[p] for p in range(0x38f6, 0x3908, 2)],
+                         ['HINT_RESULT', 'HINT_DISPLAY', 'HINT_X', 'HINT_Y', 'HINT_MOVED',
+                          'HINT_NEW', 'HINT_VOICE', 'HINT_DRAGGING', 'TEMP_HINT'])
+        self.assertEqual([symbols[p] for p in (0x7980, 0x7a7f)], ['HINT_TEXT', 'ACTIVE_HINT'])
+        self.assertEqual(linked[ds+0x38f6:ds+0x3906], bytes(16))
+        self.assertEqual(unpack_from('<20H', linked, ds+0x3906),
+                         (0, 0, 0, 0, 0, 0, 21010, 0, 4000, 0, 0, 0, 44, 43,
+                          0x4c4f, 0x1562, 0, 0, 8, 0))
+        self.assertEqual(unpack_from('<7H', linked, ds+0x392e),
+                         (21114, 21112, 21113, 21108, 21105, 21107, 0))
+        self.assertEqual(linked[ds+0x393c:ds+0x3946], b'HINT.ITF\0\0')
+
+    def test_hint_editor_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 67472
+        for region, offset in [('code', 0x1b7), ('code', 0x3c3), ('code', 0x11ad),
+                               ('code', 5688), ('fixups', 5689), ('padding', 6143)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 65 ' + region):
+                    check_overlay(self.image, linked, 65)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2204,6 +2267,7 @@ class LayoutTests(unittest.TestCase):
             (62, '4568', 0x4aa80, 0x4aaa9),
             (63, '456B', 0x4aab0, 0x4aafc),
             (64, '4570', 0x4ab00, 0x4ab8d),
+            (65, '4579', 0x4ab90, 0x4ac04),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

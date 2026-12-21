@@ -1,4 +1,5 @@
 /* Overlay 54. The left control panel and bulk part locking. */
+#include "hints.h"
 #include "panel.h"
 #include "partbin.h"
 #include "iface.h"
@@ -25,9 +26,6 @@ int file_dialog(int);
 void show_music_box(void);
 void show_gravity_box(void);
 void show_hint_lock_box(void);
-int ov65_4d(void);
-void ov65_52(void);
-void ov65_57(int);
 int ov67_34(int);
 int ov69_3e(int);
 void ov69_43(int, int);
@@ -58,7 +56,7 @@ void show_panel(void)
     set_widget_dirty(0, panel_group, 2);
     for (i = 0; i < 10; i++)
         enable_widget(panel_controls[i], 0x8000);
-    find_widget(10010)->cursor = ov65_4d() ? 33 : 26;
+    find_widget(10010)->cursor = hints_visible() ? 33 : 26;
     find_widget(TEST_BUTTON)->cursor = mode == 8 ? 37 : 36;
     if (mode != 1)
         find_widget(10002)->cursor = 39;
@@ -212,9 +210,9 @@ void panel_event(int id)
         show_hint_lock_box();
         break;
     case 10010 - FIRST_BUTTON:
-        if (ov65_4d()) ov65_52();
-        else ov65_57(2);
-        find_widget(10010)->cursor = ov65_4d() ? 33 : 26;
+        if (hints_visible()) hide_hints();
+        else show_hints(2);
+        find_widget(10010)->cursor = hints_visible() ? 33 : 26;
         return;
     case TEST_BUTTON - FIRST_BUTTON:
         switch (mode) {

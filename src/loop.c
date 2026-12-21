@@ -1,4 +1,5 @@
 /* 1436:08AB. Playfield setup, the main event loop and two-player turns. */
+#include "hints.h"
 #include "sound.h"
 #include "partbin.h"
 #include "events.h"
@@ -12,7 +13,6 @@ extern void far *game_palette;
 extern int field_top, field_bottom, field_left, field_right;
 extern int timer_active, timed_ticks, two_player;
 extern int pending_frames;
-extern Widget far *widget;
 extern int player, last_turn, turn, time_a, time_b;
 extern PartPtr drag_a, drag_b, drag_c;
 
@@ -95,16 +95,16 @@ void game_loop(void)
         cursor_mode(-3, 0);
         if (tool != 9 && !(tool & 0x8000)) {
             bin_shortcut();
-            if (widget && widget->callback && !in_playfield())
-                widget->callback(widget, 0);
+            if (active_hint && active_hint->callback && !in_playfield())
+                active_hint->callback(active_hint, 0);
             dispatch_events(0, notify_control);
             if (mode == MODE_MENU)
                 continue;
         }
-        if (in_playfield() && !widget) {
+        if (in_playfield() && !active_hint) {
             ov70_25();
             outside = 0;
-        } else if (!widget) {
+        } else if (!active_hint) {
             if (tool == 9 || (tool & 0x8000))
                 ov70_25();
             if (current_part && !outside) {

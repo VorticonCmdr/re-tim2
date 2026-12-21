@@ -1,4 +1,5 @@
 /* Overlay 62. Bulk part locking and hints. */
+#include "hints.h"
 #include "iface.h"
 #include "panel.h"
 
@@ -12,7 +13,6 @@
 extern unsigned htlock_group;
 void run_dialog(int *, void (*)(unsigned), int);
 void update_mouse_bounds(int);
-void show_hint_box(void);
 
 void show_hint_lock_box(void);
 void hint_lock_event(unsigned);

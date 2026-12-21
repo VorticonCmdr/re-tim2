@@ -1,4 +1,5 @@
 /* 1562:01CD. Clipping, field and widget drawing, and frame presentation. */
+#include "hints.h"
 #include "sound.h"
 #include "iface.h"
 #include "panel.h"
@@ -6,7 +7,6 @@
 extern int page_base, work_page, widget_group, frame_number, level_state;
 void mouse_rect(int, int, int, int);
 int update_tooltip(WidgetPtr, int);
-void ov65_48(void);
 void select_default_cursor(void);
 void reset_tooltip(void);
 void clear_widget_damage(void);
@@ -131,7 +131,7 @@ void present_frame(void)
             current_part->connection.links[1])
             draw_outline(current_part->connection.links[1], 0, 0);
     } else
-        ov65_48();
+        draw_hint_handles();
     if (line_color != -1) {
         pen_color = line_color;
         draw_line(line_start.x - origin_x, line_start.y - origin_y,

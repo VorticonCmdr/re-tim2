@@ -36,8 +36,8 @@ def prepare(work, image, tasm):
             dos_text(work / f'{obj}.C', source.read_text())
             # -Y directs function pointers through the resident overlay stub.
             flags = '-c -mm -2 -O -G -Z -Y'
-            if obj in ('PARTBIN', 'DOSREQ', 'MUSICBOX'):
-                # Each has a word table or variable at an odd data offset.
+            if obj in ('PARTBIN', 'DOSREQ', 'MUSICBOX', 'HINTBOX'):
+                # These modules access packed records or unaligned words.
                 flags += ' -a1'
             command = f'bcc {flags} {obj}.c'
         else:
@@ -270,6 +270,8 @@ def check(work, image):
         ('professor data', 0x4e882, 0x4e9ba),
         ('solution editor stub', 0x4ab00, 0x4ab8e),
         ('solution editor data', 0x4e9ba, 0x4ea46),
+        ('hint editor stub', 0x4ab90, 0x4ac05),
+        ('hint editor data', 0x4ea46, 0x4ea96),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

@@ -1,4 +1,5 @@
 /* Overlay 60. Context help and the Professor's puzzle tutorial. */
+#include "hints.h"
 #include "solve.h"
 #include "profesor.h"
 #include "iface.h"
@@ -43,11 +44,6 @@ PartPtr pick_part(PartPtr);
 void show_part_info(void);
 void show_music_box(void);
 int file_dialog(int);
-int ov65_4d(void);
-void ov65_52(void);
-void ov65_57(int);
-int ov65_5c(void);
-void show_hint_box(void);
 int ov69_3e(int);
 void *fopen(const char *, const char *);
 int fclose(void *);
@@ -150,11 +146,11 @@ void show_help(int topic)
     switch (help_action) {
     case STEP_HINTS:
         if (mode != 1 && mode != 6) {
-            if (!ov65_5c()) {
+            if (!count_hints()) {
                 mark_screen(1);
                 show_dialog(0, 31112, 31107, 0, 600);
-            } else if (ov65_4d()) ov65_52();
-            else ov65_57(2);
+            } else if (hints_visible()) hide_hints();
+            else show_hints(2);
         } else show_hint_box();
         break;
     case PICK_HELP:
@@ -654,7 +650,7 @@ void tutorial_text(void)
         tutorial_actions &= ~STEP_GOAL_TEXT;
         tutorial_passed &= ~STEP_GOAL_TEXT;
     }
-    if (ov65_5c()) mark_tutorial_step(STEP_HINTS);
+    if (count_hints()) mark_tutorial_step(STEP_HINTS);
     else tutorial_actions &= ~STEP_HINTS;
     if (has_goals()) mark_tutorial_step(STEP_CONDITIONS);
     else tutorial_actions &= ~STEP_CONDITIONS;

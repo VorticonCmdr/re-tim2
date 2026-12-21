@@ -1,4 +1,5 @@
 /* 1436:0CDE. Reset the level and the 281 part descriptors. */
+#include "hints.h"
 #include "solve.h"
 #include "parts.h"
 #include "help.h"
@@ -7,7 +8,6 @@ extern int action, level_state, level_dirty;
 extern char level_name[], level_goal[], status_color;
 extern unsigned char player_color;
 int show_cursor(int);
-void ov65_61(void);
 
 void reset_level(void)
 {
@@ -15,7 +15,7 @@ void reset_level(void)
     origin_y = 0;
     clear_goals();
     clear_parts();
-    ov65_61();
+    clear_hints();
     reset_tutorial();
     level_state = 0;
     head_a = tail_a = 0;

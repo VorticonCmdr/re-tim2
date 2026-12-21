@@ -3,6 +3,7 @@
 #include "iface.h"
 #include "partbin.h"
 #include "progpart.h"
+#include "hintdata.h"
 
 /* Overlays 50, 51 and 52. */
 TextBox control_box = {0};
@@ -60,13 +61,9 @@ char choice_padding[8] = {0};
 
 /* 0670. Overlay 65 reads and writes eight hints. The text begins
    six bytes into each 261-byte record. */
-typedef struct Hint {
-    int x, y, direction;
-    char text[255];
-} Hint;
 int hint_count = 0;
-Hint hints[8] = {{0}};
-Widget hint_widgets[8] = {{0}};
+Hint hints[MAX_HINTS] = {{0}};
+Widget hint_widgets[MAX_HINTS] = {{0}};
 char hint_padding[6] = {0};
 
 /* 0FE0. Overlay 67 loads the player settings and puzzle progress
@@ -85,5 +82,4 @@ char progress_padding[1] = {0};
 /* 1120. Overlay 75 registers this widget with add_widget. */
 Widget widget_75 = {0};
 
-typedef char check_hint[sizeof(Hint) == 261 ? 1 : -1];
 typedef char check_progress[sizeof(Progress) == 319 ? 1 : -1];

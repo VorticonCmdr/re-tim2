@@ -32,9 +32,9 @@ extrn _mark_moving_part:far
 extrn _mark_overlaps:far
 extrn _move_contents:far
 extrn _next_candidate:far
-extrn _ov65_4d:far
-extrn _ov65_52:far
-extrn _ov65_57:far
+extrn _hints_visible:far
+extrn _hide_hints:far
+extrn _show_hints:far
 extrn _ov82_20:far
 extrn _ov82_75:far
 extrn _part_angle:far
@@ -224,9 +224,9 @@ _run_machine proc far
     mov byte ptr [bp-1],0
     link_call _begin_run
     link_call _reset_goal_timer
-    call _ov65_4d
+    call _hints_visible
     mov ds:[run_status],ax
-    call _ov65_52
+    call _hide_hints
     jmp near ptr check_run_action
 run_frame_loop:
     call _poll_input
@@ -349,7 +349,7 @@ _end_run proc far
     cmp word ptr ds:[run_status],0
     jz L0192
     push 2
-    call _ov65_57
+    call _show_hints
     add sp,2
 L0192:
     call _recycle_forces

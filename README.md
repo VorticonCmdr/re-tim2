@@ -26,9 +26,9 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B and 4570 add `-Y` for
+4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570 and 4579 add `-Y` for
 overlay callbacks.
-The parts bin, file dialog and music box also use `-a1` for byte alignment.
+The parts bin, file dialog, music box and hint editor also use `-a1` for byte alignment.
 The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
@@ -42,7 +42,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 64 it checks the
+and the frame data in DGROUP. For overlays 49 through 65 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -172,12 +172,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/htlock.c (overlay 62) | 61150–6126B | 2 | 284 |
 | src/profesor.c (overlay 63) | 61290–61CEC | 9 | 2,653 |
 | src/solve.c (overlay 64) | 61DB0–646D7 | 23 | 10,536 |
-| **Game code segments, including tables** | | **1,056** | **244,077** |
+| src/hintbox.c (overlay 65) | 649E0–66018 | 19 | 5,689 |
+| **Game code segments, including tables** | | **1,075** | **249,766** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **252,266** |
+| **Code segments including overlay and string runtimes** | | | **257,955** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -240,6 +241,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 64 resident stub and entry table | 4AB00–4AB8D | | 142 |
 | Overlay 64 ordered fixups | 646D8–6495D | | 646 |
 | Overlay 64 alignment padding | 6495E–649DF | | 130 |
+| Overlay 65 resident stub and entry table | 4AB90–4AC04 | | 117 |
+| Overlay 65 ordered fixups | 66019–661BA | | 418 |
+| Overlay 65 alignment padding | 661BB–661DF | | 37 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -261,6 +265,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/htlock.c result, tab order, filename and alignment | 4E86A–4E881 | | 24 |
 | src/profesor.c timer, voice flag, animation tags, filename table and literals | 4E882–4E9B9 | | 312 |
 | src/solve.c editor defaults, tab order, filenames and format strings | 4E9BA–4EA45 | | 140 |
+| src/hintbox.c editor state, temporary widget, tab order and filename | 4EA46–4EA95 | | 80 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -279,7 +284,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 1,854 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,063 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1217,8 +1222,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 67,472 bytes of payload for overlays
-49 through 64. Overlays 65 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 73,616 bytes of payload for overlays
+49 through 65. Overlays 66 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2070,6 +2075,61 @@ and Dynamite entries from the installed `SOLVE.RES`, the rebuilt
 external calls. It checked the eight-slot limit, removal and compaction,
 both file formats, reverse-direction dragging, frame remapping, preview
 updates and dialog callbacks.
+
+### Segment 4579 is complete
+
+FBOV row 65 describes the 117-byte resident stub at 4579:0000–0074.
+All 17 public routines and two internal helpers in [hintbox.c](src/hintbox.c)
+match with `bcc -c -mm -2 -O -G -Z -Y -a1`. A short inline assembly block
+keeps the empty-text dialog call in the Close handler separate from the
+shared Display and New paths. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 006B | `read_hints` |
+| 00DC | 0043 | `register_hint` |
+| 0236 | 0066 | `write_hints` |
+| 02B9 | 0061 | `clear_hints` |
+| 0349 | internal | `add_hint` |
+| 03C3 | internal | `delete_hint` |
+| 0546 | 0048 | `draw_hint_handles` |
+| 0607 | 0070 | `show_hint_box` |
+| 0866 | 0025 | `confirm_delete_hint` |
+| 08D3 | 0039 | `hint_event` |
+| 0D50 | 0020 | `hint_handle` |
+| 0E88 | 003E | `hint_input` |
+| 11B5 | 0034 | `save_hint` |
+| 1296 | 005C | `count_hints` |
+| 12A4 | 0057 | `show_hints` |
+| 1314 | 0052 | `hide_hints` |
+| 135E | 004D | `hints_visible` |
+| 1366 | 002F | `move_hint` |
+| 15D1 | 002A | `hint_voice_event` |
+
+The eight [261-byte hint records](src/hintdata.h) start at 422B:0672.
+Each holds two coordinates, a direction and a 255-byte text buffer.
+The reader counts nonempty slots independently of the stored count.
+Files before version 274 omit the direction word, so the reader sets
+it to zero. Eight 40-byte widgets at 422B:0E9A represent the markers.
+Rotation cycles through directions 0, 1, 3, 2 and back to 0. Deletion
+shifts coordinates and text while retaining each destination's direction.
+
+The 80 bytes at DS:38F6–3945 include the editor state, a temporary
+widget, the tab order, `HINT.ITF` and an alignment byte. The widget's
+draw callback accounts for the relocation at DS:3924. The text buffer
+at DS:7980 ends just before the active widget pointer at DS:7A7F.
+
+The 6,144-byte payload at 649E0–661DF contains 5,689 code bytes,
+209 ordered fixups and 37 alignment bytes. The fixups cover 126 far
+calls, 79 far data references and four callback pointers. The payload
+SHA-256 is
+`1783dc9e0a10d1864b91f92052f819703dbd57c1201c5e2a83f33b6690ac8d68`.
+
+An isolated DOSBox-X probe exercised all 19 routines with the rebuilt
+`far_copy` and simulated file, input, display and sound services. It
+checked version 273 and 274 reads, a write round trip, visibility,
+handle selection, rotation, drag limits, saving, deletion, insertion,
+voice replay and animation wraparound.
 
 ### Extending the build
 
