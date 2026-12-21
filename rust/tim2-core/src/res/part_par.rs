@@ -87,6 +87,14 @@ impl ParAsset {
             }
         }
 
+        let vertex_count = if frames > 0 { vertices / frames } else { 0 };
+        if vertex_count > 0 {
+            for f in &mut orig_outlines {
+                if f.len() > vertex_count {
+                    f.truncate(vertex_count);
+                }
+            }
+        }
         let mut outlines = orig_outlines.clone();
         let is_wall = matches!(part_type, 2 | 99 | 100 | 101 | 102 | 126);
         if (options & MIRROR_X) != 0 {
@@ -121,7 +129,6 @@ impl ParAsset {
             }
         }
 
-        let vertex_count = if frames > 0 { vertices / frames } else { 0 };
         Ok(Self {
             part_type,
             density,

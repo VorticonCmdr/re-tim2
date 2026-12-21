@@ -4019,4 +4019,154 @@ mod tests {
 
         engine.world.end_run();
     }
+
+    #[test]
+    fn test_batch4c_spawn_explosion_trimmers_and_terminal_vel() {
+        use super::game::Tim2Engine;
+        use super::res::part_par::ParAsset;
+        use super::sim::belts_ropes::connect_rope;
+        use super::sim::physics;
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // 1. spawn_created_part keeps zero-vertex spawned parts collisionless (type 49 & 72),
+        //    type 49 size == (0, 0), and destructible walls (type 1) keep 4 rectangle vertices.
+        engine.start_workshop();
+        let end49 = engine.world.spawn_created_part(49, 100, 100, Some(false));
+        let p49 = engine.world.part(end49).unwrap();
+        assert_eq!(p49.size, (0, 0), "type 49 cut rope end must have (0,0) size");
+        assert!(p49.vertices.is_empty(), "type 49 cut rope end must have no collision vertices");
+
+        let peg72 = engine.world.spawn_created_part(72, 120, 120, Some(false));
+        let p72 = engine.world.part(peg72).unwrap();
+        assert_eq!(p72.size, (15, 10), "type 72 detached match peg must keep (15,10) extent");
+        assert!(p72.vertices.is_empty(), "type 72 detached match peg must have no collision vertices");
+
+        let wall1 = engine.world.spawn_created_part(1, 200, 200, Some(true));
+        let w1 = engine.world.part(wall1).unwrap();
+        assert_eq!(w1.vertices.len(), 4, "destructible wall type 1 must keep 4 rectangle vertices");
+
+        // 2. detach_rope_end resets type 72 anchors before syncing rope state (both unflipped & flipped).
+        for flipped in [false, true] {
+            engine.start_workshop();
+            let match_p = engine.world.spawn_created_part(75, 200, 200, Some(true));
+            if flipped {
+                if let Some(mp) = engine.world.part_mut(match_p) {
+                    mp.flags2 |= 0x10;
+                }
+            }
+            engine.world.reset_part(match_p, &engine.assets.part_anims);
+            let cleat = engine.world.spawn_created_part(23, 280, 120, Some(true));
+            engine.world.reset_part(cleat, &engine.assets.part_anims);
+            let rope_id = connect_rope(&mut engine.world, 10, match_p, 0, &[], cleat, 0)
+                .expect("rope to match-on-spring");
+            let s_detach = engine.world.anim_start(75, 3);
+            if let Some(mp) = engine.world.part_mut(match_p) {
+                mp.state = 1;
+                mp.frame = s_detach - 1;
+            }
+            engine.world.begin_run();
+            engine.world.step();
+            let detached_id = engine
+                .world
+                .part(rope_id)
+                .unwrap()
+                .ropes[0]
+                .as_ref()
+                .and_then(|r| r.first)
+                .expect("rope first endpoint");
+            let dp = engine.world.part(detached_id).unwrap();
+            assert_eq!(dp.part_type, 72);
+            let expected_anchor = if flipped { (2, 7) } else { (13, 7) };
+            assert_eq!(
+                dp.anchors[0], expected_anchor,
+                "detached type 72 (flipped={flipped}) must have reset anchor {expected_anchor:?}"
+            );
+            let rope_end = engine
+                .world
+                .part(rope_id)
+                .unwrap()
+                .ropes[0]
+                .as_ref()
+                .unwrap()
+                .ends[0];
+            assert_eq!(
+                rope_end,
+                (dp.pos.0 + expected_anchor.0, dp.pos.1 + expected_anchor.1),
+                "rope endpoint must be synced using reset type 72 anchor immediately on detach"
+            );
+            engine.world.end_run();
+        }
+
+        // 3. Explosion 41 uses PART41.ANM frame-1 bounds (133x121) for carve_wall_41.
+        engine.start_workshop();
+        assert_eq!(engine.world.anim_frame_bounds(41, 1), Some((-31, -36, 133, 121)));
+        let blast = engine.world.spawn_created_part(41, 100, 100, Some(true));
+        if let Some(bp) = engine.world.part_mut(blast) {
+            bp.frame = 0;
+        }
+        // Horizontal brick wall spanning x=80..240, y=140..156.
+        // With frame-1 center (100 + 66 = 166), left cut is (166-64)&!15 + 8 = 104, right cut is (166+24)&!15 + 8 = 200.
+        // With old 70x66 center (135), left cut would be (135-64)&!15 + 8 = 72 (would wipe left half!).
+        let hwall = engine.world.spawn_created_part(1, 80, 140, Some(true));
+        if let Some(wp) = engine.world.part_mut(hwall) {
+            wp.size = (160, 16);
+            wp.default_size = (160, 16);
+            wp.set_rect_vertices();
+        }
+        engine.world.begin_run();
+        engine.world.step();
+        assert_eq!(
+            engine.world.part(blast).unwrap().size,
+            (133, 121),
+            "explosion 41 must resize to frame-1 bounds (133x121)"
+        );
+        let wp = engine.world.part(hwall).unwrap();
+        assert_eq!(
+            (wp.pos.0, wp.size.0),
+            (80, 24),
+            "left wall fragment must stop at x=104 (166-64=102 -> 96+8=104), got pos={} w={}",
+            wp.pos.0,
+            wp.size.0
+        );
+        engine.world.end_run();
+
+        // 4. PART37.PAR (Hedge Trimmers) truncates uneven outline to vertex_count = 7 for all outlines,
+        //    and flipped right-handle back edge triggers close (state=1).
+        let raw37 = engine.assets.archive.get("PART37.PAR").expect("PART37.PAR");
+        let par37 = ParAsset::from_bytes(raw37).expect("parse PART37.PAR");
+        assert_eq!(par37.vertex_count, 7, "PART37.PAR vertex_count must be 15 / 2 = 7");
+        for (i, ol) in par37.outlines.iter().enumerate() {
+            assert_eq!(ol.len(), 7, "PART37.PAR outline {i} must have 7 vertices");
+        }
+        engine.start_workshop();
+        let trim = engine.world.spawn_created_part(37, 200, 200, Some(true));
+        if let Some(tp) = engine.world.part_mut(trim) {
+            tp.flags2 |= 0x10;
+        }
+        engine.world.reset_part(trim, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(trim).unwrap().vertices.len(), 7);
+        let pulse = engine.world.spawn_created_part(20, 255, 210, Some(false));
+        if let Some(pp) = engine.world.part_mut(pulse) {
+            pp.vel = (-1000, 0);
+        }
+        let _ = super::sim::behaviors::on_collide(&mut engine.world, pulse, trim, 6, 0x4000);
+        assert_eq!(
+            engine.world.part(trim).unwrap().state,
+            1,
+            "flipped Hedge Trimmers must close on back-handle edge 6"
+        );
+
+        // 5. update_part_forces sets terminal_velocity = 0x2600 - air (not 0x2600 - g).
+        engine.world.gravity = 500;
+        engine.world.air_density = 100;
+        physics::update_part_forces(&mut engine.world);
+        let (g, air) = physics::environment_forces(engine.world.gravity, engine.world.air_density);
+        assert_ne!(g, air);
+        assert_eq!(
+            engine.world.part_types[0].terminal_velocity,
+            0x2600 - air,
+            "terminal_velocity must be 0x2600 - air (DOS motion.asm:512-514)"
+        );
+    }
 }

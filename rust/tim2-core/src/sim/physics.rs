@@ -59,7 +59,7 @@ pub fn update_part_forces(world: &mut SimWorld) {
             if matches!(ty, 0x3F | 0x4F | 0x6D | 0x20 | 0x21) {
                 world.part_types[ty].acceleration = 0;
             }
-            world.part_types[ty].terminal_velocity = 0x2600 - g;
+            world.part_types[ty].terminal_velocity = 0x2600 - air;
         }
     }
 }

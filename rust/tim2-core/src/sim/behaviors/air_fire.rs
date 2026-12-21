@@ -160,10 +160,10 @@ fn detach_rope_end(
         p.ropes[0] = None;
         p.links[0] = None;
     }
-    world.sync_rope_state(owner_id);
     if replacement_type == 72 {
         super::ropes_levers::reset(world, end_id, 72);
     }
+    world.sync_rope_state(owner_id);
     Some(end_id)
 }
 
@@ -887,11 +887,11 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         // Explosion (`41` — `src/behavior/type41.c:update_41`).
         41 => {
-            let (frame, pos, size, def_size, blast_snapshot) = match world.part_mut(id) {
+            let (frame, pos, blast_snapshot) = match world.part_mut(id) {
                 Some(p) => {
                     p.state = 1;
                     p.frame += 1;
-                    (p.frame, p.pos, p.size, p.default_size, p.clone())
+                    (p.frame, p.pos, p.clone())
                 }
                 None => return,
             };
@@ -902,18 +902,25 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
             }
             if frame == 1 {
-                let bw = size.0.max(def_size.0).max(52);
-                let bh = size.1.max(def_size.1).max(52);
-                let blast_cx = pos.0 + (bw >> 1);
-                let blast_cy = pos.1 + (bh >> 1);
+                let (fx0, fy0, fw0, fh0) = world
+                    .anim_frame_bounds(41, 0)
+                    .unwrap_or((0, 0, 72, 66));
                 let victims = world.find_in_box(
                     Some(id),
                     0x3000,
-                    pos.0 - 40,
-                    pos.1 - 24,
-                    pos.0 + bw + 20,
-                    pos.1 + bh + 8,
+                    pos.0 + fx0 - 40 - 1,
+                    pos.1 + fy0 - 24 - 1,
+                    pos.0 + fx0 + fw0 + 20 + 1,
+                    pos.1 + fy0 + fh0 + 8 + 1,
                 );
+                let (_, _, fw1, fh1) = world
+                    .anim_frame_bounds(41, 1)
+                    .unwrap_or((0, 0, 133, 121));
+                if let Some(p) = world.part_mut(id) {
+                    p.size = (fw1, fh1);
+                }
+                let blast_cx = pos.0 + (fw1 >> 1);
+                let blast_cy = pos.1 + (fh1 >> 1);
                 let wake_54 = world.anim_start(54, 8);
                 for vid in victims {
                     let vpart = match world.part(vid) {

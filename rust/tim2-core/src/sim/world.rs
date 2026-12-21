@@ -58,6 +58,7 @@ pub struct EditorSnapshot {
 pub struct AnimMeta {
     pub count: usize,
     pub tags: Vec<(u16, u16)>, // (frame, tag_id)
+    pub frame_bounds: Vec<(i32, i32, i32, i32)>, // (x, y, w, h)
 }
 
 impl AnimMeta {
@@ -164,6 +165,9 @@ impl SimWorld {
                 AnimMeta {
                     count: anim.count(),
                     tags: anim.tags.iter().map(|t| (t.frame, t.id)).collect(),
+                    frame_bounds: (0..anim.count())
+                        .map(|i| anim.anim_bounds(i).unwrap_or((0, 0, 0, 0)))
+                        .collect(),
                 },
             );
         }
@@ -188,6 +192,16 @@ impl SimWorld {
             .get(&ptype)
             .map(|m| m.frame_end(frame))
             .unwrap_or(-1)
+    }
+
+    #[inline]
+    pub fn anim_frame_bounds(&self, ptype: u16, frame: i32) -> Option<(i32, i32, i32, i32)> {
+        if frame < 0 {
+            return None;
+        }
+        self.anim_meta
+            .get(&ptype)
+            .and_then(|m| m.frame_bounds.get(frame as usize).copied())
     }
 
     /// Spawn a runtime-created part (e.g., Explosion `41`, Phazer pulse `20`, Cannonball, Remote Explosives `55`).
@@ -225,13 +239,15 @@ impl SimWorld {
             mass: td.mass,
             ..Default::default()
         };
-        if p.size.0 <= 0 {
-            p.size.0 = 16;
-            p.default_size.0 = 16;
-        }
-        if p.size.1 <= 0 {
-            p.size.1 = 16;
-            p.default_size.1 = 16;
+        if td.vertex_count > 0 || !td.shared_outlines.is_empty() || part_type == 97 {
+            if p.size.0 <= 0 {
+                p.size.0 = 16;
+                p.default_size.0 = 16;
+            }
+            if p.size.1 <= 0 {
+                p.size.1 = 16;
+                p.default_size.1 = 16;
+            }
         }
         p.sync_fixed_from_pos();
         let is_static = force_static.unwrap_or((p.flags & 0x4000) != 0);
@@ -254,8 +270,10 @@ impl SimWorld {
                     .collect();
                 p.recompute_vertex_angles();
             }
-        } else {
+        } else if td.vertex_count == 4 || part_type == 97 {
             p.set_rect_vertices();
+        } else {
+            p.vertices.clear();
         }
         self.parts.push(p);
         if is_static {
