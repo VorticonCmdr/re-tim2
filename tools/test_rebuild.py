@@ -2516,6 +2516,56 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 72)
                 linked[start+offset] ^= 1
 
+    def test_signin_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(73, CODE)
+        self.assertEqual(check_segment(self.image, linked, 73), (62, 0))
+        self.assertEqual(check_overlay(self.image, linked, 73), (2505, 110, 11))
+        base = word(linked, 8) * 16
+        stub = base + 0x45a60
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (95088, 2505, 220, 6))
+        self.assertEqual([word(linked, stub+34+5*i) for i in range(count)],
+                         [0, 0x6cb, 0x82d, 0x304, 0x1c7, 0x7ab])
+        self.assertEqual(self.map_entries(73), {
+            0: 'OPEN_SIGNIN', 0x1c7: 'LIST_PLAYERS', 0x304: 'SIGNIN_EVENT',
+            0x6cb: 'PLAYER_INPUT', 0x7ab: 'SIGN_IN', 0x82d: 'DRAW_PLAYERS'})
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        fixups = unpack_from('<110H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[73].fixups)
+        # List draw/input and dialog events take far pointers to the resident stubs.
+        callbacks = [p for p in fixups if word(linked, start+p) == 73*8]
+        self.assertEqual([unpack_from('<BHBH', linked, start+p-1) for p in sorted(callbacks)],
+                         [(0x68, 73*8, 0x68, slot) for slot in (0x2a, 0x25, 0x2f)])
+        self.assertEqual(sum(linked[start+p-3] == 0x9a for p in fixups), 107)
+        self.assertEqual(unpack_from('<BHH', linked, base+0x1a10b-self.image.header),
+                         (0x9a, 0x39, 0x45a6))
+        for site in (0x5278, 0x5433):
+            self.assertEqual(unpack_from('<BHH', linked, payload+site), (0x9a, 0x39, 73*8))
+
+    def test_signin_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'sign-in data',
+                                             0x4ebc0, 0x4ec04), (68, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x3a70:ds+0x3a7b], b'SIGNIN.RES\0')
+        self.assertEqual(unpack_from('<7H', linked, ds+0x3a7b),
+                         (25010, 25007, 25006, 25005, 25003, 25002, 0))
+        self.assertEqual(linked[ds+0x3a89:ds+0x3ab4],
+                         b'wb\0TIM*.SAV\0SIGNIN.ITF\0sign_in.bmp\0wt\0\n\0 \0\0')
+
+    def test_signin_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 95088
+        for region, offset in [('code', 0), ('code', 0x304), ('code', 2504),
+                               ('fixups', 2505), ('padding', 2735)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 73 ' + region):
+                    check_overlay(self.image, linked, 73)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2626,6 +2676,7 @@ class LayoutTests(unittest.TestCase):
             (70, '4597', 0x4ad70, 0x4adfd),
             (71, '45A0', 0x4ae00, 0x4ae29),
             (72, '45A3', 0x4ae30, 0x4ae5e),
+            (73, '45A6', 0x4ae60, 0x4ae9d),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

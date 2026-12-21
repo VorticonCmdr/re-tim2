@@ -1,4 +1,5 @@
 /* 1436:08AB. Playfield setup, the main event loop and two-player turns. */
+#include "signin.h"
 #include "tools.h"
 #include "hints.h"
 #include "sound.h"
@@ -20,7 +21,6 @@ extern PartPtr drag_a, drag_b, drag_c;
 void select_default_cursor(void);
 int show_cursor(int);
 void prepare_all(void);
-void ov73_39(void);
 void show_menu(void);
 int in_playfield(void);
 void notify_control(int);
@@ -72,7 +72,7 @@ void game_loop(void)
     reset_tools();
     action = IDLE;
     two_player = 0;
-    ov73_39();
+    sign_in();
     mode = MODE_MENU;
     outline_style = line_color = -1;
     previous = current_part = 0;

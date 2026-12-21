@@ -283,7 +283,7 @@ OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             58: 'GRAVITY', 59: 'INFO', 60: 'HELP', 61: 'PROGPART', 62: 'HTLOCK',
             63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE',
             67: 'PROGRESS', 68: 'PARTLOAD', 69: 'LEVEL', 70: 'TOOLS', 71: 'INTRO',
-            72: 'BACKDROP'}
+            72: 'BACKDROP', 73: 'SIGNIN'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -351,7 +351,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    73: {'_ov73_39': 0x39},
     74: {'_ov74_25': 0x25},
     75: {'_ov75_2f': 0x2f},
     76: {'_ov76_2a': 0x2a},
@@ -490,6 +489,11 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_bad_part_type': 0x7bf8, '_part_index': 0x7bfa, '_part_table': 0x7bfc,
        '_rope_end': 0x7c00, '_resize_origin': 0x7c04, '_resize_size': 0x7c08,
        '_backdrop_widget': 0x7c0c,
+       '_signin_path': 0x7c10, '_signin_name': 0x7c60, '_signin_control': 0x7c74,
+       '_signin_files': 0x7c76, '_signin_count': 0x7c7a, '_signin_rows': 0x7c7c,
+       '_signin_capacity': 0x7c7e, '_signin_first': 0x7c80, '_signin_index': 0x7c82,
+       '_signin_box': 0x7c84, '_signin_top': 0x7c9c, '_signin_height': 0x7c9e,
+       '_signin_done': 0x7ca0,
        '_save_header': 0x7cfc, '_guest_name': 0x7cfe,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
@@ -631,11 +635,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:3A6F.
+                # The overlay data runs from DS:31E6 through DS:3AB3.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3a70, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x3ab4, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

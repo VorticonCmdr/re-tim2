@@ -27,9 +27,9 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
-4584, 458F, 4592, 4597, 45A0 and 45A3 add `-Y` for overlay callbacks.
-The parts bin, file dialog, music box, hint editor, player progress
-and level modules also use `-a1` for byte alignment.
+4584, 458F, 4592, 4597, 45A0, 45A3 and 45A6 add `-Y` for overlay callbacks.
+The parts bin, file dialog, music box, hint editor, player progress,
+level and sign-in modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
@@ -43,7 +43,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 72 it checks the
+and the frame data in DGROUP. For overlays 49 through 73 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -181,12 +181,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/tools.c (overlay 70) | 68D80–6ACAC | 22 | 7,981 |
 | src/intro.c (overlay 71) | 6AE20–6B313 | 2 | 1,268 |
 | src/backdrop.c (overlay 72) | 6B3B0–6B5AF | 3 | 512 |
-| **Game code segments, including tables** | | **1,149** | **269,811** |
+| src/signin.c (overlay 73) | 6B5C0–6BF88 | 6 | 2,505 |
+| **Game code segments, including tables** | | **1,155** | **272,316** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **278,000** |
+| **Code segments including overlay and string runtimes** | | | **280,505** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -273,6 +274,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 72 resident stub and entry table | 4AE30–4AE5E | | 47 |
 | Overlay 72 ordered fixups | 6B5B0–6B5BB | | 12 |
 | Overlay 72 alignment padding | 6B5BC–6B5BF | | 4 |
+| Overlay 73 resident stub and entry table | 4AE60–4AE9D | | 62 |
+| Overlay 73 ordered fixups | 6BF89–6C064 | | 220 |
+| Overlay 73 alignment padding | 6C065–6C06F | | 11 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -300,6 +304,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/level.c file modes, text resource name and alignment | 4EB3E–4EB55 | | 24 |
 | src/intro.c palette, screen and animation filenames and alignment | 4EB56–4EBBB | | 102 |
 | src/backdrop.c bitmap handle and frame | 4EBBC–4EBBF | | 4 |
+| src/signin.c filenames, tab order, literals and alignment | 4EBC0–4EC03 | | 68 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -318,7 +323,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,701 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,811 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1256,8 +1261,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 95,088 bytes of payload for overlays
-49 through 72. Overlays 73 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 97,824 bytes of payload for overlays
+49 through 73. Overlays 74 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2479,6 +2484,44 @@ tile dimensions with simulated bitmap and widget services. All 114
 draw calls matched independently calculated positions and clipping
 rectangles. The probe also checked bitmap reuse, missing frames, cleanup
 and restoration of the drawing state.
+
+### Segment 45A6 is complete
+
+FBOV row 73 describes a 62-byte resident stub at 45A6:0000–003D.
+All six routines in [signin.c](src/signin.c) match from C with
+`bcc -c -mm -2 -O -G -Z -Y -a1`. Byte alignment places the seven tab
+order words immediately after `SIGNIN.RES` at DS:3A7B.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0020 | `open_signin` |
+| 01C7 | 0034 | `list_players` |
+| 0304 | 002F | `signin_event` |
+| 06CB | 0025 | `player_input` |
+| 07AB | 0039 | `sign_in` |
+| 082D | 002A | `draw_players` |
+
+The [game loop](src/loop.c) and [menu](src/menu.c) open `SIGNIN.ITF`
+with frame 2 of `sign_in.bmp`. The dialog reads names from `TIM*.SAV`
+in filename order and writes one line per readable name to `SIGNIN.RES`
+for string group 12000. It compacts the corresponding paths in place
+but retains the original file index when selecting the last player.
+
+The list highlights the selection and enables scrolling when the names
+exceed the available space. The editor trims whitespace and matches
+names without regard to case. A new name requires confirmation before
+the game creates the save and resets the tutorial. If the dialog times
+out, event 65124 selects the first save.
+
+The 2,736-byte payload at 6B5C0–6C06F includes 2,505 code bytes,
+110 ordered fixups for 107 far calls and three callbacks, and 11 padding
+bytes. Its SHA-256 is
+`2dfa5ab851c9c5df4de42bb189b7b6c8120999d3ac2cf76d98ae76912f20c7ad`.
+
+An isolated DOSBox-X probe exercised all six routines with synthetic
+saves and simulated file, widget, progress and sound services. It checked
+write failure, skipped names, row highlighting, scrolling, selection,
+name trimming, existing and new profiles, cancellation and timeout cleanup.
 
 ### Extending the build
 

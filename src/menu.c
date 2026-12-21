@@ -1,4 +1,5 @@
 /* Overlay 52. Main menu and the description below its buttons. */
+#include "signin.h"
 #include "backdrop.h"
 #include "intro.h"
 #include "level.h"
@@ -36,7 +37,6 @@ int setup_match(void);
 int far_number(Text);
 unsigned far_length(const char far *);
 void draw_text_box(Box);
-void ov73_39(void);
 void ov75_2f(void);
 void ov76_2a(void);
 void ov80_2a(void);
@@ -142,7 +142,7 @@ void menu_event(register unsigned id)
         mode = 7;
         mouse_palette(game_palette);
         init_goal_bar();
-        ov73_39();
+        sign_in();
         break;
     case 26011:
         level_state = 0;
@@ -216,7 +216,7 @@ void menu_event(register unsigned id)
         mode = 7;
         break;
     case 26014:
-        ov73_39();
+        sign_in();
         break;
     case 26015:
         mode = 6;
