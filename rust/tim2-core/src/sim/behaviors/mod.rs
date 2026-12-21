@@ -96,7 +96,7 @@ pub fn on_collide(world: &mut SimWorld, a_id: PartId, b_id: PartId) {
                     bp.state = 1 - bp.state;
                     bp.frame = if bp.state != 0 { 1 } else { 0 };
                 }
-                world.sound_queue.push(SoundEvent::PlaySfx(3002));
+                world.sound_queue.push(SoundEvent::PlaySfx(3021));
             }
         }
         // Boxing glove (`16`) triggers on contact.
@@ -149,7 +149,8 @@ pub fn on_collide(world: &mut SimWorld, a_id: PartId, b_id: PartId) {
             if let Some(ap) = world.part_mut(a_id) {
                 ap.flags2 |= 0x2000;
             }
-            world.sound_queue.push(SoundEvent::PlaySfx(3061));
+            // Authentic balloon pop (`PART4.ANM` uses 3004).
+            world.sound_queue.push(SoundEvent::PlaySfx(3004));
         }
         _ => {}
     }
@@ -277,7 +278,6 @@ pub fn update_all_behaviors(world: &mut SimWorld) {
                 if let Some(p) = world.part_mut(id) {
                     if p.state != 0 && p.frame == 0 {
                         p.frame = 1;
-                        world.sound_queue.push(SoundEvent::PlaySfx(3006));
                     }
                 }
             }

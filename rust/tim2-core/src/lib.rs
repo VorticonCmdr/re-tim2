@@ -284,6 +284,39 @@ mod tests {
     }
 
     #[test]
+    fn test_sound_effects_ids_and_dedup() {
+        use super::game::{KeyAction, Tim2Engine};
+        use super::gfx::framebuffer::SoundEvent;
+
+        let arch = load_game_archive();
+        let mut engine = Tim2Engine::new(arch).expect("create engine");
+
+        // PART4.ANM (balloon) contains ANIM_PLAY 3004.
+        let part4 = engine.assets.part_anims.get(&4).expect("PART4.ANM");
+        let has_3004 = (0..part4.count()).any(|i| part4.frame_sounds(i).contains(&3004));
+        assert!(has_3004, "PART4.ANM should emit 3004");
+
+        // Starting TLEV1 and bouncing balls must NOT trigger balloon pop (3004) or YeeeHaa (3001).
+        engine.load_puzzle(0, true).expect("load TLEV1");
+        engine.on_key(KeyAction::Space);
+        let start_sfx = engine.drain_sounds();
+        assert!(
+            start_sfx.iter().any(|e| matches!(e, SoundEvent::PlaySfx(3611))),
+            "GO! should play UI click 3611, got {:?}",
+            start_sfx
+        );
+        for _ in 0..80 {
+            engine.tick();
+            for ev in engine.drain_sounds() {
+                if let SoundEvent::PlaySfx(id) = ev {
+                    assert_ne!(id, 3004, "TLEV1 ball bounce must not trigger balloon pop 3004");
+                    assert_ne!(id, 3001, "TLEV1 must not trigger 3001");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn test_language_override_loads() {
         let mut arch = load_game_archive();
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");

@@ -221,12 +221,11 @@ fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool
     } else {
         restitution
     };
-    if b.part_type == 12 && ny == -1 {
+    if b.part_type == 12 && ny == -1 && a.vel.1 > 200 {
         world.sound_queue.push(SoundEvent::PlaySfx(3021));
     }
 
     if b_static {
-        let mut play_bounce_sfx = false;
         if let Some(ap) = world.part_mut(a_id) {
             ap.pos.0 += nx * pen;
             ap.pos.1 += ny * pen;
@@ -246,9 +245,6 @@ fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool
                     if vx.abs() < 16 {
                         vx = 0;
                     }
-                    if b.part_type != 12 && vn < -400 {
-                        play_bounce_sfx = true;
-                    }
                 }
             } else {
                 let vn = vx * nx;
@@ -259,9 +255,6 @@ fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool
             }
             ap.vel = (vx, vy);
             ap.flags |= 1;
-        }
-        if play_bounce_sfx {
-            world.sound_queue.push(SoundEvent::PlaySfx(3004));
         }
     } else {
         let half = (pen + 1) / 2;
@@ -282,6 +275,10 @@ fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool
         let rvy = b.vel.1 - a.vel.1;
         let vel_along = rvx * (-nx) + rvy * (-ny);
         if vel_along < 0 {
+            if vel_along < -350 {
+                // Crisp ball-click sound matching `src/motion.asm:1307` (0xBF7 = 3063).
+                world.sound_queue.push(SoundEvent::PlaySfx(3063));
+            }
             let e = effective_bounce as i64;
             let j_num = -(256 + e) * vel_along as i64;
             let impulse_a = ((j_num * mb) / (total * 256)) as i32;

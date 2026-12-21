@@ -14,58 +14,151 @@ const langSelect = document.getElementById("lang-select") as HTMLSelectElement;
 const btnAudio = document.getElementById("btn-audio") as HTMLButtonElement;
 const btnFullscreen = document.getElementById("btn-fullscreen") as HTMLButtonElement;
 
-// Web Audio API bridge for original 8-bit unsigned 11025 Hz SX_*.RAW sound effects.
+// Web Audio API engine for original 8-bit unsigned 11025 Hz SX_*.RAW sound effects.
+// Includes AudioBuffer caching, DC-offset removal + 2ms fade ramps (no clicks/pops),
+// DynamicsCompressorNode limiting, per-ID cooldown, polyphony cap, and reliable unlock.
+const SFX_SAMPLE_RATE = 11025;
+const SFX_COOLDOWN_MS = 70;
+const SFX_MAX_VOICES = 4;
+
 let audioCtx: AudioContext | null = null;
+let masterGain: GainNode | null = null;
+let compressor: DynamicsCompressorNode | null = null;
 let audioEnabled = true;
-const activeSources = new Set<AudioBufferSourceNode>();
+
+const bufferCache = new Map<number, AudioBuffer>();
+const lastPlayedMs = new Map<number, number>();
+const activeVoices: AudioBufferSourceNode[] = [];
 
 function ensureAudio(): AudioContext | null {
   if (!audioEnabled) return null;
   if (!audioCtx) {
     const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-    if (Ctx) {
-      audioCtx = new Ctx();
-    }
+    if (!Ctx) return null;
+    audioCtx = new Ctx();
+    compressor = audioCtx.createDynamicsCompressor();
+    compressor.threshold.value = -12;
+    compressor.knee.value = 18;
+    compressor.ratio.value = 6;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.1;
+
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.6;
+    compressor.connect(masterGain);
+    masterGain.connect(audioCtx.destination);
   }
-  if (audioCtx && audioCtx.state === "suspended") {
+  if (audioCtx.state === "suspended") {
     void audioCtx.resume();
   }
   return audioCtx;
 }
 
-(window as any).__tim2PlayRawSfx = (_id: number, pcm: Uint8Array) => {
-  const ctx = ensureAudio();
-  if (!ctx || pcm.length === 0) return;
-  const sampleRate = 11025;
-  const buf = ctx.createBuffer(1, pcm.length, sampleRate);
-  const chan = buf.getChannelData(0);
-  for (let i = 0; i < pcm.length; i++) {
-    chan[i] = (pcm[i] - 128) / 128;
-  }
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  const gain = ctx.createGain();
-  gain.gain.value = 0.45;
-  src.connect(gain);
-  gain.connect(ctx.destination);
-  activeSources.add(src);
-  src.onended = () => activeSources.delete(src);
-  src.start();
-};
+function decodeRawPcm(ctx: AudioContext, pcm: Uint8Array): AudioBuffer {
+  // Estimate silence DC offset (TIM2 RAW files often sit at 129 instead of 128).
+  const edge = Math.min(32, pcm.length);
+  let sum = 0;
+  for (let i = 0; i < edge; i++) sum += pcm[i];
+  const edgeMean = edge > 0 ? sum / edge : 128;
+  const dc = edgeMean >= 120 && edgeMean <= 136 ? edgeMean : 128;
 
-(window as any).__tim2StopAllSfx = () => {
-  for (const src of activeSources) {
+  // Build normalized float samples with 2ms fade-in / fade-out to avoid DC pops.
+  const samples = new Float32Array(pcm.length);
+  const fadeLen = Math.min(22, Math.floor(pcm.length / 4));
+  for (let i = 0; i < pcm.length; i++) {
+    let s = (pcm[i] - dc) / 128;
+    if (i < fadeLen) {
+      s *= i / fadeLen;
+    } else if (i >= pcm.length - fadeLen) {
+      s *= (pcm.length - 1 - i) / fadeLen;
+    }
+    samples[i] = s;
+  }
+
+  try {
+    const buf = ctx.createBuffer(1, samples.length, SFX_SAMPLE_RATE);
+    buf.getChannelData(0).set(samples);
+    return buf;
+  } catch {
+    // Fallback: linearly resample to ctx.sampleRate if browser rejects 11025 Hz.
+    const ratio = ctx.sampleRate / SFX_SAMPLE_RATE;
+    const outLen = Math.max(1, Math.round(samples.length * ratio));
+    const buf = ctx.createBuffer(1, outLen, ctx.sampleRate);
+    const dst = buf.getChannelData(0);
+    for (let i = 0; i < outLen; i++) {
+      const pos = i / ratio;
+      const idx = Math.floor(pos);
+      const frac = pos - idx;
+      const a = samples[idx] ?? 0;
+      const b = samples[Math.min(idx + 1, samples.length - 1)] ?? a;
+      dst[i] = a + (b - a) * frac;
+    }
+    return buf;
+  }
+}
+
+function startVoice(ctx: AudioContext, buf: AudioBuffer) {
+  if (!compressor) return;
+  while (activeVoices.length >= SFX_MAX_VOICES) {
+    const oldest = activeVoices.shift();
     try {
-      src.stop();
+      oldest?.stop();
     } catch {
       // ignore
     }
   }
-  activeSources.clear();
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(compressor);
+  activeVoices.push(src);
+  src.onended = () => {
+    const idx = activeVoices.indexOf(src);
+    if (idx >= 0) activeVoices.splice(idx, 1);
+  };
+  src.start();
+}
+
+(window as any).__tim2PlayRawSfx = (id: number, pcm: Uint8Array) => {
+  const ctx = ensureAudio();
+  if (!ctx || pcm.length === 0) return;
+
+  const now = performance.now();
+  const prev = lastPlayedMs.get(id) ?? 0;
+  if (now - prev < SFX_COOLDOWN_MS) return;
+  lastPlayedMs.set(id, now);
+
+  let buf = bufferCache.get(id);
+  if (!buf) {
+    buf = decodeRawPcm(ctx, pcm);
+    bufferCache.set(id, buf);
+  }
+
+  if (ctx.state === "running") {
+    startVoice(ctx, buf);
+  } else {
+    void ctx.resume().then(() => {
+      if (audioEnabled && ctx.state === "running") {
+        startVoice(ctx, buf!);
+      }
+    });
+  }
 };
 
-window.addEventListener("pointerdown", () => ensureAudio(), { passive: true });
-window.addEventListener("keydown", () => ensureAudio(), { passive: true });
+(window as any).__tim2StopAllSfx = () => {
+  while (activeVoices.length > 0) {
+    const src = activeVoices.pop();
+    try {
+      src?.stop();
+    } catch {
+      // ignore
+    }
+  }
+};
+
+// Capture-phase listeners ensure canvas prevent_default_event_handling never blocks unlock.
+for (const evt of ["pointerdown", "mousedown", "touchstart", "keydown"]) {
+  window.addEventListener(evt, () => ensureAudio(), { capture: true, passive: true });
+}
 
 function formatMB(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1);

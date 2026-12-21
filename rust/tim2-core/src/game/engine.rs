@@ -231,12 +231,26 @@ impl Tim2Engine {
     }
 
     pub fn drain_sounds(&mut self) -> Vec<SoundEvent> {
-        let mut out = Vec::new();
-        out.append(&mut self.sound_queue);
-        out.append(&mut self.fb.sound_queue);
-        out.append(&mut self.world.sound_queue);
+        let mut raw = Vec::new();
+        raw.append(&mut self.sound_queue);
+        raw.append(&mut self.fb.sound_queue);
+        raw.append(&mut self.world.sound_queue);
         if !self.sound_enabled {
-            out.clear();
+            return Vec::new();
+        }
+        // Deduplicate PlaySfx IDs within the same tick to prevent stacking distortion.
+        let mut seen = Vec::new();
+        let mut out = Vec::with_capacity(raw.len());
+        for ev in raw {
+            match ev {
+                SoundEvent::PlaySfx(id) => {
+                    if !seen.contains(&id) {
+                        seen.push(id);
+                        out.push(SoundEvent::PlaySfx(id));
+                    }
+                }
+                other => out.push(other),
+            }
         }
         out
     }
@@ -250,11 +264,11 @@ impl Tim2Engine {
         if self.world.running {
             self.world.end_run();
             self.show_solved_banner = false;
-            self.sound_queue.push(SoundEvent::PlaySfx(3002));
+            self.sound_queue.push(SoundEvent::PlaySfx(3611));
         } else {
             self.show_solved_banner = false;
             self.world.begin_run();
-            self.sound_queue.push(SoundEvent::PlaySfx(3001));
+            self.sound_queue.push(SoundEvent::PlaySfx(3611));
         }
     }
 
@@ -340,7 +354,7 @@ impl Tim2Engine {
                             .spawn_part_from_bin(slot_idx, wx, wy, &self.assets.part_anims)
                     {
                         self.selected = Some(id);
-                        self.sound_queue.push(SoundEvent::PlaySfx(3003));
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
                     }
                 }
             } else if let DragMode::MovingPart(id, _, _) = self.drag {
@@ -350,7 +364,9 @@ impl Tim2Engine {
                         if (p.flags & 0x8000) == 0 {
                             self.world.return_part_to_bin(id);
                             self.selected = None;
-                            self.sound_queue.push(SoundEvent::PlaySfx(3003));
+                            self.sound_queue.push(SoundEvent::PlaySfx(3610));
+                        } else {
+                            self.sound_queue.push(SoundEvent::PlaySfx(3620));
                         }
                     }
                 } else {
@@ -432,6 +448,7 @@ impl Tim2Engine {
                     if let Some(id) = self.selected {
                         if !self.world.running {
                             self.world.flip_part(id, 1, &self.assets.part_anims);
+                            self.sound_queue.push(SoundEvent::PlaySfx(3608));
                         }
                     }
                 }
@@ -439,6 +456,7 @@ impl Tim2Engine {
                     if let Some(id) = self.selected {
                         if !self.world.running {
                             self.world.flip_part(id, 15, &self.assets.part_anims);
+                            self.sound_queue.push(SoundEvent::PlaySfx(3608));
                         }
                     }
                 }
@@ -449,6 +467,9 @@ impl Tim2Engine {
                             if !locked {
                                 self.world.return_part_to_bin(id);
                                 self.selected = None;
+                                self.sound_queue.push(SoundEvent::PlaySfx(3610));
+                            } else {
+                                self.sound_queue.push(SoundEvent::PlaySfx(3620));
                             }
                         }
                     }
@@ -492,12 +513,25 @@ impl Tim2Engine {
             ScreenMode::Playfield => {
                 if self.world.running {
                     self.world.step();
+                    // Emit any ANIM_PLAY opcodes for parts whose animation frame changed.
+                    for p in &self.world.parts {
+                        if p.frame != p.prev_frame && (p.flags2 & 0x2000) == 0 {
+                            if let Some(anim) = self.assets.part_anims.get(&p.part_type) {
+                                if p.frame >= 0 {
+                                    for sid in anim.frame_sounds(p.frame as usize) {
+                                        self.sound_queue.push(SoundEvent::PlaySfx(sid));
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if self.world.goal_status == 2 && !self.show_solved_banner {
                         self.show_solved_banner = true;
                         if !self.world.workshop_mode && self.current_puzzle < TOTAL_PUZZLES {
                             self.solved[self.current_puzzle] = true;
                         }
-                        self.sound_queue.push(SoundEvent::PlaySfx(3001));
+                        // Authentic puzzle-solved sound (`src/solved.c:39`).
+                        self.sound_queue.push(SoundEvent::PlaySfx(3617));
                     }
                 }
             }
@@ -521,7 +555,7 @@ impl Tim2Engine {
     }
 
     fn handle_menu_click(&mut self, id: u16) {
-        self.sound_queue.push(SoundEvent::PlaySfx(3002));
+        self.sound_queue.push(SoundEvent::PlaySfx(3611));
         match id {
             16010 => {
                 // Play next unsolved puzzle.

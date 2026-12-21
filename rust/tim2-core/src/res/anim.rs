@@ -171,6 +171,36 @@ impl AnimAsset {
         // `TAG:` entries are numbered starting at 1 in order (`tag_name(group, id)`).
         self.bitmap_names.get(id - 1).map(|s| s.as_str())
     }
+
+    /// Return any digital SFX IDs (`ANIM_PLAY`, id >= 3000) attached to logical frame `index`.
+    pub fn frame_sounds(&self, index: usize) -> Vec<u32> {
+        let mut out = Vec::new();
+        let frame = match self.frame_at(index) {
+            Some(f) => f,
+            None => return out,
+        };
+        let mut ci = frame.cmd_offset;
+        let mut guard = 0usize;
+        while ci < self.commands.len() && guard < 256 {
+            guard += 1;
+            let op = self.commands[ci];
+            if op == END_FRAME {
+                break;
+            }
+            let step = COMMAND_WORDS.get(op as usize).copied().unwrap_or(1);
+            if ci + step > self.commands.len() {
+                break;
+            }
+            if op == ANIM_PLAY {
+                let id = self.commands[ci + 1] as u16 as u32;
+                if id >= 3000 {
+                    out.push(id);
+                }
+            }
+            ci += step;
+        }
+        out
+    }
 }
 
 /// Parse a `TAG:` chunk (from `src/tags.c:read_tags`): `count: u16`, then `id: u16` + null-terminated name pairs
