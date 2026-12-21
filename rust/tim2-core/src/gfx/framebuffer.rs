@@ -9,6 +9,8 @@ use std::collections::HashMap;
 
 pub const SCREEN_WIDTH: usize = 640;
 pub const SCREEN_HEIGHT: usize = 480;
+pub const ENHANCED_WIDTH: usize = 640;
+pub const ENHANCED_HEIGHT: usize = 400;
 
 #[derive(Clone, Debug)]
 pub enum SoundEvent {
@@ -20,6 +22,8 @@ pub enum SoundEvent {
 /// 640x480 indexed VGA software framebuffer with clipping, drawing primitives,
 /// bitmap blitting, animation playback, and bitmap font rendering.
 pub struct Framebuffer {
+    pub width: usize,
+    pub height: usize,
     pub pixels: Vec<u8>,
     pub palette: Palette,
     pub port_enabled: bool,
@@ -41,14 +45,20 @@ impl Default for Framebuffer {
 
 impl Framebuffer {
     pub fn new() -> Self {
+        Self::new_sized(SCREEN_WIDTH, SCREEN_HEIGHT)
+    }
+
+    pub fn new_sized(width: usize, height: usize) -> Self {
         Self {
-            pixels: vec![0; SCREEN_WIDTH * SCREEN_HEIGHT],
+            width,
+            height,
+            pixels: vec![0; width * height],
             palette: Palette::default(),
             port_enabled: false,
             port_left: 0,
             port_top: 0,
-            port_right: (SCREEN_WIDTH - 1) as i32,
-            port_bottom: (SCREEN_HEIGHT - 1) as i32,
+            port_right: width.saturating_sub(1) as i32,
+            port_bottom: height.saturating_sub(1) as i32,
             pen_color: 15,
             fill_color: 0,
             fill_style: 1,
@@ -56,20 +66,30 @@ impl Framebuffer {
         }
     }
 
+    pub fn resize(&mut self, width: usize, height: usize) {
+        if self.width == width && self.height == height {
+            return;
+        }
+        self.width = width;
+        self.height = height;
+        self.pixels.resize(width * height, 0);
+        self.reset_clip();
+    }
+
     pub fn set_clip(&mut self, left: i32, top: i32, right: i32, bottom: i32) {
         self.port_enabled = true;
         self.port_left = left.max(0);
         self.port_top = top.max(0);
-        self.port_right = right.min((SCREEN_WIDTH - 1) as i32);
-        self.port_bottom = bottom.min((SCREEN_HEIGHT - 1) as i32);
+        self.port_right = right.min(self.width.saturating_sub(1) as i32);
+        self.port_bottom = bottom.min(self.height.saturating_sub(1) as i32);
     }
 
     pub fn reset_clip(&mut self) {
         self.port_enabled = false;
         self.port_left = 0;
         self.port_top = 0;
-        self.port_right = (SCREEN_WIDTH - 1) as i32;
-        self.port_bottom = (SCREEN_HEIGHT - 1) as i32;
+        self.port_right = self.width.saturating_sub(1) as i32;
+        self.port_bottom = self.height.saturating_sub(1) as i32;
     }
 
     #[inline]
@@ -83,10 +103,10 @@ impl Framebuffer {
             if x < self.port_left || x > self.port_right || y < self.port_top || y > self.port_bottom {
                 return;
             }
-        } else if x < 0 || x >= SCREEN_WIDTH as i32 || y < 0 || y >= SCREEN_HEIGHT as i32 {
+        } else if x < 0 || x >= self.width as i32 || y < 0 || y >= self.height as i32 {
             return;
         }
-        self.pixels[y as usize * SCREEN_WIDTH + x as usize] = color;
+        self.pixels[y as usize * self.width + x as usize] = color;
     }
 
     pub fn fill_box(&mut self, x: i32, y: i32, w: i32, h: i32, color: u8) {
@@ -100,7 +120,7 @@ impl Framebuffer {
         let (cl, ct, cr, cb) = if self.port_enabled {
             (self.port_left, self.port_top, self.port_right, self.port_bottom)
         } else {
-            (0, 0, SCREEN_WIDTH as i32 - 1, SCREEN_HEIGHT as i32 - 1)
+            (0, 0, self.width.saturating_sub(1) as i32, self.height.saturating_sub(1) as i32)
         };
         if x0 < cl { x0 = cl; }
         if y0 < ct { y0 = ct; }
@@ -110,7 +130,7 @@ impl Framebuffer {
             return;
         }
         for py in y0..=y1 {
-            let row = py as usize * SCREEN_WIDTH;
+            let row = py as usize * self.width;
             for px in x0..=x1 {
                 self.pixels[row + px as usize] = color;
             }
@@ -153,14 +173,14 @@ impl Framebuffer {
         let (cl, ct, cr, cb) = if self.port_enabled {
             (self.port_left, self.port_top, self.port_right, self.port_bottom)
         } else {
-            (0, 0, SCREEN_WIDTH as i32 - 1, SCREEN_HEIGHT as i32 - 1)
+            (0, 0, self.width.saturating_sub(1) as i32, self.height.saturating_sub(1) as i32)
         };
         let x0 = x.max(cl);
         let y0 = y.max(ct);
         let x1 = (x + w - 1).min(cr);
         let y1 = (y + h - 1).min(cb);
         for py in y0..=y1 {
-            let row = py as usize * SCREEN_WIDTH;
+            let row = py as usize * self.width;
             for px in x0..=x1 {
                 if ((px + py) & 1) == 0 {
                     self.pixels[row + px as usize] = color;
@@ -306,14 +326,14 @@ impl Framebuffer {
         let h = scr.height as i32;
         for sy in 0..h {
             let dy = oy + sy;
-            if dy < 0 || dy >= SCREEN_HEIGHT as i32 {
+            if dy < 0 || dy >= self.height as i32 {
                 continue;
             }
             let src_row = sy as usize * scr.width as usize;
-            let dst_row = dy as usize * SCREEN_WIDTH;
+            let dst_row = dy as usize * self.width;
             for sx in 0..w {
                 let dx = ox + sx;
-                if dx < 0 || dx >= SCREEN_WIDTH as i32 {
+                if dx < 0 || dx >= self.width as i32 {
                     continue;
                 }
                 self.pixels[dst_row + dx as usize] = scr.pixels[src_row + sx as usize];
@@ -330,7 +350,7 @@ impl Framebuffer {
         let (cl, ct, cr, cb) = if self.port_enabled {
             (self.port_left, self.port_top, self.port_right, self.port_bottom)
         } else {
-            (0, 0, SCREEN_WIDTH as i32 - 1, SCREEN_HEIGHT as i32 - 1)
+            (0, 0, self.width.saturating_sub(1) as i32, self.height.saturating_sub(1) as i32)
         };
         if x > cr || x + w <= cl || y > cb || y + h <= ct {
             return;
@@ -341,7 +361,7 @@ impl Framebuffer {
                 continue;
             }
             let srow = sy as usize * bmp.width as usize;
-            let drow = dy as usize * SCREEN_WIDTH;
+            let drow = dy as usize * self.width;
             for sx in 0..w {
                 let dx = x + if flip_h { w - 1 - sx } else { sx };
                 if dx < cl || dx > cr {
@@ -573,10 +593,10 @@ impl Framebuffer {
         }
     }
 
-    /// Convert the 640x480 indexed buffer to RGBA8 bytes (`640 * 480 * 4`).
+    /// Convert the indexed buffer to RGBA8 bytes (`width * height * 4`).
     pub fn write_rgba(&self, out: &mut [u8]) {
         let pal = &self.palette.colors;
-        let n = (SCREEN_WIDTH * SCREEN_HEIGHT).min(out.len() / 4);
+        let n = (self.width * self.height).min(out.len() / 4);
         for i in 0..n {
             let c = pal[self.pixels[i] as usize];
             let o = i * 4;
@@ -584,6 +604,28 @@ impl Framebuffer {
             out[o + 1] = c[1];
             out[o + 2] = c[2];
             out[o + 3] = 255;
+        }
+    }
+
+    /// Convert the indexed buffer to RGBA8 bytes treating `transparent_idx` as alpha `0`.
+    pub fn write_rgba_transparent(&self, out: &mut [u8], transparent_idx: u8) {
+        let pal = &self.palette.colors;
+        let n = (self.width * self.height).min(out.len() / 4);
+        for i in 0..n {
+            let idx = self.pixels[i];
+            let o = i * 4;
+            if idx == transparent_idx {
+                out[o] = 0;
+                out[o + 1] = 0;
+                out[o + 2] = 0;
+                out[o + 3] = 0;
+            } else {
+                let c = pal[idx as usize];
+                out[o] = c[0];
+                out[o + 1] = c[1];
+                out[o + 2] = c[2];
+                out[o + 3] = 255;
+            }
         }
     }
 }

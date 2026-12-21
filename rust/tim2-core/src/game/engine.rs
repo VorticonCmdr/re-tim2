@@ -5,14 +5,17 @@ use super::help_ui::{FocusOrder, HelpState, KeymapTable, TooltipState};
 use super::musicbox::MusicBoxState;
 use super::profiles::{BinSolvedModal, PreferencesState, SignInState};
 use super::tour::TourPlayback;
-use crate::gfx::framebuffer::{Framebuffer, SoundEvent, SCREEN_HEIGHT, SCREEN_WIDTH};
+use super::enhanced::{ConnectorInfo, TrailEntry};
+use crate::gfx::framebuffer::{
+    Framebuffer, SoundEvent, ENHANCED_HEIGHT, ENHANCED_WIDTH, SCREEN_HEIGHT, SCREEN_WIDTH,
+};
 use crate::gfx::render::render_world;
 use crate::res::audio_bank::{CdAudioCmd, CdAudioState};
 use crate::res::level::LevelData;
 use crate::res::replay_ilbm::{encode_ilbm, InputSnapshot, RecPlayer, RecRecorder};
 use crate::res::ResourceArchive;
 use crate::sim::part::PartId;
-use crate::sim::world::{ResizeEdge, SimWorld};
+use crate::sim::world::{EditorSnapshot, ResizeEdge, SimWorld};
 
 /// Puzzle bin ranges matching `src/progress.c:new_progress` and `bin_names`.
 pub const BIN_NAMES: [&str; 6] = [
@@ -147,7 +150,19 @@ pub struct Tim2Engine {
     pub keymap: KeymapTable,
     pub rec_recorder: RecRecorder,
     pub rec_player: Option<RecPlayer>,
+    pub rec_last_bytes: Vec<u8>,
+    rec_prev_buttons: u16,
     pub snapshot_counter: u32,
+    pub enhanced_mode: bool,
+    pub paused: bool,
+    pub sim_speed: f32,
+    pub hovered_part: Option<PartId>,
+    pub editor_dirty: bool,
+    pub(crate) current_trails: Vec<TrailEntry>,
+    pub(crate) last_run_trails: Vec<TrailEntry>,
+    undo_stack: Vec<EditorSnapshot>,
+    redo_stack: Vec<EditorSnapshot>,
+    drag_undo_pending: Option<EditorSnapshot>,
     drag: DragMode,
     hovered_menu_id: Option<u16>,
     pub(crate) sound_queue: Vec<SoundEvent>,
@@ -208,7 +223,19 @@ impl Tim2Engine {
             keymap: KeymapTable::default(),
             rec_recorder: RecRecorder::default(),
             rec_player: None,
+            rec_last_bytes: Vec::new(),
+            rec_prev_buttons: 0,
             snapshot_counter: 0,
+            enhanced_mode: false,
+            paused: false,
+            sim_speed: 1.0,
+            hovered_part: None,
+            editor_dirty: false,
+            current_trails: Vec::new(),
+            last_run_trails: Vec::new(),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            drag_undo_pending: None,
             drag: DragMode::None,
             hovered_menu_id: None,
             sound_queue: Vec::new(),
@@ -272,6 +299,9 @@ impl Tim2Engine {
         self.origin_x = 0;
         self.origin_y = 0;
         self.drag = DragMode::None;
+        self.hovered_part = None;
+        self.paused = false;
+        self.clear_undo_and_trails();
         self.fb.palette = self.assets.game_palette.clone();
         self.mode = ScreenMode::Playfield;
         if puzzle_mode {
@@ -463,87 +493,520 @@ impl Tim2Engine {
         out
     }
 
+    /// Active playfield rectangle `(left, top, right, bottom)` in framebuffer pixels.
+    /// Full `640×400` in Enhanced Playfield mode; Classic `48..559 × 0..376` otherwise.
+    #[inline]
+    pub fn field_rect(&self) -> (i32, i32, i32, i32) {
+        if self.enhanced_mode && self.mode == ScreenMode::Playfield {
+            (0, 0, ENHANCED_WIDTH as i32 - 1, ENHANCED_HEIGHT as i32 - 1)
+        } else {
+            (FIELD_LEFT, FIELD_TOP, FIELD_RIGHT, FIELD_BOTTOM)
+        }
+    }
+
+    pub fn set_enhanced_mode(&mut self, enabled: bool) {
+        self.enhanced_mode = enabled;
+        self.origin_x = 0;
+        self.origin_y = 0;
+        if enabled && self.mode == ScreenMode::Playfield {
+            self.fb.resize(ENHANCED_WIDTH, ENHANCED_HEIGHT);
+        } else {
+            self.fb.resize(SCREEN_WIDTH, SCREEN_HEIGHT);
+        }
+    }
+
+    pub(crate) fn drag_kind_str(&self) -> &'static str {
+        match &self.drag {
+            DragMode::None => "none",
+            DragMode::MovingPart(..) => "moving",
+            DragMode::ResizingEdge(..) => "resizing",
+            DragMode::FromBin(_) => "from_bin",
+            DragMode::ConnectBelt(..) => "connect_belt",
+            DragMode::ConnectRope { .. } => "connect_rope",
+        }
+    }
+
+    pub(crate) fn drag_connector_info(&self) -> ConnectorInfo {
+        match &self.drag {
+            DragMode::ConnectBelt(_, first_opt) => ConnectorInfo::Belt(*first_opt),
+            DragMode::ConnectRope { first, pulleys, .. } => {
+                ConnectorInfo::Rope(*first, pulleys.clone())
+            }
+            DragMode::MovingPart(id, _, _) => {
+                if self
+                    .world
+                    .part(*id)
+                    .map(|p| (p.flags3 & 1) != 0)
+                    .unwrap_or(false)
+                {
+                    ConnectorInfo::Electric(Some(*id))
+                } else {
+                    ConnectorInfo::None
+                }
+            }
+            DragMode::FromBin(slot_idx) => {
+                if self
+                    .world
+                    .bin_slots
+                    .get(*slot_idx)
+                    .map(|s| (crate::sim::part_defs::part_desc(s.part_type).flags3 & 1) != 0)
+                    .unwrap_or(false)
+                {
+                    ConnectorInfo::Electric(None)
+                } else {
+                    ConnectorInfo::None
+                }
+            }
+            _ => ConnectorInfo::None,
+        }
+    }
+
+    pub fn clear_undo_and_trails(&mut self) {
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.drag_undo_pending = None;
+        self.current_trails.clear();
+        self.last_run_trails.clear();
+    }
+
+    pub fn push_undo(&mut self) {
+        if self.world.running {
+            return;
+        }
+        let snap = self.world.take_editor_snapshot(self.selected);
+        self.undo_stack.push(snap);
+        if self.undo_stack.len() > 64 {
+            self.undo_stack.remove(0);
+        }
+        self.redo_stack.clear();
+        self.editor_dirty = true;
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.world.running && !self.undo_stack.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.world.running && !self.redo_stack.is_empty()
+    }
+
+    pub fn undo(&mut self) -> bool {
+        if !self.can_undo() {
+            return false;
+        }
+        let cur = self.world.take_editor_snapshot(self.selected);
+        let prev = self.undo_stack.pop().unwrap();
+        self.redo_stack.push(cur);
+        self.selected = self.world.restore_editor_snapshot(&prev);
+        self.drag = DragMode::None;
+        self.editor_dirty = true;
+        self.sound_queue.push(SoundEvent::PlaySfx(3608));
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        if !self.can_redo() {
+            return false;
+        }
+        let cur = self.world.take_editor_snapshot(self.selected);
+        let next = self.redo_stack.pop().unwrap();
+        self.undo_stack.push(cur);
+        self.selected = self.world.restore_editor_snapshot(&next);
+        self.drag = DragMode::None;
+        self.editor_dirty = true;
+        self.sound_queue.push(SoundEvent::PlaySfx(3608));
+        true
+    }
+
+    fn sample_trails(&mut self) {
+        for &id in &self.world.dynamic_ids {
+            let Some(p) = self.world.part(id) else { continue };
+            if (p.flags2 & 0x2000) != 0 || (p.flags3 & 0x4000) != 0 {
+                continue;
+            }
+            let pt = p.center();
+            if let Some(entry) = self.current_trails.iter_mut().find(|e| e.part_id == id) {
+                if entry.points.len() < 180 && entry.points.last().copied() != Some(pt) {
+                    entry.points.push(pt);
+                }
+            } else {
+                self.current_trails.push(TrailEntry {
+                    part_id: id,
+                    part_type: p.part_type,
+                    points: vec![pt],
+                });
+            }
+        }
+    }
+
     pub fn toggle_run(&mut self) {
         if self.mode != ScreenMode::Playfield {
             return;
         }
         self.selected = None;
         self.drag = DragMode::None;
+        self.paused = false;
         if self.world.running {
+            if !self.current_trails.is_empty() {
+                self.last_run_trails = std::mem::take(&mut self.current_trails);
+            }
             self.world.end_run();
             self.show_solved_banner = false;
             self.sound_queue.push(SoundEvent::PlaySfx(3611));
         } else {
             self.show_solved_banner = false;
+            self.current_trails.clear();
             self.world.begin_run();
+            self.sample_trails();
             self.sound_queue.push(SoundEvent::PlaySfx(3611));
         }
     }
 
+    /// Advance simulation by exactly one tick, entering paused run mode if stopped.
+    pub fn step_once(&mut self) {
+        if self.mode != ScreenMode::Playfield {
+            return;
+        }
+        if !self.world.running {
+            self.selected = None;
+            self.drag = DragMode::None;
+            self.show_solved_banner = false;
+            self.current_trails.clear();
+            self.world.begin_run();
+            self.paused = true;
+            self.sample_trails();
+        }
+        let was_running = self.world.running;
+        if was_running {
+            self.world.step();
+            if self.world.run_frames % 2 == 0 {
+                self.sample_trails();
+            }
+        }
+    }
+
+    pub fn reset_current_puzzle(&mut self) {
+        let idx = self.current_puzzle;
+        if self.world.workshop_mode {
+            self.start_workshop();
+        } else {
+            let _ = self.load_puzzle(idx, true);
+        }
+        self.editor_dirty = true;
+    }
+
+    pub fn cancel_drag(&mut self) {
+        self.drag = DragMode::None;
+        self.drag_undo_pending = None;
+        self.status_message.clear();
+    }
+
+    /// Start dragging or connecting from a bin slot (called by the Enhanced HTML bin).
+    pub fn start_bin_drag(&mut self, slot_idx: usize) {
+        if self.mode != ScreenMode::Playfield || self.world.running {
+            return;
+        }
+        let Some(ptype) = self.world.bin_slots.get(slot_idx).map(|s| s.part_type) else {
+            return;
+        };
+        if !self.h2h.can_pick_from_bin() {
+            self.status_message = "Turn limit: already picked 1 new part this turn!".into();
+            self.sound_queue.push(SoundEvent::PlaySfx(3620));
+            return;
+        }
+        self.selected = None;
+        match ptype {
+            8 => {
+                self.drag = DragMode::ConnectBelt(slot_idx, None);
+                self.status_message = "Click first rotating part to attach Belt (ESC to cancel)".into();
+            }
+            rt @ (10 | 76) => {
+                self.drag = DragMode::ConnectRope {
+                    bin_slot: slot_idx,
+                    rope_type: rt,
+                    first: None,
+                    pulleys: Vec::new(),
+                };
+                self.status_message = "Click first part to attach Rope (ESC to cancel)".into();
+            }
+            _ => {
+                self.drag = DragMode::FromBin(slot_idx);
+            }
+        }
+    }
+
+    pub fn place_from_bin_at(&mut self, slot_idx: usize, wx: i32, wy: i32) -> Option<PartId> {
+        if self.mode != ScreenMode::Playfield || self.world.running {
+            return None;
+        }
+        let ptype = self.world.bin_slots.get(slot_idx).map(|s| s.part_type)?;
+        if matches!(ptype, 8 | 10 | 76) {
+            self.start_bin_drag(slot_idx);
+            return None;
+        }
+        self.push_undo();
+        let flags3 = crate::sim::part_defs::part_desc(ptype).flags3;
+        let (sx, sy) = self.world.snap_part_pos(ptype, flags3, wx - 16, wy - 16);
+        let id = self
+            .world
+            .spawn_part_from_bin(slot_idx, sx, sy, &self.assets.part_anims)?;
+        self.finalize_spawned_part(id, ptype, flags3, sx, sy);
+        self.drag = DragMode::None;
+        Some(id)
+    }
+
+    pub fn place_workshop_part_at(&mut self, ptype: u16, wx: i32, wy: i32) -> Option<PartId> {
+        if self.mode != ScreenMode::Playfield || self.world.running || !self.world.workshop_mode {
+            return None;
+        }
+        if matches!(ptype, 8 | 10 | 76) {
+            if let Some(slot_idx) = self.world.bin_slots.iter().position(|s| s.part_type == ptype) {
+                self.start_bin_drag(slot_idx);
+            }
+            return None;
+        }
+        self.push_undo();
+        let flags3 = crate::sim::part_defs::part_desc(ptype).flags3;
+        let (sx, sy) = self.world.snap_part_pos(ptype, flags3, wx - 16, wy - 16);
+        let id = self
+            .world
+            .spawn_part_by_type(ptype, sx, sy, &self.assets.part_anims);
+        self.finalize_spawned_part(id, ptype, flags3, sx, sy);
+        self.drag = DragMode::None;
+        Some(id)
+    }
+
+    fn finalize_spawned_part(&mut self, id: PartId, pt: u16, flags3: u16, wx: i32, wy: i32) {
+        if (flags3 & 1) != 0 {
+            crate::sim::belts_ropes::attach_socket(&mut self.world, id);
+        }
+        if pt == 22 {
+            let exp_id = self.world.spawn_created_part(55, wx + 48, wy, Some(true));
+            if let Some(rc) = self.world.part_mut(id) {
+                rc.links[1] = Some(exp_id);
+                rc.links[3] = Some(exp_id);
+            }
+            if let Some(ex) = self.world.part_mut(exp_id) {
+                ex.links[1] = Some(id);
+                ex.links[3] = Some(id);
+            }
+        } else if pt == 127 {
+            if let Some(p) = self.world.part_mut(id) {
+                if p.span_a[0] == 0 {
+                    p.span_a[0] = 5;
+                }
+            }
+        } else if pt == 136 {
+            if let Some(p) = self.world.part_mut(id) {
+                if p.span_a[0] == 0 {
+                    p.span_a[0] = b'A' as i32;
+                }
+            }
+        }
+        self.selected = Some(id);
+        self.h2h.record_bin_pick(id);
+        self.editor_dirty = true;
+        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+    }
+
+    pub fn apply_selected_action(&mut self, action: &str) -> bool {
+        if self.world.running {
+            return false;
+        }
+        let Some(id) = self.selected else {
+            return false;
+        };
+        if self.world.part(id).map(|p| (p.flags & 0x8000) != 0).unwrap_or(true) {
+            return false;
+        }
+        match action {
+            "flip_h" => {
+                self.push_undo();
+                let ok = self.world.flip_part(id, 1, &self.assets.part_anims);
+                if ok { self.sound_queue.push(SoundEvent::PlaySfx(3608)); } else { self.undo_stack.pop(); }
+                ok
+            }
+            "flip_v" => {
+                self.push_undo();
+                let ok = self.world.flip_part(id, 2, &self.assets.part_anims);
+                if ok { self.sound_queue.push(SoundEvent::PlaySfx(3608)); } else { self.undo_stack.pop(); }
+                ok
+            }
+            "rotate" => {
+                self.push_undo();
+                let ok = self.world.flip_part(id, 15, &self.assets.part_anims);
+                if ok { self.sound_queue.push(SoundEvent::PlaySfx(3608)); } else { self.undo_stack.pop(); }
+                ok
+            }
+            "grow" => {
+                self.push_undo();
+                let ok = self.world.grow_or_shrink_part(id, 16, &self.assets.part_anims);
+                if ok { self.sound_queue.push(SoundEvent::PlaySfx(3611)); } else { self.undo_stack.pop(); }
+                ok
+            }
+            "shrink" => {
+                self.push_undo();
+                let ok = self.world.grow_or_shrink_part(id, -16, &self.assets.part_anims);
+                if ok { self.sound_queue.push(SoundEvent::PlaySfx(3611)); } else { self.undo_stack.pop(); }
+                ok
+            }
+            "duplicate" => {
+                self.push_undo();
+                self.duplicate_selected_part();
+                true
+            }
+            "delete" => {
+                self.push_undo();
+                self.world.return_part_to_bin(id);
+                self.selected = None;
+                self.editor_dirty = true;
+                self.sound_queue.push(SoundEvent::PlaySfx(3610));
+                true
+            }
+            "configure" => {
+                self.prog_part = Some(id);
+                self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                true
+            }
+            "lock" => {
+                if self.world.workshop_mode {
+                    self.push_undo();
+                    let _ = self.world.toggle_part_lock(id);
+                    self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                    true
+                } else {
+                    false
+                }
+            }
+            "nudge_l" | "nudge_r" | "nudge_u" | "nudge_d" => {
+                let (dx, dy) = match action {
+                    "nudge_l" => (-1, 0),
+                    "nudge_r" => (1, 0),
+                    "nudge_u" => (0, -1),
+                    _ => (0, 1),
+                };
+                self.push_undo();
+                if let Some(p) = self.world.part_mut(id) {
+                    p.pos.0 += dx;
+                    p.pos.1 += dy;
+                    p.saved_pos = p.pos;
+                    p.sync_fixed_from_pos();
+                }
+                crate::sim::belts_ropes::update_pulleys(&mut self.world, id);
+                crate::sim::belts_ropes::update_all_belts_and_ropes(&mut self.world);
+                self.editor_dirty = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn rec_start(&mut self) {
+        self.rec_recorder.start();
+        self.rec_last_bytes.clear();
+        self.status_message = "Recording replay (.REC)...".into();
+    }
+
+    pub fn rec_stop(&mut self) -> Vec<u8> {
+        let bytes = self.rec_recorder.stop();
+        self.rec_last_bytes = bytes.clone();
+        self.status_message = format!("Recorded {} bytes (.REC)", bytes.len());
+        bytes
+    }
+
+    pub fn rec_play_bytes(&mut self, bytes: Vec<u8>) -> bool {
+        if bytes.is_empty() {
+            return false;
+        }
+        self.rec_player = Some(RecPlayer::from_bytes(bytes));
+        self.rec_prev_buttons = 0;
+        self.status_message = "Playing replay (.REC)...".into();
+        true
+    }
+
+    pub fn rec_stop_playback(&mut self) {
+        self.rec_player = None;
+        self.rec_prev_buttons = 0;
+    }
+
     pub fn on_mouse_move(&mut self, x: i32, y: i32) {
-        self.mouse_x = x.clamp(0, SCREEN_WIDTH as i32 - 1);
-        self.mouse_y = y.clamp(0, SCREEN_HEIGHT as i32 - 1);
+        let max_w = self.fb.width.max(1) as i32 - 1;
+        let max_h = self.fb.height.max(1) as i32 - 1;
+        self.mouse_x = x.clamp(0, max_w);
+        self.mouse_y = y.clamp(0, max_h);
 
         if self.mode == ScreenMode::MainMenu {
             self.hovered_menu_id = self.hit_test_menu(self.mouse_x, self.mouse_y);
-        } else if self.mode == ScreenMode::Playfield && self.mouse_down && !self.world.running {
-            let wx = self.mouse_x - FIELD_LEFT + self.origin_x;
-            let wy = self.mouse_y - FIELD_TOP + self.origin_y;
-            match self.drag {
-                DragMode::MovingPart(id, ox, oy) => {
-                    let locked = self
-                        .world
-                        .part(id)
-                        .map(|p| (p.flags & 0x8000) != 0)
-                        .unwrap_or(true);
-                    if locked {
-                        self.drag = DragMode::None;
-                        return;
+        } else if self.mode == ScreenMode::Playfield {
+            let (fl, ft, fr, fb) = self.field_rect();
+            let in_field =
+                self.mouse_x >= fl && self.mouse_x <= fr && self.mouse_y >= ft && self.mouse_y <= fb;
+            let wx = self.mouse_x - fl + self.origin_x;
+            let wy = self.mouse_y - ft + self.origin_y;
+            self.hovered_part = if in_field && !self.world.running {
+                self.world.hit_test(wx, wy)
+            } else {
+                None
+            };
+            if self.mouse_down && !self.world.running {
+                match self.drag {
+                    DragMode::MovingPart(id, ox, oy) => {
+                        let locked = self
+                            .world
+                            .part(id)
+                            .map(|p| (p.flags & 0x8000) != 0)
+                            .unwrap_or(true);
+                        if locked {
+                            self.drag = DragMode::None;
+                            return;
+                        }
+                        let (ptype, flags3) = self
+                            .world
+                            .part(id)
+                            .map(|p| (p.part_type, p.flags3))
+                            .unwrap_or((0, 0));
+                        let snapped = self.world.snap_part_pos(ptype, flags3, wx - ox, wy - oy);
+                        if let Some(p) = self.world.part_mut(id) {
+                            p.pos = snapped;
+                            p.saved_pos = snapped;
+                            p.sync_fixed_from_pos();
+                        }
+                        if (flags3 & 1) != 0 {
+                            crate::sim::belts_ropes::attach_socket(&mut self.world, id);
+                        } else if (flags3 & 2) != 0 {
+                            crate::sim::belts_ropes::detach_socket(&mut self.world, id);
+                        }
+                        crate::sim::belts_ropes::update_pulleys(&mut self.world, id);
+                        crate::sim::belts_ropes::update_all_belts_and_ropes(&mut self.world);
                     }
-                    let (ptype, flags3) = self
-                        .world
-                        .part(id)
-                        .map(|p| (p.part_type, p.flags3))
-                        .unwrap_or((0, 0));
-                    let snapped = self.world.snap_part_pos(ptype, flags3, wx - ox, wy - oy);
-                    if let Some(p) = self.world.part_mut(id) {
-                        p.pos = snapped;
-                        p.saved_pos = snapped;
-                        p.sync_fixed_from_pos();
+                    DragMode::ResizingEdge(id, edge) => {
+                        let locked = self
+                            .world
+                            .part(id)
+                            .map(|p| (p.flags & 0x8000) != 0)
+                            .unwrap_or(true);
+                        if locked {
+                            self.drag = DragMode::None;
+                            return;
+                        }
+                        let target_coord = match edge {
+                            ResizeEdge::Left | ResizeEdge::Right => wx,
+                            ResizeEdge::Top | ResizeEdge::Bottom => wy,
+                        };
+                        self.world
+                            .resize_part_to_edge(id, edge, target_coord, &self.assets.part_anims);
                     }
-                    if (flags3 & 1) != 0 {
-                        crate::sim::belts_ropes::attach_socket(&mut self.world, id);
-                    } else if (flags3 & 2) != 0 {
-                        crate::sim::belts_ropes::detach_socket(&mut self.world, id);
-                    }
-                    crate::sim::belts_ropes::update_pulleys(&mut self.world, id);
-                    crate::sim::belts_ropes::update_all_belts_and_ropes(&mut self.world);
+                    _ => {}
                 }
-                DragMode::ResizingEdge(id, edge) => {
-                    let locked = self
-                        .world
-                        .part(id)
-                        .map(|p| (p.flags & 0x8000) != 0)
-                        .unwrap_or(true);
-                    if locked {
-                        self.drag = DragMode::None;
-                        return;
-                    }
-                    let target_coord = match edge {
-                        ResizeEdge::Left | ResizeEdge::Right => wx,
-                        ResizeEdge::Top | ResizeEdge::Bottom => wy,
-                    };
-                    self.world
-                        .resize_part_to_edge(id, edge, target_coord, &self.assets.part_anims);
-                }
-                _ => {}
             }
         }
     }
 
     pub fn on_mouse_down(&mut self, x: i32, y: i32, right_button: bool) {
-        self.mouse_x = x.clamp(0, SCREEN_WIDTH as i32 - 1);
-        self.mouse_y = y.clamp(0, SCREEN_HEIGHT as i32 - 1);
+        let max_w = self.fb.width.max(1) as i32 - 1;
+        let max_h = self.fb.height.max(1) as i32 - 1;
+        self.mouse_x = x.clamp(0, max_w);
+        self.mouse_y = y.clamp(0, max_h);
         self.mouse_down = true;
 
         match self.mode {
@@ -591,23 +1054,28 @@ impl Tim2Engine {
     }
 
     pub fn on_mouse_up(&mut self, x: i32, y: i32) {
-        self.mouse_x = x.clamp(0, SCREEN_WIDTH as i32 - 1);
-        self.mouse_y = y.clamp(0, SCREEN_HEIGHT as i32 - 1);
+        let max_w = self.fb.width.max(1) as i32 - 1;
+        let max_h = self.fb.height.max(1) as i32 - 1;
+        self.mouse_x = x.clamp(0, max_w);
+        self.mouse_y = y.clamp(0, max_h);
         self.mouse_down = false;
 
         if self.mode == ScreenMode::Playfield && !self.world.running {
             if self.handle_edit_modal_mouse_up(self.mouse_x, self.mouse_y) {
                 self.drag = DragMode::None;
+                self.drag_undo_pending = None;
                 return;
             }
+            let (fl, ft, fr, fb) = self.field_rect();
+            let enh_play = self.enhanced_mode;
             if let DragMode::FromBin(slot_idx) = self.drag.clone() {
                 let ptype = self.world.bin_slots.get(slot_idx).map(|s| s.part_type);
-                let in_field = self.mouse_x >= FIELD_LEFT && self.mouse_x <= FIELD_RIGHT && self.mouse_y <= FIELD_BOTTOM;
+                let in_field = self.mouse_x >= fl && self.mouse_x <= fr && self.mouse_y >= ft && self.mouse_y <= fb;
                 match ptype {
                     Some(8) => {
                         // Click OR drag Belt (`8`): if released directly onto a valid belt-capable part, lock it as `first`.
-                        let wx = self.mouse_x - FIELD_LEFT + self.origin_x;
-                        let wy = self.mouse_y - FIELD_TOP + self.origin_y;
+                        let wx = self.mouse_x - fl + self.origin_x;
+                        let wy = self.mouse_y - ft + self.origin_y;
                         let first = if in_field {
                             self.world.hit_test_filtered(wx, wy, 1).filter(|&hid| {
                                 crate::sim::belts_ropes::can_attach_belt(&self.world, hid)
@@ -625,8 +1093,8 @@ impl Tim2Engine {
                         return;
                     }
                     Some(rt @ (10 | 76)) => {
-                        let wx = self.mouse_x - FIELD_LEFT + self.origin_x;
-                        let wy = self.mouse_y - FIELD_TOP + self.origin_y;
+                        let wx = self.mouse_x - fl + self.origin_x;
+                        let wy = self.mouse_y - ft + self.origin_y;
                         let first = if in_field {
                             self.world.hit_test_filtered(wx, wy, 4).and_then(|hid| {
                                 if self.world.part(hid).map(|p| p.part_type != 7).unwrap_or(false) {
@@ -654,50 +1122,33 @@ impl Tim2Engine {
                         return;
                     }
                     Some(pt) if in_field => {
-                        let raw_x = self.mouse_x - FIELD_LEFT + self.origin_x - 16;
-                        let raw_y = self.mouse_y - FIELD_TOP + self.origin_y - 16;
+                        self.push_undo();
+                        let raw_x = self.mouse_x - fl + self.origin_x - 16;
+                        let raw_y = self.mouse_y - ft + self.origin_y - 16;
                         let flags3 = crate::sim::part_defs::part_desc(pt).flags3;
                         let (wx, wy) = self.world.snap_part_pos(pt, flags3, raw_x, raw_y);
                         if let Some(id) = self
                             .world
                             .spawn_part_from_bin(slot_idx, wx, wy, &self.assets.part_anims)
                         {
-                            if (flags3 & 1) != 0 {
-                                crate::sim::belts_ropes::attach_socket(&mut self.world, id);
-                            }
-                            if pt == 22 {
-                                let exp_id = self.world.spawn_created_part(55, wx + 48, wy, Some(true));
-                                if let Some(rc) = self.world.part_mut(id) {
-                                    rc.links[1] = Some(exp_id);
-                                    rc.links[3] = Some(exp_id);
-                                }
-                                if let Some(ex) = self.world.part_mut(exp_id) {
-                                    ex.links[1] = Some(id);
-                                    ex.links[3] = Some(id);
-                                }
-                            } else if pt == 127 {
-                                if let Some(p) = self.world.part_mut(id) {
-                                    if p.span_a[0] == 0 {
-                                        p.span_a[0] = 5;
-                                    }
-                                }
-                            } else if pt == 136 {
-                                if let Some(p) = self.world.part_mut(id) {
-                                    if p.span_a[0] == 0 {
-                                        p.span_a[0] = b'A' as i32;
-                                    }
-                                }
-                            }
-                            self.selected = Some(id);
-                            self.h2h.record_bin_pick(id);
-                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                            self.finalize_spawned_part(id, pt, flags3, wx, wy);
+                        } else {
+                            self.undo_stack.pop();
                         }
                     }
                     _ => {}
                 }
             } else if let DragMode::MovingPart(id, _, _) = self.drag.clone() {
-                // Dragging into the parts bin returns the part!
-                if self.mouse_x >= FIELD_RIGHT {
+                if let Some(snap) = self.drag_undo_pending.take() {
+                    self.undo_stack.push(snap);
+                    if self.undo_stack.len() > 64 {
+                        self.undo_stack.remove(0);
+                    }
+                    self.redo_stack.clear();
+                    self.editor_dirty = true;
+                }
+                // Dragging into the classic parts bin returns the part!
+                if !enh_play && self.mouse_x >= fr {
                     if let Some(p) = self.world.part(id) {
                         if (p.flags & 0x8000) == 0 {
                             self.world.return_part_to_bin(id);
@@ -733,11 +1184,21 @@ impl Tim2Engine {
                     crate::sim::behaviors::reset_all_links(&mut self.world);
                     crate::sim::belts_ropes::update_all_belts_and_ropes(&mut self.world);
                 }
+            } else if matches!(self.drag, DragMode::ResizingEdge(..)) {
+                if let Some(snap) = self.drag_undo_pending.take() {
+                    self.undo_stack.push(snap);
+                    if self.undo_stack.len() > 64 {
+                        self.undo_stack.remove(0);
+                    }
+                    self.redo_stack.clear();
+                    self.editor_dirty = true;
+                }
             } else if matches!(self.drag, DragMode::ConnectBelt(..) | DragMode::ConnectRope { .. }) {
                 // Stay in interactive connection mode across mouse up.
                 return;
             }
         }
+        self.drag_undo_pending = None;
         self.drag = DragMode::None;
     }
 
@@ -846,65 +1307,22 @@ impl Tim2Engine {
                 }
                 KeyAction::Hint => self.show_hints = !self.show_hints,
                 KeyAction::Flip => {
-                    if let Some(id) = self.selected {
-                        if !self.world.running {
-                            if self.world.flip_part(id, 1, &self.assets.part_anims) {
-                                self.sound_queue.push(SoundEvent::PlaySfx(3608));
-                            } else {
-                                self.sound_queue.push(SoundEvent::PlaySfx(3620));
-                            }
-                        }
-                    }
+                    self.apply_selected_action("flip_h");
                 }
                 KeyAction::FlipV => {
-                    if let Some(id) = self.selected {
-                        if !self.world.running {
-                            if self.world.flip_part(id, 2, &self.assets.part_anims) {
-                                self.sound_queue.push(SoundEvent::PlaySfx(3608));
-                            } else {
-                                self.sound_queue.push(SoundEvent::PlaySfx(3620));
-                            }
-                        }
-                    }
+                    self.apply_selected_action("flip_v");
                 }
                 KeyAction::Rotate => {
-                    if let Some(id) = self.selected {
-                        if !self.world.running {
-                            if self.world.flip_part(id, 15, &self.assets.part_anims) {
-                                self.sound_queue.push(SoundEvent::PlaySfx(3608));
-                            } else {
-                                self.sound_queue.push(SoundEvent::PlaySfx(3620));
-                            }
-                        }
-                    }
+                    self.apply_selected_action("rotate");
                 }
                 KeyAction::Grow => {
-                    if let Some(id) = self.selected {
-                        if !self.world.running && self.world.grow_or_shrink_part(id, 16, &self.assets.part_anims) {
-                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
-                        }
-                    }
+                    self.apply_selected_action("grow");
                 }
                 KeyAction::Shrink => {
-                    if let Some(id) = self.selected {
-                        if !self.world.running && self.world.grow_or_shrink_part(id, -16, &self.assets.part_anims) {
-                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
-                        }
-                    }
+                    self.apply_selected_action("shrink");
                 }
                 KeyAction::Delete => {
-                    if let Some(id) = self.selected {
-                        if !self.world.running {
-                            let locked = self.world.part(id).map(|p| p.flags & 0x8000 != 0).unwrap_or(true);
-                            if !locked {
-                                self.world.return_part_to_bin(id);
-                                self.selected = None;
-                                self.sound_queue.push(SoundEvent::PlaySfx(3610));
-                            } else {
-                                self.sound_queue.push(SoundEvent::PlaySfx(3620));
-                            }
-                        }
-                    }
+                    self.apply_selected_action("delete");
                 }
                 KeyAction::NextPuzzle => {
                     let next = (self.current_puzzle + 1) % TOTAL_PUZZLES;
@@ -985,13 +1403,22 @@ impl Tim2Engine {
                 restrict_mouse: false,
             });
         }
-        if let Some(player) = &mut self.rec_player {
-            if let Some(snap) = player.next_frame() {
-                self.mouse_x = (snap.pointer_x as i32).clamp(0, SCREEN_WIDTH as i32 - 1);
-                self.mouse_y = (snap.pointer_y as i32).clamp(0, SCREEN_HEIGHT as i32 - 1);
+        let rec_snap = self.rec_player.as_mut().and_then(|p| p.next_frame());
+        if let Some(snap) = rec_snap {
+            let px = (snap.pointer_x as i32).clamp(0, self.fb.width.max(1) as i32 - 1);
+            let py = (snap.pointer_y as i32).clamp(0, self.fb.height.max(1) as i32 - 1);
+            let prev_btn = self.rec_prev_buttons;
+            self.rec_prev_buttons = snap.buttons;
+            if (prev_btn & 1) == 0 && (snap.buttons & 1) != 0 {
+                self.on_mouse_down(px, py, false);
+            } else if (prev_btn & 1) != 0 && (snap.buttons & 1) == 0 {
+                self.on_mouse_up(px, py);
             } else {
-                self.rec_player = None;
+                self.on_mouse_move(px, py);
             }
+        } else if self.rec_player.is_some() {
+            self.rec_player = None;
+            self.rec_prev_buttons = 0;
         }
         self.tick_count = self.tick_count.wrapping_add(1);
         match self.mode {
@@ -1031,8 +1458,11 @@ impl Tim2Engine {
                         self.h2h_end_turn();
                     }
                 }
-                if self.world.running {
+                if self.world.running && !self.paused {
                     self.world.step();
+                    if self.world.run_frames % 2 == 0 {
+                        self.sample_trails();
+                    }
                     // Emit any ANIM_PLAY opcodes for parts whose animation frame changed.
                     for p in &self.world.parts {
                         if p.frame != p.prev_frame && (p.flags2 & 0x2000) == 0 {
@@ -1203,10 +1633,11 @@ impl Tim2Engine {
             return;
         }
         // Check click on visible hint markers (`H1..H8`).
+        let (fl, ft, fr, fb) = self.field_rect();
         if self.show_hints && !self.world.running {
             for (i, h) in self.world.hints.iter().enumerate() {
-                let hx = h.x + FIELD_LEFT - self.origin_x;
-                let hy = h.y + FIELD_TOP - self.origin_y;
+                let hx = h.x + fl - self.origin_x;
+                let hy = h.y + ft - self.origin_y;
                 if x >= hx && x <= hx + 22 && y >= hy && y <= hy + 22 {
                     self.active_hint_popup = Some(i);
                     self.sound_queue.push(SoundEvent::PlaySfx(3611));
@@ -1325,8 +1756,8 @@ impl Tim2Engine {
             }
         }
 
-        // Left Control Panel (`x < 48`).
-        if x < FIELD_LEFT {
+        // Left Control Panel (`x < 48`) — Classic Mode only.
+        if !self.enhanced_mode && x < FIELD_LEFT {
             if self.world.workshop_mode || self.test_snapshot.is_some() {
                 // Edit / Test Mode Panel (`src/panel.c`).
                 if y < 38 {
@@ -1385,8 +1816,8 @@ impl Tim2Engine {
             return;
         }
 
-        // Right Parts Bin (`x >= 560`).
-        if x >= FIELD_RIGHT {
+        // Right Parts Bin (`x >= 560`) — Classic Mode only.
+        if !self.enhanced_mode && x >= FIELD_RIGHT {
             // Go/Stop button at top (`y < 70`).
             if y < 70 {
                 self.toggle_run();
@@ -1441,8 +1872,8 @@ impl Tim2Engine {
             return;
         }
 
-        // Bottom Goal Bar (`y > FIELD_BOTTOM`).
-        if y > FIELD_BOTTOM {
+        // Bottom Goal Bar (`y > FIELD_BOTTOM`) — Classic Mode only.
+        if !self.enhanced_mode && y > FIELD_BOTTOM {
             if self.h2h.active && !self.world.running && (512..=618).contains(&x) && (392..=420).contains(&y) {
                 self.h2h_end_turn();
             }
@@ -1453,8 +1884,9 @@ impl Tim2Engine {
         if self.world.running {
             return;
         }
-        let wx = x - FIELD_LEFT + self.origin_x;
-        let wy = y - FIELD_TOP + self.origin_y;
+        let _ = (fr, fb);
+        let wx = x - fl + self.origin_x;
+        let wy = y - ft + self.origin_y;
 
         // Handle interactive Belt / Rope connection clicks.
         match self.drag.clone() {
@@ -1468,6 +1900,7 @@ impl Tim2Engine {
                     if crate::sim::belts_ropes::can_attach_belt(&self.world, hit_id) {
                         if let Some(first_id) = first_opt {
                             if first_id != hit_id {
+                                self.push_undo();
                                 if let Some(bid) = crate::sim::belts_ropes::connect_belt(&mut self.world, first_id, hit_id) {
                                     if !self.world.workshop_mode {
                                         if let Some(s) = self.world.bin_slots.get_mut(slot_idx) {
@@ -1482,6 +1915,8 @@ impl Tim2Engine {
                                     self.drag = DragMode::None;
                                     self.status_message.clear();
                                     return;
+                                } else {
+                                    self.undo_stack.pop();
                                 }
                             }
                         } else {
@@ -1539,6 +1974,7 @@ impl Tim2Engine {
                             && !crate::sim::belts_ropes::already_rope_connected(&self.world, fid, hit_id)
                         {
                             if let Some(lslot) = crate::sim::belts_ropes::free_rope_slot_at(&self.world, hit_id, wx, wy) {
+                                self.push_undo();
                                 if let Some(rid) = crate::sim::belts_ropes::connect_rope(
                                     &mut self.world,
                                     rope_type,
@@ -1561,6 +1997,8 @@ impl Tim2Engine {
                                     self.drag = DragMode::None;
                                     self.status_message.clear();
                                     return;
+                                } else {
+                                    self.undo_stack.pop();
                                 }
                             }
                         }
@@ -1589,8 +2027,8 @@ impl Tim2Engine {
             if let Some(p) = self.world.part(sel_id).cloned() {
                 if (p.flags & 0x8000) == 0 {
                     let (bx, by, w, h) = crate::sim::belts_ropes::part_selection_bounds(&self.world, &p);
-                    let x1 = bx - self.origin_x + FIELD_LEFT;
-                    let y1 = by - self.origin_y + FIELD_TOP;
+                    let x1 = bx - self.origin_x + fl;
+                    let y1 = by - self.origin_y + ft;
                     let x2 = x1 + w;
                     let y2 = y1 + h;
                     let xm = x1 + w / 2;
@@ -1600,7 +2038,7 @@ impl Tim2Engine {
                     let can_flip = (p.flags & 0x600) != 0;
                     let can_prog = (p.flags3 & 0x400) != 0;
                     let is_bg = (p.flags3 & 0x1000) != 0;
-                    let (trash_x, trash_y) = ((x1 - 36).max(FIELD_LEFT), (y1 - 36).max(FIELD_TOP));
+                    let (trash_x, trash_y) = ((x1 - 36).max(fl), (y1 - 36).max(ft));
 
                     // Scenery Z-order handles (`26` Bring Forward top-right, `27` Send Backward bottom-right).
                     if is_bg {
@@ -1639,6 +2077,7 @@ impl Tim2Engine {
 
                     // Top-left: Trash / return to bin.
                     if x >= trash_x && x < trash_x + 36 && y >= trash_y && y < trash_y + 36 {
+                        self.push_undo();
                         self.world.return_part_to_bin(sel_id);
                         self.selected = None;
                         self.sound_queue.push(SoundEvent::PlaySfx(3610));
@@ -1647,10 +2086,12 @@ impl Tim2Engine {
                     // Horizontal resize handles (left / right).
                     if can_h && y >= ym - 18 && y < ym + 18 {
                         if x >= x1 - 36 && x < x1 {
+                            self.drag_undo_pending = Some(self.world.take_editor_snapshot(self.selected));
                             self.drag = DragMode::ResizingEdge(sel_id, ResizeEdge::Left);
                             return;
                         }
                         if x >= x2 && x < x2 + 36 {
+                            self.drag_undo_pending = Some(self.world.take_editor_snapshot(self.selected));
                             self.drag = DragMode::ResizingEdge(sel_id, ResizeEdge::Right);
                             return;
                         }
@@ -1658,10 +2099,12 @@ impl Tim2Engine {
                     // Vertical resize handles (top / bottom).
                     if can_v && x >= xm - 18 && x < xm + 18 {
                         if y >= y1 - 36 && y < y1 {
+                            self.drag_undo_pending = Some(self.world.take_editor_snapshot(self.selected));
                             self.drag = DragMode::ResizingEdge(sel_id, ResizeEdge::Top);
                             return;
                         }
                         if y >= y2 && y < y2 + 36 {
+                            self.drag_undo_pending = Some(self.world.take_editor_snapshot(self.selected));
                             self.drag = DragMode::ResizingEdge(sel_id, ResizeEdge::Bottom);
                             return;
                         }
@@ -1740,10 +2183,14 @@ impl Tim2Engine {
             self.h2h.record_edit_part(hit_id);
             self.selected = Some(hit_id);
             if right_button {
+                self.push_undo();
                 if self.world.flip_part(hit_id, 15, &self.assets.part_anims) {
                     self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                } else {
+                    self.undo_stack.pop();
                 }
             } else if let Some(p) = self.world.part(hit_id) {
+                self.drag_undo_pending = Some(self.world.take_editor_snapshot(Some(hit_id)));
                 self.drag = DragMode::MovingPart(hit_id, wx - p.pos.0, wy - p.pos.1);
             }
         } else {
@@ -1751,8 +2198,33 @@ impl Tim2Engine {
         }
     }
 
-    /// Render the entire 640×480 screen into `rgba_out` (`640 * 480 * 4` bytes).
+    /// Render the active screen into a dynamically-sized RGBA8 buffer (`width * height * 4`),
+    /// returning `(width, height)`. Enhanced Playfield uses `640×400`; Classic uses `640×480`.
+    pub fn render_into(&mut self, rgba_out: &mut Vec<u8>) -> (usize, usize) {
+        let enh_play = self.enhanced_mode && self.mode == ScreenMode::Playfield;
+        let (tw, th) = if enh_play {
+            (ENHANCED_WIDTH, ENHANCED_HEIGHT)
+        } else {
+            (SCREEN_WIDTH, SCREEN_HEIGHT)
+        };
+        self.fb.resize(tw, th);
+        let needed = tw * th * 4;
+        if rgba_out.len() != needed {
+            rgba_out.resize(needed, 0);
+        }
+        self.render(rgba_out);
+        (tw, th)
+    }
+
+    /// Render the entire screen into `rgba_out`.
     pub fn render(&mut self, rgba_out: &mut [u8]) {
+        let enh_play = self.enhanced_mode && self.mode == ScreenMode::Playfield;
+        let (tw, th) = if enh_play {
+            (ENHANCED_WIDTH, ENHANCED_HEIGHT)
+        } else {
+            (SCREEN_WIDTH, SCREEN_HEIGHT)
+        };
+        self.fb.resize(tw, th);
         self.fb.reset_clip();
         match self.mode {
             ScreenMode::IntroSierra => {
@@ -1810,11 +2282,13 @@ impl Tim2Engine {
         if self.help_state.open && self.mode != ScreenMode::Playfield {
             self.render_help_modal();
         }
-        // Hover tooltip pill (`src/tooltip.c`).
-        self.render_tooltip();
+        if !enh_play {
+            // Hover tooltip pill (`src/tooltip.c`).
+            self.render_tooltip();
 
-        // Software cursor matching original TIM2 look.
-        self.draw_cursor();
+            // Software cursor matching original TIM2 look.
+            self.draw_cursor();
+        }
         self.fb.write_rgba(rgba_out);
     }
 
@@ -2104,24 +2578,26 @@ impl Tim2Engine {
     fn render_playfield(&mut self) {
         self.fb.palette = self.assets.game_palette.clone();
         self.fb.clear(0);
+        let (fl, ft, fr, fb_b) = self.field_rect();
+        let enh_play = self.enhanced_mode;
 
-        // Playfield background (`x = 48..559, y = 0..376`).
-        self.fb.set_clip(FIELD_LEFT, FIELD_TOP, FIELD_RIGHT, FIELD_BOTTOM);
+        // Playfield background (`48..559 × 0..376` Classic, full `0..639 × 0..399` Enhanced).
+        self.fb.set_clip(fl, ft, fr, fb_b);
         let bg_color = if (1..=15).contains(&self.world.player_color) {
             self.world.player_color
         } else {
             3
         };
-        self.fb.fill_box(FIELD_LEFT, FIELD_TOP, FIELD_RIGHT - FIELD_LEFT + 1, FIELD_BOTTOM + 1, bg_color);
+        self.fb.fill_box(fl, ft, fr - fl + 1, fb_b - ft + 1, bg_color);
         let invalid_sel = self.selected.map(|id| self.world.check_overlap(id)).unwrap_or(false);
         render_world(
             &mut self.fb,
             &self.world,
             &self.assets.part_anims,
             &self.assets.bitmaps,
-            self.origin_x - FIELD_LEFT,
-            self.origin_y - FIELD_TOP,
-            self.selected,
+            self.origin_x - fl,
+            self.origin_y - ft,
+            if enh_play { None } else { self.selected },
             invalid_sel,
             self.show_hints,
         );
@@ -2135,16 +2611,17 @@ impl Tim2Engine {
                         p.span_a[0] as u8 as char
                     };
                     let s = ch.to_string();
-                    let tx = p.pos.0 - self.origin_x + FIELD_LEFT + 18;
-                    let ty = p.pos.1 - self.origin_y + FIELD_TOP + 6;
+                    let tx = p.pos.0 - self.origin_x + fl + 18;
+                    let ty = p.pos.1 - self.origin_y + ft + 6;
                     self.fb.draw_text(&self.assets.title_font, &s, tx, ty, 15);
                 }
             }
         }
 
+        if !enh_play {
         // Draw live rubberband preview line and highlight valid targets during Belt / Rope connection.
-        let wx_cur = self.mouse_x - FIELD_LEFT + self.origin_x;
-        let wy_cur = self.mouse_y - FIELD_TOP + self.origin_y;
+        let wx_cur = self.mouse_x - fl + self.origin_x;
+        let wy_cur = self.mouse_y - ft + self.origin_y;
         match &self.drag {
             DragMode::ConnectBelt(_, first_opt) => {
                 // Highlight all valid belt-capable target parts with a green outline.
@@ -2348,11 +2825,13 @@ impl Tim2Engine {
             }
         }
 
+        } // end if !enh_play (connector preview, lock badges, edit handles)
+
         // Draw hint markers when enabled.
         if self.show_hints {
             for (i, h) in self.world.hints.iter().enumerate() {
-                let hx = h.x + FIELD_LEFT - self.origin_x;
-                let hy = h.y + FIELD_TOP - self.origin_y;
+                let hx = h.x + fl - self.origin_x;
+                let hy = h.y + ft - self.origin_y;
                 self.fb.draw_bevel_box(hx, hy, 22, 22, 14, 15, 6);
                 let label = format!("H{}", i + 1);
                 self.fb.draw_text(&self.assets.small_font, &label, hx + 4, hy + 5, 0);
@@ -2360,6 +2839,7 @@ impl Tim2Engine {
         }
         self.fb.reset_clip();
 
+        if !enh_play {
         // Left Control Panel (`CNTRLPNL.ITF`).
         self.fb.draw_bevel_box(0, 0, 48, 377, 7, 15, 8);
         if self.world.workshop_mode || self.test_snapshot.is_some() {
@@ -2587,6 +3067,7 @@ impl Tim2Engine {
                 false,
             );
         }
+        } // end if !enh_play (sidebars & bottom goal bar)
 
         // Environment dialog overlay (`src/gravity.c:98-105`).
         if self.show_gravity {

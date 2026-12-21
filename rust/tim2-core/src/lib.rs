@@ -3374,4 +3374,83 @@ mod tests {
             seen_types.len()
         );
     }
+
+    #[test]
+    fn test_enhanced_mode_undo_trails_rec_and_icons() {
+        use super::game::Tim2Engine;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // 1. Classic vs Enhanced resolution switching.
+        engine.load_puzzle(0, true).expect("load TLEV1");
+        let mut buf = Vec::new();
+        let (cw, ch) = engine.render_into(&mut buf);
+        assert_eq!((cw, ch), (640, 480));
+        assert_eq!(buf.len(), 640 * 480 * 4);
+        engine.set_enhanced_mode(true);
+        let (ew, eh) = engine.render_into(&mut buf);
+        assert_eq!((ew, eh), (640, 400));
+        assert_eq!(buf.len(), 640 * 400 * 4);
+
+        // 2. Multi-step Undo / Redo across Workshop place, move, flip, delete.
+        engine.start_workshop();
+        assert!(!engine.can_undo());
+        let id = engine.place_workshop_part_at(18, 200, 150).expect("place cannon");
+        assert!(engine.can_undo());
+        assert_eq!(engine.world.parts.len(), 1);
+        engine.apply_selected_action("rotate");
+        let rotated_frame = engine.world.part(id).unwrap().frame;
+        assert!(engine.undo());
+        assert_ne!(engine.world.part(id).unwrap().frame, rotated_frame);
+        assert!(engine.redo());
+        assert_eq!(engine.world.part(id).unwrap().frame, rotated_frame);
+        engine.apply_selected_action("delete");
+        assert_eq!(engine.world.parts.len(), 0);
+        assert!(engine.undo());
+        assert_eq!(engine.world.parts.len(), 1);
+
+        // 3. Ghost trails captured on run -> stop.
+        engine.load_puzzle(4, true).expect("load TLEV5");
+        engine.toggle_run();
+        for _ in 0..20 {
+            engine.tick();
+        }
+        engine.toggle_run();
+        assert!(!engine.last_run_trails.is_empty(), "Expected dynamic part trails after run");
+
+        // 4. Draft export / import preserves placed parts + remaining bin counts.
+        let orig_bins: Vec<(u16, i32)> = engine.world.bin_slots.iter().map(|s| (s.part_type, s.count)).collect();
+        let draft = engine.export_draft_bytes();
+        engine.start_workshop();
+        engine.import_draft_bytes(4, &draft).expect("import draft");
+        let restored_bins: Vec<(u16, i32)> = engine.world.bin_slots.iter().map(|s| (s.part_type, s.count)).collect();
+        assert_eq!(restored_bins, orig_bins);
+
+        // 5. .REC recording & playback roundtrip.
+        engine.rec_start();
+        engine.on_mouse_move(120, 100);
+        engine.tick();
+        engine.on_mouse_move(200, 140);
+        engine.tick();
+        let rec = engine.rec_stop();
+        assert!(!rec.is_empty());
+        assert!(engine.rec_play_bytes(rec));
+        engine.tick();
+        engine.tick();
+        engine.rec_stop_playback();
+
+        // 6. Part icons render non-transparent pixels.
+        for pt in [0u16, 3, 6, 18, 24, 36, 54, 91] {
+            let icon = engine.render_part_icon_rgba(pt, 48);
+            assert_eq!(icon.len(), 48 * 48 * 4);
+            assert!(icon.chunks(4).any(|px| px[3] > 0), "Icon for part {pt} must have opaque pixels");
+        }
+
+        // 7. JSON exports are well-formed and contain all 206 puzzles.
+        let cat = engine.export_puzzle_catalog_json();
+        assert!(cat.starts_with('[') && cat.ends_with(']') && cat.contains("TLEV1.LEV") && cat.contains("HH50.LEV"));
+        let ui = engine.export_ui_state_json();
+        assert!(ui.starts_with('{') && ui.contains("\"enhanced_mode\":true"));
+        let ov = engine.export_overlay_json();
+        assert!(ov.starts_with('{') && ov.contains("\"trails\":["));
+    }
 }

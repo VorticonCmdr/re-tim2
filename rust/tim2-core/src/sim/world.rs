@@ -36,6 +36,24 @@ struct SavedSnapshot {
     goal_delay: u32,
 }
 
+#[derive(Clone, Debug)]
+pub struct EditorSnapshot {
+    parts: Vec<Part>,
+    static_ids: Vec<PartId>,
+    dynamic_ids: Vec<PartId>,
+    bin_slots: Vec<BinSlot>,
+    goals: Vec<Goal>,
+    goals_enabled: u16,
+    goal_delay: u32,
+    gravity: i32,
+    air_density: i32,
+    player_color: u8,
+    pick_background: bool,
+    show_background: bool,
+    next_id: PartId,
+    selected: Option<PartId>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct AnimMeta {
     pub count: usize,
@@ -843,6 +861,124 @@ impl SimWorld {
         }
         // Apply per-part behavior reset (hubs, anchors, fuse contacts, socket frames).
         super::behaviors::reset_part_behavior(self, id);
+    }
+
+    pub fn take_editor_snapshot(&self, selected: Option<PartId>) -> EditorSnapshot {
+        EditorSnapshot {
+            parts: self.parts.clone(),
+            static_ids: self.static_ids.clone(),
+            dynamic_ids: self.dynamic_ids.clone(),
+            bin_slots: self.bin_slots.clone(),
+            goals: self.goals.clone(),
+            goals_enabled: self.goals_enabled,
+            goal_delay: self.goal_delay,
+            gravity: self.gravity,
+            air_density: self.air_density,
+            player_color: self.player_color,
+            pick_background: self.pick_background,
+            show_background: self.show_background,
+            next_id: self.next_id,
+            selected,
+        }
+    }
+
+    pub fn restore_editor_snapshot(&mut self, snap: &EditorSnapshot) -> Option<PartId> {
+        self.parts = snap.parts.clone();
+        self.static_ids = snap.static_ids.clone();
+        self.dynamic_ids = snap.dynamic_ids.clone();
+        self.bin_slots = snap.bin_slots.clone();
+        self.goals = snap.goals.clone();
+        self.goals_enabled = snap.goals_enabled;
+        self.goal_delay = snap.goal_delay;
+        self.gravity = snap.gravity;
+        self.air_density = snap.air_density;
+        self.player_color = snap.player_color;
+        self.pick_background = snap.pick_background;
+        self.show_background = snap.show_background;
+        self.next_id = snap.next_id;
+        physics::update_part_forces(self);
+        super::behaviors::reset_all_links(self);
+        super::belts_ropes::update_all_belts_and_ropes(self);
+        snap.selected
+    }
+
+    /// Spawn a fresh unlocked part by canonical type (for Workshop catalog placement).
+    pub fn spawn_part_by_type(
+        &mut self,
+        ptype: u16,
+        x: i32,
+        y: i32,
+        anims: &HashMap<u16, AnimAsset>,
+    ) -> PartId {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mt = mapped_type(ptype);
+        let td = self.part_types[mt].clone();
+        let sz = (
+            td.desc.size.0.max(0) as i32,
+            td.desc.size.1.max(0) as i32,
+        );
+        let default_size = (
+            if sz.0 > 0 { sz.0 } else if td.extent.0 > 0 { td.extent.0 } else { 16 },
+            if sz.1 > 0 { sz.1 } else if td.extent.1 > 0 { td.extent.1 } else { 16 },
+        );
+        let mut p = Part {
+            id,
+            part_type: ptype,
+            flags: td.desc.flags & !0x8000,
+            flags2: td.desc.flags2,
+            flags3: td.desc.flags3 & !0x0140,
+            pos: (x, y),
+            prev_pos: (x, y),
+            old_pos: (x, y),
+            saved_pos: (x, y),
+            size: default_size,
+            default_size,
+            extent: if td.extent.0 > 0 || td.extent.1 > 0 { td.extent } else { default_size },
+            mass: td.mass,
+            saved_flags2: td.desc.flags2,
+            ..Default::default()
+        };
+        if ptype == BELT {
+            p.belt = Some(BeltState {
+                owner: id,
+                first: None,
+                last: None,
+                ends: [(0, 0); 4],
+            });
+        } else if matches!(ptype, ROPE | 76) {
+            p.ropes[0] = Some(RopeState {
+                owner: id,
+                first: None,
+                last: None,
+                saved_first: None,
+                saved_last: None,
+                first_slot: 0,
+                last_slot: 0,
+                length: 0,
+                slack: 0,
+                ends: [(0, 0); 2],
+            });
+        } else if ptype == MATERIAL {
+            p.material = Some(MaterialState {
+                density: td.density,
+                bounce: td.bounce,
+                friction: td.friction,
+                acceleration: td.acceleration,
+            });
+        }
+        p.sync_fixed_from_pos();
+        let is_static = (p.flags & 0x4000) != 0;
+        self.parts.push(p);
+        if is_static {
+            self.static_ids.push(id);
+        } else {
+            self.dynamic_ids.push(id);
+        }
+        self.reset_part(id, anims);
+        super::behaviors::reset_all_links(self);
+        super::belts_ropes::update_all_belts_and_ropes(self);
+        id
     }
 
     pub fn spawn_part_from_bin(
