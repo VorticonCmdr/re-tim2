@@ -1,3 +1,4 @@
+pub mod game;
 pub mod gfx;
 pub mod res;
 pub mod sim;
@@ -218,6 +219,64 @@ mod tests {
         let mut rgba = vec![0u8; SCREEN_WIDTH * SCREEN_HEIGHT * 4];
         fb.write_rgba(&mut rgba);
         assert_eq!(rgba[3], 255);
+    }
+
+    #[test]
+    fn test_engine_screens_and_flow() {
+        use super::game::{KeyAction, ScreenMode, Tim2Engine};
+        use super::gfx::{SCREEN_HEIGHT, SCREEN_WIDTH};
+
+        let arch = load_game_archive();
+        let mut engine = Tim2Engine::new(arch).expect("create engine");
+        let mut rgba = vec![0u8; SCREEN_WIDTH * SCREEN_HEIGHT * 4];
+
+        // IntroSierra -> IntroTitle -> MainMenu
+        assert_eq!(engine.mode, ScreenMode::IntroSierra);
+        engine.render(&mut rgba);
+        assert!(rgba.chunks_exact(4).any(|px| px[0] > 0 || px[1] > 0 || px[2] > 0));
+
+        engine.on_key(KeyAction::Space);
+        assert_eq!(engine.mode, ScreenMode::IntroTitle);
+        engine.render(&mut rgba);
+
+        engine.on_key(KeyAction::Space);
+        assert_eq!(engine.mode, ScreenMode::MainMenu);
+        engine.render(&mut rgba);
+        assert!(rgba.chunks_exact(4).filter(|px| px[0] > 0 || px[1] > 0 || px[2] > 0).count() > 50_000);
+
+        // Puzzle Picker
+        engine.on_mouse_down(120, 240, false); // button 16013
+        engine.on_mouse_up(120, 240);
+        assert_eq!(engine.mode, ScreenMode::PuzzlePicker);
+        engine.render(&mut rgba);
+
+        // Load puzzle #1 (TLEV1)
+        engine.load_puzzle(0, true).expect("load TLEV1");
+        assert_eq!(engine.mode, ScreenMode::Playfield);
+        engine.render(&mut rgba);
+
+        // Run & stop
+        engine.on_key(KeyAction::Space);
+        assert!(engine.world.running);
+        for _ in 0..20 {
+            engine.tick();
+        }
+        engine.render(&mut rgba);
+        engine.on_key(KeyAction::Space);
+        assert!(!engine.world.running);
+
+        // Hints & Gravity overlay render cleanly
+        engine.on_key(KeyAction::Hint);
+        assert!(engine.show_hints);
+        engine.show_gravity = true;
+        engine.render(&mut rgba);
+
+        // Progress save/load roundtrip
+        engine.solved[0] = true;
+        let saved = engine.export_progress();
+        engine.solved[0] = false;
+        engine.import_progress(&saved);
+        assert!(engine.solved[0]);
     }
 
     #[test]
