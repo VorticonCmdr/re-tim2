@@ -3576,4 +3576,77 @@ mod tests {
         assert!(!engine.world.grow_or_shrink_part(conv_after, 16, &engine.assets.part_anims));
         assert!(engine.world.flip_part(pw_after, 1, &engine.assets.part_anims));
     }
+
+    #[test]
+    fn test_tlev14_blimps_full_solution() {
+        let archive = load_game_archive();
+        let mut engine = crate::game::Tim2Engine::new(archive).expect("init engine");
+        engine.set_enhanced_mode(true);
+        engine.load_puzzle(13, true).expect("load TLEV14");
+        engine.puzzle_splash_ticks = 0;
+
+        assert_ne!(engine.world.goal_status, 2, "Level #14 must not start solved");
+        let tack_slot = engine
+            .world
+            .bin_slots
+            .iter()
+            .position(|s| s.part_type == 53)
+            .expect("tack in bin");
+        let tack_id = engine
+            .world
+            .spawn_part_from_bin(tack_slot, 127, 80, &engine.assets.part_anims)
+            .expect("spawn tack");
+        if let Some(t) = engine.world.part_mut(tack_id) {
+            t.frame = 12;
+            t.saved_frame = 12;
+        }
+        engine.world.reset_part(tack_id, &engine.assets.part_anims);
+
+        let blimp_slot = engine
+            .world
+            .bin_slots
+            .iter()
+            .position(|s| s.part_type == 109)
+            .expect("blimp in bin");
+        let blimp_id = engine
+            .world
+            .spawn_part_from_bin(blimp_slot, 174, 96, &engine.assets.part_anims)
+            .expect("spawn blimp");
+        if let Some(b) = engine.world.part_mut(blimp_id) {
+            b.flags2 |= 0x10;
+            b.saved_flags2 = b.flags2;
+        }
+        engine.world.reset_part(blimp_id, &engine.assets.part_anims);
+
+        engine.toggle_run();
+        for _ in 0..400 {
+            engine.world.step();
+            if engine.world.goal_status == 2 {
+                break;
+            }
+        }
+        let blimp_states: Vec<(usize, (i32, i32), i32, bool)> = engine
+            .world
+            .dynamic_ids
+            .iter()
+            .filter_map(|&id| {
+                let p = engine.world.part(id)?;
+                if p.part_type == 109 {
+                    Some((id, p.pos, p.frame, (p.flags2 & 0x2000) != 0))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            engine.world.goal_status, 2,
+            "Level #14 must be SOLVED when all 4 blimps are popped! blimps={blimp_states:?}"
+        );
+        let ui = engine.export_ui_state_json();
+        assert_eq!(
+            ui.matches("\"satisfied\":true").count(),
+            4,
+            "All 4 blimp goals must report satisfied:true in UI JSON: {ui}"
+        );
+    }
 }

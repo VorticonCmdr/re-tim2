@@ -167,24 +167,7 @@ impl Tim2Engine {
                     if g.count == 0 && Some(id) != g.part_id {
                         continue;
                     }
-                    let ok = if g.w == -1 {
-                        if (p.flags2 & 0x2000) != 0 {
-                            true
-                        } else {
-                            let (cx, cy) = p.center();
-                            cx < 0 || cx > 640 || cy < 0 || cy > 400
-                        }
-                    } else if g.w > 0 && g.h > 0 {
-                        if (p.flags2 & 0x2000) != 0 {
-                            false
-                        } else {
-                            let (cx, cy) = p.center();
-                            cx > g.x && cx < g.x + g.w && cy > g.y && cy < g.y + g.h
-                        }
-                    } else {
-                        p.frame >= g.first && p.frame <= g.last
-                    };
-                    if ok {
+                    if crate::sim::physics::goal_matches_part(g, p) {
                         matched += 1;
                     }
                 }

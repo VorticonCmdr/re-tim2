@@ -1150,6 +1150,26 @@ pub fn step_machine(world: &mut SimWorld) {
     world.goal_status = check_goals(world);
 }
 
+/// Match a single part against a single puzzle goal (`src/motion.asm:_check_goals`).
+pub fn goal_matches_part(g: &super::part::Goal, p: &Part) -> bool {
+    if g.w == -1 {
+        if (p.flags2 & 0x2000) != 0 {
+            true
+        } else {
+            let (cx, cy) = p.center();
+            cx < 0 || cx > 640 || cy < 0 || cy > 400
+        }
+    } else if g.w > 0 && g.h > 0 {
+        // Match `src/motion.asm:_check_goals` (`L2719`): do NOT reject `flags2 & 0x2000`,
+        // because popped Blimps (`109`), Hot Air Balloons (`79`), swallowed balls (`119`),
+        // and Mel/Mouse inside shelters set `flags2 |= 0x2000` inside their goal rect!
+        let (cx, cy) = p.center();
+        cx > g.x && cx < g.x + g.w && cy > g.y && cy < g.y + g.h
+    } else {
+        p.frame >= g.first && p.frame <= g.last
+    }
+}
+
 /// Ported from `src/motion.asm:_check_goals`.
 /// Returns `0` for no goals, `1` for pending, `2` for satisfied!
 pub fn check_goals(world: &mut SimWorld) -> i32 {
@@ -1181,24 +1201,7 @@ pub fn check_goals(world: &mut SimWorld) -> i32 {
             if g.count == 0 && Some(id) != g.part_id {
                 continue;
             }
-            let ok = if g.w == -1 {
-                if (p.flags2 & 0x2000) != 0 {
-                    true
-                } else {
-                    let (cx, cy) = p.center();
-                    cx < 0 || cx > 640 || cy < 0 || cy > 400
-                }
-            } else if g.w > 0 && g.h > 0 {
-                if (p.flags2 & 0x2000) != 0 {
-                    false
-                } else {
-                    let (cx, cy) = p.center();
-                    cx > g.x && cx < g.x + g.w && cy > g.y && cy < g.y + g.h
-                }
-            } else {
-                p.frame >= g.first && p.frame <= g.last
-            };
-            if ok {
+            if goal_matches_part(g, p) {
                 matched_count += 1;
             }
         }
