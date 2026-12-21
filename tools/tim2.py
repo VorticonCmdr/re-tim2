@@ -20,6 +20,14 @@ OVRINFO_PARTS = {
 }
 DGROUP_PARTS = {
     84: ('_CVTSEG', 2),  # CM.LIB's CVTFAK supplies the near conversion vector.
+    85: ('_SCNSEG', 6),
+    86: ('_CONST', 0),
+    87: ('_INIT_', 0x30),
+    88: ('_INITEND_', 0),
+    89: ('_EXIT_', 0x0c),
+    90: ('_EXITEND_', 0),
+    91: ('_BSS', 0x2e8a),
+    92: ('_BSSEND', 0),
 }
 GROUP_PARTS = {**OVRINFO_PARTS, **DGROUP_PARTS}
 

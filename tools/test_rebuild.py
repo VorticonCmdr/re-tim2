@@ -5,7 +5,7 @@ import unittest
 
 from layout import CODE, OVERLAYS, UNITS
 from rebuild import check_ordered_range, check_overlay, check_segment, compare
-from tim2 import Image, ROOT, fbov_directory, relocation_records, word
+from tim2 import DGROUP_PARTS, Image, ROOT, fbov_directory, relocation_records, word
 from trigtab import arctangent, cosine
 
 
@@ -3043,6 +3043,53 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '4BEE FBOV row'):
             check_segment(self.image, linked, 84)
 
+    def test_dgroup_members(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        _, table, _ = fbov_directory(linked)
+        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        # TLINK gives zero-length markers the same start as the next
+        # member. Only their own FBOV row and its relocation belong to them.
+        for index, (name, size) in DGROUP_PARTS.items():
+            with self.subTest(member=name):
+                seg = self.image.segments[index]
+                start = seg.base + seg.start
+                self.assertEqual(seg.end, (seg.start - 1) & 0xffff)
+                self.assertRegex(symbols, rf'{start:05X}H\s+\w+H\s+{size:05X}H\s+{name}\s')
+                self.assertEqual(check_segment(self.image, linked, index),
+                                 (size, {87: 3, 89: 2}.get(index, 0)))
+                if not size:
+                    pos = word(linked, 8) * 16 + start
+                    linked[pos] ^= 1
+                    self.assertEqual(check_segment(self.image, linked, index), (0, 0))
+                    linked[pos] ^= 1
+                linked[table+8*index] ^= 1
+                with self.assertRaisesRegex(ValueError, 'FBOV row'):
+                    check_segment(self.image, linked, index)
+                linked[table+8*index] ^= 1
+
+    def test_scan_vectors(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        ds = base + self.image.segments[83].base
+        self.assertEqual(self.map_entries(83)[0x61a0], '_SCANTODVECTOR')
+        target = word(linked, ds+0x619e) + 5
+        self.assertEqual(unpack_from('<3H', linked, ds+0x61a0), (target,)*3)
+        prefix = ds + word(linked, base+target+1)
+        self.assertEqual(linked[prefix:prefix+5], b' scan')
+
+    def test_initial_stack(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        self.assertEqual(self.image.segments[93], (0x4edc, 0x80, 0, 0))
+        self.assertEqual(unpack_from('<HH', linked, 14), (0x4edc, 0x80))
+        self.assertEqual(check_segment(self.image, linked, 93), (128, 0))
+        end = fbov_directory(linked)[0]
+        self.assertEqual(linked[end-132:end], bytes(132))
+        for pos in (14, 16):
+            linked[pos] ^= 1
+            with self.assertRaisesRegex(ValueError, 'SS:SP'):
+                check_segment(self.image, linked, 93)
+            linked[pos] ^= 1
+
     def test_part_descriptors(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -3212,6 +3259,11 @@ class LayoutTests(unittest.TestCase):
             (82, '45C4', 0x4b040, 0x4b145),
             (83, '45D5', 0x4b150, 0x541bb),
             (84, '4BEE', 0x512ee, 0x512ef),
+            (85, '4BEF', 0x512f0, 0x512f5),
+            (87, '4BEF', 0x512f6, 0x51325),
+            (89, '4BF2', 0x51326, 0x51331),
+            (91, '4BF3', 0x51332, 0x541bb),
+            (93, '4EDC', 0x541c0, 0x5423f),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

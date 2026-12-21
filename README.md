@@ -385,6 +385,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | CM.LIB exit callback | 5132C–51331 | | 6 |
 | Application and runtime BSS | 51332–541BB | | 11,914 |
+| Stack alignment and initial stack | 541BC–5423F | | 132 |
 | Borland C0.ASM code | 05400–056A2 | | 675 |
 
 All 3,851 MZ relocation sites and all 3,070 overlay fixups in the partial
@@ -2935,6 +2936,30 @@ The build now links the complete `cvtfak.asm` member from `CM.LIB`.
 All 31 bytes of the shared printf and scanf fallback match. It writes
 the floating-point format diagnostic to standard error and jumps to
 `_abort` at 0000:143A, which still has an address reservation.
+
+### Segments 4BEF through 4EDC are complete
+
+The remaining DGROUP members have independent checks for their data,
+directory rows and relocation records. Empty members have a directory
+row but contribute no bytes. The TLINK map supplies their boundaries.
+
+| FBOV row | Address | Member | Bytes | MZ relocations in data |
+| ---: | --- | --- | ---: | ---: |
+| 85 | 4BEF:0000 | `_SCNSEG` | 6 | 0 |
+| 86 | 4BEF:0006 | `_CONST` | 0 | 0 |
+| 87 | 4BEF:0006 | `_INIT_` | 48 | 3 |
+| 88 | 4BF2:0006 | `_INITEND_` | 0 | 0 |
+| 89 | 4BF2:0006 | `_EXIT_` | 12 | 2 |
+| 90 | 4BF3:0002 | `_EXITEND_` | 0 | 0 |
+| 91 | 4BF3:0002 | `_BSS` | 11,914 | 0 |
+| 92 | 4EDB:000C | `_BSSEND` | 0 | 0 |
+| 93 | 4EDC:0000 | `_STACK` | 128 | 0 |
+
+The three near offsets in `__SCANTODVECTOR` resolve to the scanf
+entry at 0000:92B8 in CVTFAK. The startup and exit arrays contain eight
+and two six-byte callbacks respectively. Four zero bytes follow DGROUP
+to align the separate stack. The initial MZ SS:SP is 4EDC:0080, at the
+end of the resident image.
 
 ### Extending the build
 

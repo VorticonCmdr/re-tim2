@@ -169,7 +169,7 @@ def check_segment(image, linked, index):
         if index not in GROUP_PARTS:
             raise ValueError(f'Unknown group member size for FBOV entry {index}')
         end = seg.start + GROUP_PARTS[index][1]
-    if index == 42 or index in GROUP_PARTS:
+    if index in (42, 93) or index in GROUP_PARTS:
         # TLINK points into 44D7 from outside the MZ image. The absolute
         # file offsets differ because the partial link has a smaller header.
         _, table, count = fbov_directory(linked)
@@ -181,9 +181,14 @@ def check_segment(image, linked, index):
         if index == 47:
             if relative != seg.base or 8 * count + 16 != end:
                 raise ValueError('44F1: FBOV directory does not fit _EXEINFO_')
-        elif seg.flags == 4:
+        elif seg.flags == 4 or index == 93:
             row = image.table + 8 * index
             check_ordered_range(image, linked, f'{seg.paragraph:04X} FBOV row', row, row + 8)
+    if index == 93 and linked[14:18] != image.data[14:18]:
+        raise ValueError('4EDC: MZ initial SS:SP differs')
+    if seg.flags == 4 and end == seg.start:
+        # Empty group markers have a directory entry but no payload.
+        return 0, 0
     base = image.header + seg.base
     return check_ordered_range(image, linked, f'{seg.paragraph:04X}',
                                base + seg.start, base + end)
@@ -287,6 +292,8 @@ def check(work, image):
         ('split screen stub', 0x4b010, 0x4b035),
         ('device stub', 0x4b040, 0x4b146),
         ('DGROUP', 0x4b150, 0x541bc),
+        ('stack pad', 0x541bc, 0x541c0),
+        ('stack', 0x541c0, 0x54240),
     ])
     count = compare(image, linked, ranges)
     # Require every partial-link relocation to fall in a checked region.
@@ -302,10 +309,11 @@ def check(work, image):
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
     for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
                   29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, *OVRINFO_PARTS, 83,
-                  *DGROUP_PARTS):
+                  *DGROUP_PARTS, 93):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
-        print(f'Segment {paragraph:04X}: {size} bytes and {records} ordered relocation records exact')
+        name = f' {GROUP_PARTS[index][0]}' if index in GROUP_PARTS else ''
+        print(f'Segment {paragraph:04X}{name}: {size} bytes and {records} ordered relocation records exact')
     for index, overlay in OVERLAYS.items():
         size, fixups, padding = check_overlay(image, linked, index)
         generated = 0

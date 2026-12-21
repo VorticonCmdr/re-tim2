@@ -56,10 +56,14 @@ def runtime_data(work):
             # offset to the start of this member's _TEXT (OMF segment 1).
             blocks = list(segments(path))
             size = len(blocks[0][2])
-            (data, refs), = [(d, r) for n, cls, d, _, r in blocks
-                             if (n, cls) == ('_CVTSEG', 'DATA')]
-            if blocks[0][:2] != ('_TEXT', 'CODE') or data != bytes(2) or refs != [(0, 1, 0x54, 1)]:
-                raise ValueError('Unexpected CVTFAK _CVTSEG initializer or offset fixup')
+            # All three scan vectors use the second entry, five bytes later.
+            if blocks[0][:2] != ('_TEXT', 'CODE'):
+                raise ValueError('Expected CVTFAK _TEXT as segment 1')
+            for segment, initial in [('_CVTSEG', bytes(2)), ('_SCNSEG', b'\x05\0' * 3)]:
+                (data, refs), = [(d, r) for n, cls, d, _, r in blocks
+                                 if (n, cls) == (segment, 'DATA')]
+                if data != initial or refs != [(off, 1, 0x54, 1) for off in range(0, len(initial), 2)]:
+                    raise ValueError(f'Unexpected CVTFAK {segment} initializer or offset fixups')
         else:
             size = data_only(path)
         if bool(size) != (address is not None):
