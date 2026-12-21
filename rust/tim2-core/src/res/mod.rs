@@ -1,4 +1,5 @@
 pub mod anim;
+pub mod audio_bank;
 pub mod bitmap;
 pub mod decompress;
 pub mod font;

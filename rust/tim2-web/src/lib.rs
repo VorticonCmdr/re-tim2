@@ -12,6 +12,7 @@ use std::collections::VecDeque;
 use tim2_core::game::{KeyAction, Tim2Engine};
 use tim2_core::gfx::framebuffer::SoundEvent;
 use tim2_core::gfx::{SCREEN_HEIGHT, SCREEN_WIDTH};
+use tim2_core::res::audio_bank::CdAudioCmd;
 use tim2_core::res::ResourceArchive;
 use wasm_bindgen::prelude::*;
 
@@ -40,6 +41,8 @@ enum ControlCmd {
     OpenWorkshop,
     ToggleRun,
     ImportLevel(String, Vec<u8>),
+    CdTrackEnded,
+    OpenMusicBox,
 }
 
 thread_local! {
@@ -143,9 +146,15 @@ pub fn trigger_action(action: &str) {
         "picker" => ControlCmd::OpenPicker,
         "workshop" => ControlCmd::OpenWorkshop,
         "run" => ControlCmd::ToggleRun,
+        "music" => ControlCmd::OpenMusicBox,
         _ => return,
     };
     PENDING_CMDS.with(|q| q.borrow_mut().push_back(cmd));
+}
+
+#[wasm_bindgen]
+pub fn notify_cd_track_ended() {
+    PENDING_CMDS.with(|q| q.borrow_mut().push_back(ControlCmd::CdTrackEnded));
 }
 
 #[wasm_bindgen]
@@ -247,6 +256,12 @@ fn process_commands(mut state: NonSendMut<EngineState>) {
                 }
                 ControlCmd::ToggleRun => {
                     state.engine.toggle_run();
+                }
+                ControlCmd::CdTrackEnded => {
+                    state.engine.on_cd_track_ended();
+                }
+                ControlCmd::OpenMusicBox => {
+                    state.engine.open_music_box();
                 }
                 ControlCmd::ImportLevel(name, bytes) => {
                     if let Err(e) = state.engine.import_level_bytes(&name, &bytes) {
@@ -381,6 +396,15 @@ fn tick_and_upload(
             SoundEvent::StopSfx(_) => {}
         }
     }
+    // Drain CD audio music commands (`src/cdaudio.c` -> HTTP Range stream of `game/cd/tim2.bin`).
+    for cmd in state.engine.drain_cd_commands() {
+        match cmd {
+            CdAudioCmd::PlayTrack { track, .. } => call_js_play_cd_track(track),
+            CdAudioCmd::Stop => call_js_stop_cd_track(),
+            CdAudioCmd::SetMusicVolume(v) => call_js_set_volume("__tim2SetMusicVolume", v),
+            CdAudioCmd::SetSfxVolume(v) => call_js_set_volume("__tim2SetSfxVolume", v),
+        }
+    }
 
     // Persist progress and custom levels when changed.
     let cur_saved = state.engine.export_progress();
@@ -427,6 +451,30 @@ fn call_js_stop_all() {
     let Ok(val) = Reflect::get(&win, &JsValue::from_str("__tim2StopAllSfx")) else { return; };
     if let Ok(func) = val.dyn_into::<Function>() {
         let _ = func.call0(&JsValue::NULL);
+    }
+}
+
+fn call_js_play_cd_track(track: u8) {
+    let Some(win) = web_sys::window() else { return; };
+    let Ok(val) = Reflect::get(&win, &JsValue::from_str("__tim2PlayCdTrack")) else { return; };
+    if let Ok(func) = val.dyn_into::<Function>() {
+        let _ = func.call1(&JsValue::NULL, &JsValue::from_f64(track as f64));
+    }
+}
+
+fn call_js_stop_cd_track() {
+    let Some(win) = web_sys::window() else { return; };
+    let Ok(val) = Reflect::get(&win, &JsValue::from_str("__tim2StopCdTrack")) else { return; };
+    if let Ok(func) = val.dyn_into::<Function>() {
+        let _ = func.call0(&JsValue::NULL);
+    }
+}
+
+fn call_js_set_volume(fn_name: &str, vol: u8) {
+    let Some(win) = web_sys::window() else { return; };
+    let Ok(val) = Reflect::get(&win, &JsValue::from_str(fn_name)) else { return; };
+    if let Ok(func) = val.dyn_into::<Function>() {
+        let _ = func.call1(&JsValue::NULL, &JsValue::from_f64(vol as f64 / 15.0));
     }
 }
 

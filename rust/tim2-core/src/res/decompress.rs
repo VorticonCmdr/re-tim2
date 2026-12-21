@@ -13,6 +13,7 @@ pub fn decompress_stream(data: &[u8]) -> Result<Vec<u8>, String> {
         0 => Ok(src[..src.len().min(out_len)].to_vec()),
         1 => unpack_runs(src, out_len),
         2 => decode_lzw(src, out_len),
+        3 => decode_lzh(src, out_len),
         other => Err(format!("Unsupported compression method: {}", other)),
     }
 }
@@ -187,6 +188,237 @@ pub fn decode_lzw(src: &[u8], out_len: usize) -> Result<Vec<u8>, String> {
             next_code += 1;
         }
         prev_code = in_code;
+    }
+
+    Ok(out)
+}
+
+/// Method 3: LZHUF adaptive Huffman + 4096-byte sliding window LZSS.
+/// Ported from `src/video/lzh.asm` (`_init_lzh_reader`, `_decompress_lzh`,
+/// `init_huffman`, `halve_frequencies`, `decode_symbol`, `decode_distance`).
+pub fn decode_lzh(src: &[u8], out_len: usize) -> Result<Vec<u8>, String> {
+    const N: usize = 4096;
+    const F: usize = 60;
+    const THRESHOLD: usize = 2;
+    const N_CHAR: usize = 256 - THRESHOLD + F; // 314 = 0x13a
+    const T: usize = N_CHAR * 2 - 1; // 627 = 0x273
+    const R: usize = T - 1; // 626 = 0x272
+    const MAX_FREQ: u16 = 0x8000;
+
+    // Exact tables from `src/gfxdata.asm:52-60`.
+    let mut d_code = [0u8; 256];
+    let mut d_len = [0u8; 256];
+    let runs: &[(usize, usize, u8)] = &[
+        (1, 32, 3),
+        (3, 16, 4),
+        (8, 8, 5),
+        (12, 4, 6),
+        (24, 2, 7),
+        (16, 1, 8),
+    ];
+    let mut pos = 0usize;
+    let mut val = 0u8;
+    for &(groups, span, bits) in runs {
+        for _ in 0..groups {
+            for _ in 0..span {
+                if pos < 256 {
+                    d_code[pos] = val;
+                    d_len[pos] = bits;
+                    pos += 1;
+                }
+            }
+            val = val.wrapping_add(1);
+        }
+    }
+
+    // Adaptive Huffman tree (`init_huffman`).
+    let mut freq = [0u16; T + 1];
+    let mut prnt = [0u16; T + N_CHAR];
+    let mut son = [0u16; T];
+
+    for i in 0..N_CHAR {
+        freq[i] = 1;
+        son[i] = (i + T) as u16;
+        prnt[i + T] = i as u16;
+    }
+    let mut i = 0usize;
+    let mut j = N_CHAR;
+    while j <= R {
+        freq[j] = freq[i] + freq[i + 1];
+        son[j] = i as u16;
+        prnt[i] = j as u16;
+        prnt[i + 1] = j as u16;
+        i += 2;
+        j += 1;
+    }
+    freq[T] = 0xFFFF;
+    prnt[R] = 0;
+
+    // MSB-first bit reader matching `lzh.asm:read_bit` / `read_bits`.
+    let mut src_pos = 0usize;
+    let mut bit_buf: u16 = 0;
+    let mut bit_cnt: u8 = 0;
+
+    let read_bit = |src_pos: &mut usize, bit_buf: &mut u16, bit_cnt: &mut u8| -> Option<u16> {
+        if *bit_cnt == 0 {
+            let b = *src.get(*src_pos)?;
+            *src_pos += 1;
+            *bit_buf = (b as u16) << 8;
+            *bit_cnt = 8;
+        }
+        let bit = (*bit_buf >> 15) & 1;
+        *bit_buf <<= 1;
+        *bit_cnt -= 1;
+        Some(bit)
+    };
+
+    let read_byte = |src_pos: &mut usize, bit_buf: &mut u16, bit_cnt: &mut u8| -> Option<u8> {
+        while *bit_cnt <= 8 {
+            let b = src.get(*src_pos).copied().unwrap_or(0);
+            if *src_pos < src.len() {
+                *src_pos += 1;
+            } else if *bit_cnt == 0 {
+                return None;
+            }
+            *bit_buf |= (b as u16) << (8 - *bit_cnt);
+            *bit_cnt = bit_cnt.saturating_add(8);
+            if *src_pos >= src.len() && *bit_cnt > 8 {
+                break;
+            }
+        }
+        let res = (*bit_buf >> 8) as u8;
+        *bit_buf <<= 8;
+        *bit_cnt = bit_cnt.saturating_sub(8);
+        Some(res)
+    };
+
+    let halve = |freq: &mut [u16; T + 1], prnt: &mut [u16; T + N_CHAR], son: &mut [u16; T]| {
+        let mut j = 0usize;
+        for i in 0..T {
+            if son[i] as usize >= T {
+                freq[j] = (freq[i] + 1) >> 1;
+                son[j] = son[i];
+                j += 1;
+            }
+        }
+        let mut i = 0usize;
+        let mut j = N_CHAR;
+        while j < T {
+            let f = freq[i] + freq[i + 1];
+            freq[j] = f;
+            let mut k = j - 1;
+            while k > 0 && f < freq[k] {
+                k -= 1;
+            }
+            if f >= freq[k] {
+                k += 1;
+            }
+            for m in (k..j).rev() {
+                freq[m + 1] = freq[m];
+                son[m + 1] = son[m];
+            }
+            freq[k] = f;
+            son[k] = i as u16;
+            i += 2;
+            j += 1;
+        }
+        for i in 0..T {
+            let k = son[i] as usize;
+            if k >= T {
+                prnt[k] = i as u16;
+            } else {
+                prnt[k] = i as u16;
+                prnt[k + 1] = i as u16;
+            }
+        }
+    };
+
+    let update_tree = |c: usize, freq: &mut [u16; T + 1], prnt: &mut [u16; T + N_CHAR], son: &mut [u16; T]| {
+        if freq[R] == MAX_FREQ {
+            halve(freq, prnt, son);
+        }
+        let mut cur = prnt[c + T] as usize;
+        loop {
+            freq[cur] = freq[cur].saturating_add(1);
+            let k = freq[cur];
+            let mut l = cur + 1;
+            if k > freq[l] {
+                while k > freq[l + 1] {
+                    l += 1;
+                }
+                freq[cur] = freq[l];
+                freq[l] = k;
+
+                let i = son[cur] as usize;
+                prnt[i] = l as u16;
+                if i < T {
+                    prnt[i + 1] = l as u16;
+                }
+                let j = son[l] as usize;
+                son[l] = i as u16;
+                prnt[j] = cur as u16;
+                if j < T {
+                    prnt[j + 1] = cur as u16;
+                }
+                son[cur] = j as u16;
+                cur = l;
+            }
+            cur = prnt[cur] as usize;
+            if cur == 0 {
+                break;
+            }
+        }
+    };
+
+    let mut window = vec![0x20u8; N];
+    let mut r = N - F; // 0xFC4
+    let mut out = Vec::with_capacity(out_len);
+
+    while out.len() < out_len {
+        let mut c = son[R] as usize;
+        while c < T {
+            let bit = match read_bit(&mut src_pos, &mut bit_buf, &mut bit_cnt) {
+                Some(b) => b as usize,
+                None => return Ok(out),
+            };
+            c = son[c + bit] as usize;
+        }
+        let sym = c - T;
+        update_tree(sym, &mut freq, &mut prnt, &mut son);
+
+        if sym < 256 {
+            let b = sym as u8;
+            out.push(b);
+            window[r] = b;
+            r = (r + 1) & (N - 1);
+        } else {
+            let hi = match read_byte(&mut src_pos, &mut bit_buf, &mut bit_cnt) {
+                Some(v) => v as usize,
+                None => break,
+            };
+            let mut d = (d_code[hi] as usize) << 6;
+            let extra = (d_len[hi] as usize).saturating_sub(2);
+            let mut rem = hi;
+            for _ in 0..extra {
+                let bit = match read_bit(&mut src_pos, &mut bit_buf, &mut bit_cnt) {
+                    Some(b) => b as usize,
+                    None => break,
+                };
+                rem = (rem << 1) | bit;
+            }
+            d |= rem & 0x3F;
+            let match_pos = r.wrapping_sub(d + 1) & (N - 1);
+            let match_len = sym - 256 + THRESHOLD + 1;
+            for k in 0..match_len {
+                if out.len() >= out_len {
+                    break;
+                }
+                let b = window[(match_pos + k) & (N - 1)];
+                out.push(b);
+                window[r] = b;
+                r = (r + 1) & (N - 1);
+            }
+        }
     }
 
     Ok(out)

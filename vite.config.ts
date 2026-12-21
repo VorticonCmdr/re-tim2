@@ -25,9 +25,36 @@ function serveOriginalGameFiles(): Plugin {
         return next();
       }
       const stat = fs.statSync(filePath);
+      const total = stat.size;
       res.setHeader("Content-Type", "application/octet-stream");
-      res.setHeader("Content-Length", String(stat.size));
+      res.setHeader("Accept-Ranges", "bytes");
       res.setHeader("Cache-Control", "public, max-age=3600");
+
+      const range = req.headers?.range;
+      if (typeof range === "string" && range.startsWith("bytes=")) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+        if (match) {
+          const start = match[1] ? Number(match[1]) : 0;
+          const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+          if (!Number.isNaN(start) && !Number.isNaN(end) && start >= 0 && start <= end && end < total) {
+            res.statusCode = 206;
+            res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+            res.setHeader("Content-Length", String(end - start + 1));
+            fs.createReadStream(filePath, { start, end }).pipe(res);
+            return;
+          }
+          res.statusCode = 416;
+          res.setHeader("Content-Range", `bytes */${total}`);
+          res.end();
+          return;
+        }
+      }
+
+      res.setHeader("Content-Length", String(total));
+      if (req.method === "HEAD") {
+        res.end();
+        return;
+      }
       fs.createReadStream(filePath).pipe(res);
     });
   };

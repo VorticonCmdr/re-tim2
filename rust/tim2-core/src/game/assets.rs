@@ -1,4 +1,5 @@
 use crate::res::anim::AnimAsset;
+use crate::res::audio_bank::parse_id_name_res;
 use crate::res::bitmap::{BitmapAsset, BitmapFrame};
 use crate::res::font::FontAsset;
 use crate::res::iface::InterfaceAsset;
@@ -40,6 +41,8 @@ pub struct AssetCache {
     pub part_info: Vec<(String, String)>,
     pub prog_choices: HashMap<u16, Vec<ProgChoice>>,
     pub profesor_lines: Vec<String>,
+    pub music_tracks: Vec<(i32, String)>,
+    pub sound_names: Vec<(i32, String)>,
 }
 
 impl AssetCache {
@@ -115,6 +118,7 @@ impl AssetCache {
             "GOALBAR.ITF",
             "HEDTOHED.ITF",
             "TOUR.ITF",
+            "MUSICBOX.ITF",
         ] {
             if let Some(d) = archive.get(itf_name) {
                 if let Ok(itf) = InterfaceAsset::from_bytes(d) {
@@ -223,6 +227,14 @@ impl AssetCache {
             .get("PROFESOR.RES")
             .map(parse_res_lines)
             .unwrap_or_default();
+        let music_tracks = archive
+            .get("MUSIC.RES")
+            .map(parse_id_name_res)
+            .unwrap_or_default();
+        let sound_names = archive
+            .get("SOUND.RES")
+            .map(parse_id_name_res)
+            .unwrap_or_default();
 
         Ok(Self {
             archive,
@@ -248,6 +260,8 @@ impl AssetCache {
             part_info,
             prog_choices,
             profesor_lines,
+            music_tracks,
+            sound_names,
         })
     }
 

@@ -1,9 +1,11 @@
 use super::assets::AssetCache;
 use super::editor::{CustomLevelEntry, EditModal};
 use super::head2hed::{HeadToHeadState, H2H_TICKS_PER_SEC};
+use super::musicbox::MusicBoxState;
 use super::tour::TourPlayback;
 use crate::gfx::framebuffer::{Framebuffer, SoundEvent, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::gfx::render::render_world;
+use crate::res::audio_bank::{CdAudioCmd, CdAudioState};
 use crate::res::level::LevelData;
 use crate::res::ResourceArchive;
 use crate::sim::part::PartId;
@@ -118,6 +120,9 @@ pub struct Tim2Engine {
     pub pending_upload_request: bool,
     pub h2h: HeadToHeadState,
     pub tour: Option<TourPlayback>,
+    pub music_box: MusicBoxState,
+    pub cd_audio: CdAudioState,
+    pub(crate) cd_cmd_queue: Vec<CdAudioCmd>,
     drag: DragMode,
     hovered_menu_id: Option<u16>,
     pub(crate) sound_queue: Vec<SoundEvent>,
@@ -162,6 +167,9 @@ impl Tim2Engine {
             pending_upload_request: false,
             h2h: HeadToHeadState::default(),
             tour: None,
+            music_box: MusicBoxState::default(),
+            cd_audio: CdAudioState::default(),
+            cd_cmd_queue: Vec::new(),
             drag: DragMode::None,
             hovered_menu_id: None,
             sound_queue: Vec::new(),
@@ -226,6 +234,9 @@ impl Tim2Engine {
         self.drag = DragMode::None;
         self.fb.palette = self.assets.game_palette.clone();
         self.mode = ScreenMode::Playfield;
+        if puzzle_mode {
+            self.play_level_music(self.world.sound_id);
+        }
         self.status_message = if puzzle_mode {
             format!("Puzzle {}: {}", idx + 1, self.world.name)
         } else {
@@ -700,6 +711,8 @@ impl Tim2Engine {
                 KeyAction::Escape => {
                     if self.tour.is_some() {
                         self.exit_tour();
+                    } else if self.music_box.open {
+                        self.music_box.open = false;
                     } else if self.edit_modal != EditModal::None {
                         self.edit_modal = EditModal::None;
                     } else if self.info_part.is_some() {
@@ -1007,6 +1020,11 @@ impl Tim2Engine {
             return;
         }
 
+        // Music & Sound Box overlay (`musicbox.c`).
+        if self.handle_music_box_click(x, y) {
+            return;
+        }
+
         // Part Info modal overlay (`INFO.RES`).
         if self.info_part.is_some() {
             if x >= 270 && x <= 370 && y >= 292 && y <= 322 || x < 140 || x > 500 || y < 80 || y > 336 {
@@ -1134,7 +1152,7 @@ impl Tim2Engine {
                         self.start_workshop();
                     }
                 } else if y < 340 {
-                    self.show_hints = !self.show_hints;
+                    self.open_music_box();
                 } else {
                     self.start_professor_walkthrough();
                 }
@@ -1143,16 +1161,18 @@ impl Tim2Engine {
             if y < 38 {
                 self.mode = ScreenMode::MainMenu;
                 self.fb.palette = self.assets.game_palette.clone();
-            } else if y < 102 {
+            } else if y < 86 {
                 self.mode = ScreenMode::PuzzlePicker;
-            } else if y < 146 {
+            } else if y < 130 {
                 let idx = self.current_puzzle;
                 let _ = self.load_puzzle(idx, true);
-            } else if y < 198 {
+            } else if y < 174 {
                 self.show_hints = !self.show_hints;
-            } else if y < 252 {
+            } else if y < 218 {
                 self.show_gravity = !self.show_gravity;
-            } else if y < 308 {
+            } else if y < 262 {
+                self.open_music_box();
+            } else if y < 318 {
                 let prev = (self.current_puzzle + TOTAL_PUZZLES - 1) % TOTAL_PUZZLES;
                 let _ = self.load_puzzle(prev, true);
             } else if y < 376 {
@@ -1979,7 +1999,7 @@ impl Tim2Engine {
                 (140, 46, "LOCK", 6),
                 (190, 46, if testing { "EDIT" } else { "TEST" }, if testing { 12 } else { 2 }),
                 (240, 46, "NEW", 8),
-                (290, 46, "HINT", if self.show_hints { 10 } else { 8 }),
+                (290, 46, "MUS", if self.music_box.open { 10 } else { 3 }),
                 (340, 34, "PROF", 5),
             ];
             for (by, bh, label, color) in panel_buttons {
@@ -1998,14 +2018,15 @@ impl Tim2Engine {
                 );
             }
         } else {
-            let panel_buttons: [(i32, i32, &str, u8); 7] = [
+            let panel_buttons: [(i32, i32, &str, u8); 8] = [
                 (2, 34, "MENU", 4),
-                (40, 58, "LIST", 9),
-                (102, 42, "RST", 6),
-                (148, 46, "HINT", if self.show_hints { 10 } else { 8 }),
-                (198, 48, "GRAV", if self.show_gravity { 10 } else { 8 }),
-                (252, 50, "PREV", 8),
-                (308, 60, "NEXT", 8),
+                (40, 44, "LIST", 9),
+                (88, 40, "RST", 6),
+                (132, 40, "HINT", if self.show_hints { 10 } else { 8 }),
+                (176, 40, "GRAV", if self.show_gravity { 10 } else { 8 }),
+                (220, 40, "MUS", if self.music_box.open { 10 } else { 3 }),
+                (264, 52, "PREV", 8),
+                (320, 52, "NEXT", 8),
             ];
             for (by, bh, label, color) in panel_buttons {
                 self.fb.draw_bevel_box(3, by, 42, bh, color, 15, 0);
@@ -2259,6 +2280,9 @@ impl Tim2Engine {
 
         // Edit Mode modals (`dosreq.c`, `solve.c`, `hintbox.c`).
         self.render_edit_modal();
+
+        // Music & Sound Box modal (`musicbox.c`).
+        self.render_music_box();
 
         // Head-to-Head round / match victory modal.
         if self.h2h.active && self.h2h.round_modal.is_some() {

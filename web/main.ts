@@ -1,5 +1,6 @@
 import initWasm, {
   import_level_file,
+  notify_cd_track_ended,
   set_sound_enabled,
   start_game,
   switch_language_data,
@@ -155,6 +156,170 @@ function startVoice(ctx: AudioContext, buf: AudioBuffer) {
     }
   }
 };
+
+// --- Original Red Book CD Audio Streaming (`game/cd/tim2.cue` + Range requests on `tim2.bin`) ---
+const CD_SECTOR_SIZE = 2352;
+const CD_SECTORS_PER_SEC = 75;
+let cdTrackSpans = new Map<number, { start: number; end: number }>();
+let cdBinSize = 0;
+let musicGain: GainNode | null = null;
+let musicSource: AudioBufferSourceNode | null = null;
+let musicVolume = 0.66;
+let activeMusicTrack: number | null = null;
+let musicFetchToken = 0;
+const cdBufferCache = new Map<number, AudioBuffer>();
+
+function parseCueText(text: string, binSize: number) {
+  const totalSectors = Math.floor(binSize / CD_SECTOR_SIZE);
+  const raw: { track: number; audio: boolean; sector: number }[] = [];
+  let cur: { track: number; audio: boolean } | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts[0]?.toUpperCase() === "TRACK" && parts.length >= 3) {
+      cur = { track: Number(parts[1]), audio: parts[2].toUpperCase() === "AUDIO" };
+    } else if (parts[0]?.toUpperCase() === "INDEX" && parts[1] === "01" && cur && parts[2]) {
+      const [m, s, f] = parts[2].split(":").map(Number);
+      const sector = (m * 60 + s) * CD_SECTORS_PER_SEC + f;
+      raw.push({ track: cur.track, audio: cur.audio, sector });
+      cur = null;
+    }
+  }
+  const map = new Map<number, { start: number; end: number }>();
+  for (let i = 0; i < raw.length; i++) {
+    const r = raw[i];
+    if (!r.audio) continue;
+    const endSec = i + 1 < raw.length ? raw[i + 1].sector : totalSectors;
+    if (endSec > r.sector) {
+      map.set(r.track, {
+        start: r.sector * CD_SECTOR_SIZE,
+        end: Math.min(endSec, totalSectors) * CD_SECTOR_SIZE - 1,
+      });
+    }
+  }
+  return map;
+}
+
+async function initCdCue() {
+  try {
+    const [cueResp, headResp] = await Promise.all([
+      fetch("/game/cd/tim2.cue"),
+      fetch("/game/cd/tim2.bin", { method: "HEAD" }),
+    ]);
+    if (!cueResp.ok || !headResp.ok) return;
+    const len = Number(headResp.headers.get("Content-Length") || 0);
+    if (len > 0) {
+      cdBinSize = len;
+      cdTrackSpans = parseCueText(await cueResp.text(), cdBinSize);
+    }
+  } catch {
+    // CD image optional
+  }
+}
+
+function stopMusicSource() {
+  musicFetchToken += 1;
+  activeMusicTrack = null;
+  if (musicSource) {
+    try {
+      musicSource.onended = null;
+      musicSource.stop();
+    } catch {
+      // ignore
+    }
+    musicSource = null;
+  }
+}
+
+function playCdBuffer(ctx: AudioContext, track: number, buf: AudioBuffer) {
+  if (!musicGain) {
+    musicGain = ctx.createGain();
+    musicGain.gain.value = musicVolume * 0.45;
+    musicGain.connect(ctx.destination);
+  }
+  musicGain.gain.value = musicVolume * 0.45;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(musicGain);
+  src.onended = () => {
+    if (activeMusicTrack === track && musicSource === src) {
+      activeMusicTrack = null;
+      musicSource = null;
+      notify_cd_track_ended();
+    }
+  };
+  musicSource = src;
+  activeMusicTrack = track;
+  src.start();
+}
+
+(window as any).__tim2PlayCdTrack = async (track: number) => {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  if (activeMusicTrack === track) return;
+  stopMusicSource();
+  const span = cdTrackSpans.get(track);
+  if (!span) return;
+  const token = ++musicFetchToken;
+  let buf = cdBufferCache.get(track);
+  if (!buf) {
+    try {
+      const resp = await fetch("/game/cd/tim2.bin", {
+        headers: { Range: `bytes=${span.start}-${span.end}` },
+      });
+      if (!resp.ok && resp.status !== 206) return;
+      const raw = new Uint8Array(await resp.arrayBuffer());
+      if (token !== musicFetchToken) return;
+      const samples = Math.floor(raw.byteLength / 4);
+      const ab = ctx.createBuffer(2, samples, 44100);
+      const chL = ab.getChannelData(0);
+      const chR = ab.getChannelData(1);
+      const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+      for (let i = 0; i < samples; i++) {
+        chL[i] = view.getInt16(i * 4, true) / 32768;
+        chR[i] = view.getInt16(i * 4 + 2, true) / 32768;
+      }
+      buf = ab;
+      // Keep cache bounded to 4 tracks (~60MB PCM max).
+      if (cdBufferCache.size >= 4) {
+        const oldest = cdBufferCache.keys().next().value;
+        if (oldest !== undefined) cdBufferCache.delete(oldest);
+      }
+      cdBufferCache.set(track, ab);
+    } catch {
+      return;
+    }
+  }
+  if (token !== musicFetchToken) return;
+  if (ctx.state === "running") {
+    playCdBuffer(ctx, track, buf);
+  } else {
+    void ctx.resume().then(() => {
+      if (token === musicFetchToken && ctx.state === "running") {
+        playCdBuffer(ctx, track, buf!);
+      }
+    });
+  }
+};
+
+(window as any).__tim2StopCdTrack = () => {
+  stopMusicSource();
+};
+
+(window as any).__tim2SetMusicVolume = (v: number) => {
+  musicVolume = Math.max(0, Math.min(1, v));
+  if (musicGain) {
+    musicGain.gain.value = musicVolume * 0.45;
+  }
+};
+
+(window as any).__tim2SetSfxVolume = (v: number) => {
+  const clamped = Math.max(0, Math.min(1, v));
+  if (masterGain) {
+    masterGain.gain.value = clamped * 0.8;
+  }
+};
+
+void initCdCue();
 
 (window as any).__tim2DownloadFile = (filename: string, bytes: Uint8Array) => {
   const blob = new Blob([bytes.slice()], { type: "application/octet-stream" });
