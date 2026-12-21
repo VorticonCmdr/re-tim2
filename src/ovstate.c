@@ -4,6 +4,7 @@
 #include "partbin.h"
 #include "progpart.h"
 #include "hintdata.h"
+#include "progdata.h"
 
 /* Overlays 50, 51 and 52. */
 TextBox control_box = {0};
@@ -68,18 +69,8 @@ char hint_padding[6] = {0};
 
 /* 0FE0. Overlay 67 loads the player settings and puzzle progress
    from TIM.SAV. The last two words are at odd addresses. */
-typedef struct Progress {
-    char name[20], second_name[20];
-    long id;
-    unsigned count, current, group_start[7];
-    unsigned char volume, music, effects;
-    unsigned char status[250];
-    unsigned option, render_flags;
-} Progress;
 Progress progress = {0};
 char progress_padding[1] = {0};
 
 /* 1120. Overlay 75 registers this widget with add_widget. */
 Widget widget_75 = {0};
-
-typedef char check_progress[sizeof(Progress) == 319 ? 1 : -1];

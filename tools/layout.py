@@ -281,7 +281,8 @@ UNITS = {
 OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             53: 'PARTBIN', 54: 'PANEL', 55: 'DOSREQ', 56: 'MUSICBOX', 57: 'SOLVED',
             58: 'GRAVITY', 59: 'INFO', 60: 'HELP', 61: 'PROGPART', 62: 'HTLOCK',
-            63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE'}
+            63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE',
+            67: 'PROGRESS'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -305,7 +306,8 @@ CODE = {
         'F_LXURSH@': 0x19df, 'F_PADA@': 0x1a00, '__setupio': 0x20a2, '_tolower': 0x21ca, '_toupper': 0x21fa,
         '_compare_huge': 0x1821, 'F_PADD@': 0x1a88,
         '__ExceptInit': 0x2a3e, '_farmalloc': 0x2df5,
-        '_atoi': 0x3bfb, '_fclose': 0x3d77, '_fgets': 0x3eac, '_fopen': 0x418e, '_printf': 0x4d37,
+        '_atoi': 0x3bfb, '_fclose': 0x3d77, '_fgets': 0x3eac, '_fopen': 0x418e,
+        '_fgetc': 0x4820, '_printf': 0x4d37,
         '_sprintf': 0x53c0, '_stricmp': 0x5494,
         '@$bdele$qpv': 0x1499, '@$bnew$qui': 0x1dd2, '___InitExceptBlock': 0x27ad,
         '_free': 0x3157, '_malloc': 0x3226, '_realloc': 0x337f,
@@ -347,10 +349,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    67: {'_ov67_34': 0x34, '_ov67_52': 0x52, '_ov67_57': 0x57, '_ov67_5c': 0x5c,
-         '_ov67_75': 0x75, '_ov67_7a': 0x7a, '_ov67_7f': 0x7f, '_ov67_84': 0x84,
-         '_ov67_89': 0x89, '_ov67_8e': 0x8e,
-         '_overlay_shutdown': 0x93, '_ov67_98': 0x98},
     68: {'_overlay_clear': 0x25, '_overlay_prepare': 0x2a},
     69: {'_part_number': 0x2f, '_numbered_part': 0x34,
          '_ov69_3e': 0x3e, '_ov69_43': 0x43, '_ov69_48': 0x48},
@@ -488,6 +486,9 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_use_below': 0x7976, '_use_gone': 0x7978, '_use_area': 0x797a,
        '_use_frame': 0x797c, '_preview_override': 0x797e,
        '_hint_text': 0x7980, '_active_hint': 0x7a7f,
+       '_puzzle_file': 0x7a84, '_candidate_path': 0x7a91, '_default_save': 0x7ae1,
+       '_saved_name': 0x7b31, '_progress_path': 0x7b45,
+       '_save_header': 0x7cfc, '_guest_name': 0x7cfe,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
        '_bitmap_error': 0x800a, '_bitmap_needed': 0x8014, '_split_rows': 0x8018, '_capture': 0x801a,
@@ -628,11 +629,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:3945.
+                # The overlay data runs from DS:31E6 through DS:39CD.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3946, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x39ce, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

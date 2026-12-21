@@ -1,4 +1,5 @@
 /* Overlay 54. The left control panel and bulk part locking. */
+#include "progress.h"
 #include "hints.h"
 #include "panel.h"
 #include "partbin.h"
@@ -11,6 +12,7 @@
 #define LOCKED 0x0040
 #define BACKGROUND 0x1000
 
+extern char temp_path[];
 extern int panel_group, field_left, bin_mode, pick_background;
 extern int turn, level_state, state_67f7;
 extern volatile int delay_ticks;
@@ -26,9 +28,8 @@ int file_dialog(int);
 void show_music_box(void);
 void show_gravity_box(void);
 void show_hint_lock_box(void);
-int ov67_34(int);
 int ov69_3e(int);
-void ov69_43(int, int);
+void ov69_43(char *, int);
 int ov74_25(void);
 void ov80_2a(void);
 
@@ -91,7 +92,7 @@ void show_panel(void)
         enable_widget(TEST_BUTTON, DISABLED);
         break;
     }
-    if (mode != 0 || bin_mode == 6 || !ov67_34(turn))
+    if (mode != 0 || bin_mode == 6 || !puzzle_solved(turn))
         enable_widget(10012, DISABLED);
     set_panel_toggle(-1);
     field_left = clip_left = 48;
@@ -128,7 +129,7 @@ void close_panel(void)
    before opening another panel or replacing the level. */
 #define LEAVE_TEST() (set_toggle(TEST_BUTTON, 0), \
                       position_caret(TEST_BUTTON, 0, 0), \
-                      ov69_43(764, 1))
+                      ov69_43(temp_path, 1))
 
 #define PREPARE_DIALOG() do {           \
     if (mode == 8) {                    \
@@ -218,7 +219,7 @@ void panel_event(int id)
         switch (mode) {
         case 8:
             saved = level_state;
-            ov69_43(764, 1);
+            ov69_43(temp_path, 1);
             find_widget(TEST_BUTTON)->cursor = 36;
             level_state = saved;
             break;
@@ -234,7 +235,7 @@ void panel_event(int id)
                     draw_field(0);
                     state_67f7 = 1;
                 }
-                ov69_43(764, 8);
+                ov69_43(temp_path, 8);
                 hide_panel();
                 show_panel();
             }

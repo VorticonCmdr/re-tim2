@@ -1,4 +1,5 @@
 /* Overlay 57. Puzzle completion dialog and the deferred button actions. */
+#include "progress.h"
 #include "iface.h"
 #include "panel.h"
 #include "sound.h"
@@ -11,8 +12,6 @@
 #define RUN 0x2000
 
 extern int solved_result, bin_mode, turn;
-int ov67_34(int);
-int ov67_89(void);
 void ov69_48(void);
 void show_bin_solved(int);
 void run_dialog(int *, void (*)(unsigned), int);
@@ -30,8 +29,8 @@ void show_puzzle_solved(void)
     if (!load_interface("PUZZSOLV.ITF", 0)) return;
     if (bin_mode != 6) {
         /* Check the previous status before recording this solution. */
-        first = !ov67_34(turn);
-        result = ov67_89();
+        first = !puzzle_solved(turn);
+        result = record_solution();
         if (result && first && mode != 2 && bin_mode != 5 && !modal_a && !modal_b)
             show_bin_solved(result);
     }

@@ -1,4 +1,5 @@
 /* Overlay 52. Main menu and the description below its buttons. */
+#include "progress.h"
 #include "turns.h"
 #include "partbin.h"
 #include "panel.h"
@@ -35,10 +36,7 @@ int setup_match(void);
 int far_number(Text);
 unsigned far_length(const char far *);
 void draw_text_box(Box);
-unsigned ov67_52(int);
-int ov67_57(int);
-int ov67_8e(int);
-void ov69_43(int, int);
+void ov69_43(char *, int);
 void ov72_2a(int, char *, int);
 void ov72_25(void);
 void ov73_39(void);
@@ -167,7 +165,7 @@ void menu_event(register unsigned id)
         break;
     case 26010:
         mode = 0;
-        ov69_43(ov67_8e(-1), 0);
+        ov69_43(next_puzzle(-1), 0);
         close_goal_bar();
         init_goal_bar();
         hide_panel();
@@ -184,12 +182,12 @@ void menu_event(register unsigned id)
     case 26012:
         /* Two-player setup avoids repeating the previous selection. */
         mode = 2;
-        if (ov67_57(5)) {
+        if (bin_solved(5)) {
             previous = match_index;
             while (previous == match_index)
-                match_index = random_word() % ov67_52(5);
+                match_index = random_word() % bin_size(5);
         }
-        ov69_43(ov67_8e(5), 2);
+        ov69_43(next_puzzle(5), 2);
         close_goal_bar();
         init_goal_bar();
         hide_panel();

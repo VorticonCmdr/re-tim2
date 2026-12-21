@@ -1,4 +1,5 @@
 /* 1436:00AF and 1436:03DA. Near handles and far resource pointers. */
+#include "progress.h"
 #include "ems.h"
 #include "partbin.h"
 #include "files.h"
@@ -50,7 +51,6 @@ void config_step(int);
 int load_dialog_resources(void);
 void release_tooltips(void);
 void init_holidays(void);
-void ov67_98(int);
 void *fopen(const char *, const char *);
 int fclose(void *);
 
@@ -123,7 +123,7 @@ void init_game(void)
     release_tooltips();
     init_holidays();
     init_regions(180);
-    ov67_98(0);
+    load_progress(0);
 
     pool_active = 0;
     pool_free = node = game_calloc(20, sizeof(Node));

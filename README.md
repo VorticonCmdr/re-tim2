@@ -26,9 +26,10 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579 and 4581
+4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581 and 4584
 add `-Y` for overlay callbacks.
-The parts bin, file dialog, music box and hint editor also use `-a1` for byte alignment.
+The parts bin, file dialog, music box, hint editor and player progress
+modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
 422B, 4340, 4441, 4449, 444A, 448B, 448C, 44D4 and 44D6 use additional
 compiler options described below. The build extracts the C++ string runtime from `CM.LIB`
@@ -42,7 +43,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 66 it checks the
+and the frame data in DGROUP. For overlays 49 through 67 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -174,12 +175,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/solve.c (overlay 64) | 61DB0–646D7 | 23 | 10,536 |
 | src/hintbox.c (overlay 65) | 649E0–66018 | 19 | 5,689 |
 | src/capture.c (overlay 66) | 661E0–66200 | 1 | 33 |
-| **Game code segments, including tables** | | **1,076** | **249,799** |
+| src/progress.c (overlay 67) | 66210–670AE | 26 | 3,743 |
+| **Game code segments, including tables** | | **1,102** | **253,542** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **257,988** |
+| **Code segments including overlay and string runtimes** | | | **261,731** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -248,6 +250,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 66 resident stub and entry table | 4AC10–4AC34 | | 37 |
 | Overlay 66 ordered fixups | 66201–66206 | | 6 |
 | Overlay 66 alignment padding | 66207–6620F | | 9 |
+| Overlay 67 resident stub and entry table | 4AC40–4ACE1 | | 162 |
+| Overlay 67 ordered fixups | 670AF–6724C | | 414 |
+| Overlay 67 alignment padding | 6724D–6725F | | 19 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -270,6 +275,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/profesor.c timer, voice flag, animation tags, filename table and literals | 4E882–4E9B9 | | 312 |
 | src/solve.c editor defaults, tab order, filenames and format strings | 4E9BA–4EA45 | | 140 |
 | src/hintbox.c editor state, temporary widget, tab order and filename | 4EA46–4EA95 | | 80 |
+| src/progress.c save path pointer, bin prefixes, filenames and formats | 4EA96–4EB1D | | 136 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -288,7 +294,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,066 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,273 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1226,8 +1232,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 73,664 bytes of payload for overlays
-49 through 66. Overlays 67 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 77,840 bytes of payload for overlays
+49 through 67. Overlays 68 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2156,6 +2162,72 @@ An isolated DOSBox-X probe used the rebuilt cursor helpers, snapshot
 and string routines with simulated cursor and file services. It checked
 page selection, cursor restoration and the filenames `TIM0.LBM`,
 `DESCRIP1.LBM` and `DESCRIP2.LBM` with zero, one and two existing files.
+
+### Segment 4584 is complete
+
+FBOV row 67 describes a 162-byte resident stub at 4584:0000–00A1.
+All 26 routines in [progress.c](src/progress.c) match entirely from C
+with `bcc -c -mm -2 -O -G -Z -Y -a1`. The declarations in
+[progress.h](src/progress.h) determine the reverse order of the entry
+slots. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 009D | `new_progress` |
+| 00D6 | 0098 | `load_progress` |
+| 02FC | 0093 | `save_progress` |
+| 055E | 0025 | `valid_progress` |
+| 0615 | 008E | `next_puzzle` |
+| 07C3 | 0089 | `record_solution` |
+| 08FD | 0084 | `puzzle_status` |
+| 0928 | 007F | `puzzle_number` |
+| 095F | 007A | `current_bin` |
+| 097F | 0075 | `puzzle_index` |
+| 09B0 | 0070 | `unsolved_count` |
+| 09E2 | 006B | `unlock_puzzles` |
+| 0A18 | 0066 | `system_id` |
+| 0AA8 | 0061 | `check_system_id` |
+| 0AFA | 005C | `puzzle_name` |
+| 0B3E | 0057 | `bin_solved` |
+| 0B8A | 0052 | `bin_size` |
+| 0BAE | 0020 | `progress_defaults` |
+| 0C52 | 004D | `read_player_name` |
+| 0CDA | 0048 | `unused_save_path` |
+| 0D3D | 0043 | `player_name` |
+| 0D55 | 0039 | `last_player` |
+| 0DCC | 003E | `remember_player` |
+| 0E48 | 0034 | `puzzle_solved` |
+| 0E64 | 002F | `use_guest` |
+| 0E82 | 002A | `is_guest` |
+
+The [319-byte progress record](src/progdata.h) at 422B:0FE0 holds two
+player names, a system ID, the puzzle count and resume position, seven
+bin boundaries, audio settings, 250 status bytes and two unaligned
+option words. The file stores the two option words before the bin
+boundaries and writes only the active status bytes. `TIM.SAV` ends
+with 4D. For numbered saves the bytes after the header, including the
+last byte, sum to 4D modulo 256.
+
+The six built-in bins start at puzzle numbers 0, 40, 66, 96, 127 and
+156, with 206 as the end index. The head-to-head bin keeps the saved
+single-player position intact. When choosing a puzzle, the game searches
+forward and wraps within the selected bin before looking elsewhere.
+The original reader trusts the stored puzzle count, and `bin_solved`
+assumes a valid bin index. The reconstruction retains both behaviors.
+
+The 136 bytes at DS:3946–39CD include eight near pointers, the bin
+prefixes, DOS filenames, file modes, format strings and an alignment
+byte. The 4,176-byte payload at 66210–6725F contains 3,743 code bytes,
+207 ordered fixups and 19 alignment bytes. The fixups cover 101 far
+calls and 106 references to the progress record. The payload SHA-256 is
+`d7a8a42f646fb7a221eae670ff3dc6c4171d6e78ececb1174b24e4a2d5da91d2`.
+
+An isolated DOSBox-X probe exercised all 26 routines with rebuilt
+binary I/O and string helpers, DOS file adapters and simulated external
+services. Using the installed save's header and a temporary copy of
+the file, it reproduced all 346 bytes of `TIM.SAV`. It also checked
+named saves, last-player updates, bin wraparound, puzzle completion,
+unlocking and the head-to-head resume behavior.
 
 ### Extending the build
 

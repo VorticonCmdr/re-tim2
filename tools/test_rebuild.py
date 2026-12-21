@@ -2198,6 +2198,71 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 66)
                 linked[start+offset] ^= 1
 
+    def test_progress_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(67, CODE)
+        self.assertEqual(check_segment(self.image, linked, 67), (162, 0))
+        self.assertEqual(check_overlay(self.image, linked, 67), (3743, 207, 19))
+        stub = word(linked, 8) * 16 + 0x45840
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (73664, 3743, 414, 26))
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        names = self.map_entries(67)
+        self.assertEqual([names[pos] for pos in entries], [
+            'PROGRESS_DEFAULTS', 'VALID_PROGRESS', 'IS_GUEST', 'USE_GUEST', 'PUZZLE_SOLVED',
+            'LAST_PLAYER', 'REMEMBER_PLAYER', 'PLAYER_NAME', 'UNUSED_SAVE_PATH',
+            'READ_PLAYER_NAME', 'BIN_SIZE', 'BIN_SOLVED', 'PUZZLE_NAME', 'CHECK_SYSTEM_ID',
+            'SYSTEM_ID', 'UNLOCK_PUZZLES', 'UNSOLVED_COUNT', 'PUZZLE_INDEX', 'CURRENT_BIN',
+            'PUZZLE_NUMBER', 'PUZZLE_STATUS', 'RECORD_SOLUTION', 'NEXT_PUZZLE',
+            'SAVE_PROGRESS', 'LOAD_PROGRESS', 'NEW_PROGRESS'])
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        self.assertEqual({m.start() for m in re.finditer(b'\x55\x8b\xec', code)}, set(entries))
+        fixups = unpack_from('<207H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[67].fixups)
+        # All data fixups address the packed progress record in 422B.
+        data = [word(code, p) for p in fixups if code[p-3] != 0x9a]
+        self.assertEqual(data, [31*8] * 106)
+        self.assertEqual([word(code, p-2) for p in fixups if word(code, p) == 64*8],
+                         [0x6b, 0x66])
+        # Six built-in bins followed by the end index and the puzzle count.
+        self.assertEqual([word(code, 0x4a+9*i) for i in range(8)],
+                         [0, 40, 66, 96, 127, 156, 206, 206])
+        # Local saves use relaxed far calls, including both solution paths.
+        saves = [m.start() for m in re.finditer(b'\x0e\xe8', code)
+                 if m.start()+4+unpack_from('<h', code, m.start()+2)[0] == 0x2fc]
+        self.assertEqual(saves, [0xcb, 0x7b5, 0x7f0, 0x8ef, 0xa0e, 0xad2, 0xe79])
+
+    def test_progress_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'progress data',
+                                             0x4ea96, 0x4eb1e), (136, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual([symbols[p] for p in (0x3946, 0x3948, 0x7a84, 0x7a91, 0x7ae1,
+                                               0x7b31, 0x7b45, 0x7cfc, 0x7cfe)],
+                         ['PROGRESS_FILE', 'BIN_NAMES', 'PUZZLE_FILE', 'CANDIDATE_PATH',
+                          'DEFAULT_SAVE', 'SAVED_NAME', 'PROGRESS_PATH', 'SAVE_HEADER', 'GUEST_NAME'])
+        self.assertEqual(word(linked, ds+0x3946), 0x7ae1)
+        prefixes = unpack_from('<7H', linked, ds+0x3948)
+        self.assertEqual([linked[ds+p:linked.index(b'\0', ds+p)] for p in prefixes],
+                         [b'TLEV', b'ELEV', b'MLEV', b'HLEV', b'RLEV', b'HH', b'*.TIM'])
+        self.assertEqual(linked[ds+0x3956:ds+0x3989],
+                         b'TIM.SAV\0rb\0wb+\0c:\\autoexec.bat\0rb\0c:\\config.sys\0rb\0')
+        self.assertEqual(linked[ds+0x39ab:ds+0x39ce],
+                         b'%s%d.LEV\0rb\0tim%02d.sav\0rb\0rb\0r+b\0\0')
+
+    def test_progress_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 73664
+        for region, offset in [('code', 0x4a), ('code', 0x7f0), ('code', 3742),
+                               ('fixups', 3743), ('padding', 4175)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 67 ' + region):
+                    check_overlay(self.image, linked, 67)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2302,6 +2367,7 @@ class LayoutTests(unittest.TestCase):
             (64, '4570', 0x4ab00, 0x4ab8d),
             (65, '4579', 0x4ab90, 0x4ac04),
             (66, '4581', 0x4ac10, 0x4ac34),
+            (67, '4584', 0x4ac40, 0x4ace1),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

@@ -1,11 +1,11 @@
 /* 1436:0485. A zero argument only requests exit from the main loop. */
+#include "progress.h"
 #include "ems.h"
 #include "files.h"
 #include "config.h"
 #include "sound.h"
 extern int quit_requested;
 extern char *exit_text;
-void overlay_shutdown(int);
 void stop_cd(void);
 void close_resources(void);
 void stop_video(void);
@@ -20,7 +20,7 @@ void shutdown(int now)
         quit_requested = 1;
         return;
     }
-    overlay_shutdown(0);
+    save_progress(0);
     stop_cd();
     stop_sound();
     close_resources();

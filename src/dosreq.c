@@ -1,4 +1,5 @@
 /* Overlay 55. Load/save requester, puzzle lists and DOS directory browser. */
+#include "progress.h"
 #include "files.h"
 #include "iface.h"
 #include "panel.h"
@@ -59,15 +60,8 @@ void draw_text_box(Box);
 int text_width(Box, Text);
 int text_height(Box, Text);
 Text control_text(int, int, int, int, int);
-char *ov67_5c(int, int);
-int ov67_75(void);
-int ov67_7a(void);
-int ov67_7f(int, int);
-int ov67_84(int);
-int ov67_8e(int);
-void overlay_shutdown(int);
 int ov69_3e(int);
-void ov69_43(int, int);
+void ov69_43(char *, int);
 
 /* Reverse order of the resident stubs, including the callback pointers. */
 int file_dialog(int);
@@ -93,7 +87,7 @@ int bin_buttons[] = {26017, 26013, 26014, 26015, 26016, 26018, 26019};
 
 #define CHOOSE_BIN() do {                       \
     if (!allow_builtin) bin_mode = DOS_BIN;      \
-    else if (bin_mode != DOS_BIN) bin_mode = ov67_7a(); \
+    else if (bin_mode != DOS_BIN) bin_mode = current_bin(); \
 } while (0)
 
 int file_dialog(int command)
@@ -443,7 +437,7 @@ void list_levels(int bin)
     old_bin = bin_mode;
     bin_mode = bin;
     select_default_cursor();
-    mask = ov67_5c(bin, 0);
+    mask = puzzle_name(bin, 0);
     missed = 0;
     index = 0;
     if (bin == DOS_BIN) {
@@ -492,7 +486,7 @@ next_entry:
             continue;
         }
         if (*name && (level = open_output(name, "rb")) != 0) {
-            number = ov67_7f(bin, index - 1);
+            number = puzzle_number(bin, index - 1);
             if (bin != DOS_BIN && number != -1 &&
                 (info = open_output("LEVELS.INF", "rb")) != 0) {
                 resource_seek(info, number * 2 + 2, 0);
@@ -514,7 +508,7 @@ next_entry:
             }
             if (magic != 0xacef || version < 0x100 || version > 0x113) goto missing;
             if (bin != DOS_BIN) {
-                solved = ov67_84(ov67_7f(bin, index - 1)) == 1;
+                solved = puzzle_status(puzzle_number(bin, index - 1)) == 1;
                 write_u8(output, solved ? '*' : ' ');
                 sprintf(prefix, "%2d. ", index);
                 write_string(output, prefix, far_length(prefix));
@@ -538,20 +532,20 @@ missing:
         for (i = 0; i < file_count && file_index == -1; i++)
             if (!far_icmp(dos_name, dos_list[i])) file_index = i;
     } else if (bin == old_bin) {
-        index = ov67_75();
+        index = puzzle_index();
         for (i = 0; i < file_count && !file_index; i++)
             if (file_indices[i] == index) file_index = i;
     } else {
         number = turn;
-        ov67_8e(bin);
-        index = ov67_75();
+        next_puzzle(bin);
+        index = puzzle_index();
         if (bin != bin_mode)
             file_index = 0;
         else
             for (i = 0; i < file_count && !file_index; i++)
                 if (file_indices[i] == index) file_index = i;
         turn = number;
-        overlay_shutdown(0);
+        save_progress(0);
         bin_mode = bin;
     }
     set_widget_dirty(browsing ? BROWSE_LIST : FILE_LIST, 0, 2);
@@ -763,7 +757,7 @@ int load_selection(void)
 
     if (file_index < 0) return 0;
     if (bin_mode != DOS_BIN && (mode == 1 || mode == 6)) {
-        solved = ov67_84(ov67_7f(bin_mode, file_indices[file_index])) == 1;
+        solved = puzzle_status(puzzle_number(bin_mode, file_indices[file_index])) == 1;
         if (!solved && !allow_builtin) {
             update_mouse_bounds(FILE_BOX);
             show_dialog(0, 31210, 31186, 0, 0);
@@ -775,12 +769,12 @@ int load_selection(void)
         far_copy(name, file_spec(dos_list[file_index]));
         state_6716 = DOS_BIN;
     } else {
-        far_copy(name, ov67_5c(bin_mode, file_indices[file_index] + 1));
-        turn = ov67_7f(bin_mode, file_indices[file_index]);
-        overlay_shutdown(0);
+        far_copy(name, puzzle_name(bin_mode, file_indices[file_index] + 1));
+        turn = puzzle_number(bin_mode, file_indices[file_index]);
+        save_progress(0);
         state_6716 = bin_mode;
     }
-    ov69_43((int)name, mode);
+    ov69_43(name, mode);
     level_state = 0;
     set_panel_toggle(0);
     if (mode == 1 || mode == 8 || mode == 6) state_6716 = DOS_BIN;
@@ -830,7 +824,7 @@ int save_selection(void)
             continue;
         }
         if (!retry && !disk_error) {
-            ov69_43((int)name, mode);
+            ov69_43(name, mode);
             level_state = 0;
             result = 1;
         }
@@ -860,7 +854,7 @@ char *suggest_filename(void)
     register char *path;
 
     if (allow_builtin && bin_mode != DOS_BIN && file_index != -1) {
-        far_copy(dos_name, ov67_5c(bin_mode, file_indices[file_index] + 1));
+        far_copy(dos_name, puzzle_name(bin_mode, file_indices[file_index] + 1));
     } else if (!*dos_name || !far_nicmp(dos_name, "HOME", 4)) {
         for (i = 0; i < file_count; i++) {
             title = get_string(i + FIRST_TITLE);

@@ -1,4 +1,5 @@
 /* Overlay 56. Music and sound effect selection, previews and volume. */
+#include "progress.h"
 #include "iface.h"
 #include "sound.h"
 #include "help.h"
@@ -30,7 +31,6 @@ void cd_015c(int);
 int far_number(Text);
 void set_delay(int);
 void close_dialog(int, int, WidgetPtr);
-void overlay_shutdown(int);
 void update_mouse_bounds(int);
 void draw_text_box(Box);
 
@@ -123,7 +123,7 @@ void show_music_box(void)
     if ((mode == 1 || mode == 6 || mode == 8) && sound_id != track_id)
         level_state = 1;
     cd_015c(3);
-    overlay_shutdown(0);
+    save_progress(0);
     sound_id = track_id;
 }
 
