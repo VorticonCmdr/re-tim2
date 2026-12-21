@@ -362,6 +362,11 @@ pub fn get_puzzle_catalog_json() -> String {
 }
 
 #[wasm_bindgen]
+pub fn get_part_catalog_json() -> String {
+    with_engine(|engine| engine.export_part_catalog_json()).unwrap_or_else(|| "[]".to_string())
+}
+
+#[wasm_bindgen]
 pub fn render_part_icon_rgba(part_type: u16, size: usize) -> Vec<u8> {
     with_engine(|engine| engine.render_part_icon_rgba(part_type, size)).unwrap_or_default()
 }

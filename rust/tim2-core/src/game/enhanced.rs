@@ -660,6 +660,35 @@ impl Tim2Engine {
             Ok(())
         }
     }
+
+    /// Export localized metadata & flags for all 149 canonical part types (`0..=148`).
+    pub fn export_part_catalog_json(&self) -> String {
+        let mut out = String::with_capacity(16 * 1024);
+        out.push('[');
+        for pt in 0..149u16 {
+            if pt > 0 {
+                out.push(',');
+            }
+            let name = self.assets.part_name(pt);
+            let info = self
+                .assets
+                .part_info
+                .get(pt as usize)
+                .map(|(_, d)| d.as_str())
+                .unwrap_or("");
+            let d = crate::sim::part_defs::part_desc(pt);
+            out.push_str(&format!(
+                "{{\"type\":{pt},\"name\":{},\"info\":{},\"flags\":{},\"flags2\":{},\"flags3\":{}}}",
+                json_escape(&name),
+                json_escape(info),
+                d.flags,
+                d.flags2,
+                d.flags3,
+            ));
+        }
+        out.push(']');
+        out
+    }
 }
 
 pub(crate) enum ConnectorInfo {
