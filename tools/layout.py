@@ -38,6 +38,9 @@ RUNTIME_ALIASES = {
 
 UNITS = {
     0: ('RUNTIME', [
+        ('c0m', 0x5400, 0x56a3),
+        ('resfile', 0x56a3, 0x6755),
+        ('audioapi', 0x6755, 0x67bc),
         ('ovrhalt', 0x67bc, 0x67f0),
         ('ovrhp', 0x67f0, 0x67f1),
     ]),
@@ -304,19 +307,6 @@ def overlay_objects(name):
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
-    0: {'_resource_125d': 0x125d, '_resource_fc7': 0xfc7, '_resource_1234': 0x1234,
-        '_resource_131c': 0x131c, '_resource_1342': 0x1342,
-        '_open_resources': 0x2a3, '_load_cd_data': 0x3ef, '_close_resources': 0x566,
-        '_locate_resource': 0x6d2, '_read_far': 0xde2, '_resource_eof': 0x1082,
-        '_resource_setbuf': 0x1187,
-        '_copy_tag': 0x132f, '_init_dac': 0x1356, '_stop_dac': 0x1384,
-        '_set_sample_rate': 0x135d, '_pump_stream': 0x1364, '_prepare_stream': 0x136f,
-        '_prime_stream': 0x1376, '_play_stream': 0x137d, '_stop_stream': 0x138b,
-        '_sample_position': 0x13a4,
-        '_open_output': 0xb20, '_close_output': 0xc9d, '_resource_read': 0xd10,
-        '_resource_seek': 0xe6d, '_resource_tell': 0xf2a, '_read_byte': 0xfdc,
-        '_resource_write': 0x10d5, '_write_byte': 0x1135, '_game_malloc': 0x127a,
-        '_game_calloc': 0x12bf, '_game_free': 0x130c},
     1: {'_config_step': 0x6, '_change_language': 0x36b, '_list_languages': 0x49d},
     4: {'_video_noop': 0x2136, '_video_395e': 0x395e,
         '_open_sound_stream': 0xc43, '_close_sound_stream': 0xea5, '_read_sound_stream': 0xf77,
@@ -352,7 +342,14 @@ CODE = {
 }
 BSS = {'_cd_current': 0x61f0, '_cd_available': 0x61f2, '_cd_requested': 0x61f4,
        '_cd_suspended': 0x61f6, '_cd_track': 0x61f8,
-       '_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
+       '_cached_handle': 0x64dc, '_cached_resource': 0x64de, '_write_failed': 0x64e0,
+       '_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_resource_files': 0x64e6,
+       '_volumes': 0x659a, '_last_read_handle': 0x6642, '_last_file': 0x6644,
+       '_map_loaded': 0x6646, '_opening_file': 0x6647, '_disk_failed': 0x6648,
+       '_reopen_volume': 0x6649, '_resource_count': 0x664a, '_current_key': 0x664b,
+       '_current_volume': 0x664f, '_cd_volume': 0x6651, '_volume_count': 0x6653,
+       '_saved_handler': 0x6655,
+       '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_path_buffer': 0x66c6, '_state_6716': 0x6716, '_pool_base': 0x6718,
        '_base_path': 0x671a, '_line_depth': 0x67a0, '_regions': 0x67a2,
        '_free_regions': 0x67a4, '_cleared_regions': 0x67a6, '_region_pool': 0x67a8,
@@ -577,8 +574,7 @@ def generate(work, image):
     alignment['TRIG_TEXT'] = WORD
     alignment.update({segment_name(i): PARAGRAPH for i in range(31, 40)})
     reserve(work / 'ORDER.OBJ', order, alignment)
-    # C0M defines the first 0x2a3 bytes of _TEXT and 0xa2 bytes of _DATA.
-    objects = ['ORDER', 'C0M', 'PREFIX', 'RESDATA']
+    objects = ['ORDER']
     specs = []
 
     def flush():
@@ -591,7 +587,7 @@ def generate(work, image):
         raise ValueError('Overlay modules must cover the full FBOV directory in order')
     for i in range(40):
         seg = image.segments[i]
-        pos = seg.base + seg.start if i else 0x2a3
+        pos = seg.base + seg.start
         units = UNITS.get(i, (None, []))[1]
         segment = segment_name(i)
         cls = {0: 'FAR_DATA', 1: 'CODE'}[seg.flags]
@@ -632,6 +628,9 @@ def generate(work, image):
             if obj == 'ovrdata':
                 objects.append('OVRDAT')  # extended and expanded memory state
             objects.append(obj.upper())
+            if obj == 'c0m':
+                # Startup defines the first 0xa2 bytes of _DATA.
+                objects.extend(['PREFIX', 'RESDATA'])
             pos = last-image.header
             labels = {k: v for k, v in labels.items() if k not in before}
         # The remaining _TEXT space is supplied with the runtime data.
@@ -649,6 +648,7 @@ def generate(work, image):
     # TLINK emits MZ records in object order, interleaving different
     # segments. ORDER already fixes the segment layout independently.
     for before, group in [
+        ('TOGGLE', ['RESFILE', 'AUDIOAPI']),
         ('TEXTFX', ['CURSORS', 'CLASSES']),
         ('SOUND', ['FXSTYLE']),
         ('ANIM', ['TSTATE', 'DEFSTYLE']),

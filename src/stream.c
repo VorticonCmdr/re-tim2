@@ -18,7 +18,7 @@ void prime_stream(void);
 void play_stream(void);
 void stop_stream(void);
 long sample_position(void);
-void locate_resource(char *, char *, long *, long *);
+int locate_resource(char *, char *, long *, long *);
 void far *alloc_pixels(long, int, int);
 void free_pixels(void far *);
 int resize_block(void far *, long);

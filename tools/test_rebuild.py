@@ -3,7 +3,7 @@ import re
 from struct import pack, pack_into, unpack_from
 import unittest
 
-from layout import CODE, OVERLAYS, UNITS
+from layout import CM_CODE, CODE, OVERLAYS, UNITS
 from rebuild import check_ordered_range, check_overlay, check_relocation_order, check_segment, compare
 from tim2 import DGROUP_PARTS, Image, ROOT, fbov_directory, relocation_records, word
 from trigtab import arctangent, cosine
@@ -37,6 +37,7 @@ class LayoutTests(unittest.TestCase):
     def test_complete_segments(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         for index, bounds, expected in [
+            (0, (0, 0, 0xa1f6), (41462, 118)),
             (2, (0x0a83, 1, 0x2f5), (756, 10)),
             (3, (0x0ab2, 5, 0x2b6), (689, 0)),
             (7, (0x1426, 10, 0x106), (252, 1)),
@@ -75,7 +76,10 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual((seg.paragraph, seg.start, seg.end), bounds)
                 self.assertNotIn(index, CODE)
                 cursor = self.image.header + seg.base + seg.start
-                for _, first, last in UNITS[index][1]:
+                units = UNITS[index][1]
+                if index == 0:
+                    units = units + [CM_CODE]
+                for _, first, last in units:
                     self.assertEqual(first, cursor)
                     cursor = last
                 self.assertEqual(cursor, self.image.header + seg.base + seg.end)
@@ -100,6 +104,37 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(len(entries), count)
         self.assertEqual(entries.keys(), prologues)
         return entries
+
+    def test_resource_and_audio_entries(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        entries = {off: name for off, name in self.map_entries(0).items()
+                   if 0x2a3 <= off < 0x13bc}
+        self.assertEqual(entries, {
+            0x2a3: 'OPEN_RESOURCES', 0x3ef: 'LOAD_CD_DATA', 0x566: 'CLOSE_RESOURCES',
+            0x5e0: 'RESET_VOLUME', 0x5f4: 'RESOURCE_KEY', 0x6d2: 'LOCATE_RESOURCE',
+            0x7db: 'FIND_ENTRY', 0x9ba: 'SELECT_VOLUME', 0xa7c: 'SEEK_VOLUME',
+            0xabd: 'LOOKUP_FILE', 0xb20: 'OPEN_OUTPUT', 0xc9d: 'CLOSE_OUTPUT',
+            0xd10: 'RESOURCE_READ', 0xde2: 'READ_FAR', 0xe6d: 'RESOURCE_SEEK',
+            0xf2a: 'RESOURCE_TELL', 0xf67: 'RESOURCE_START', 0xf97: 'VOLUME_NAME',
+            0xfc7: 'RESOURCE_REWIND', 0xfdc: 'READ_BYTE', 0x1082: 'RESOURCE_EOF',
+            0x10d5: 'RESOURCE_WRITE', 0x1135: 'WRITE_BYTE', 0x1187: 'RESOURCE_SETBUF',
+            0x11c2: 'RESOURCE_ERROR', 0x120b: 'OPEN_DESCRIPTOR', 0x121e: 'CREATE_DESCRIPTOR',
+            0x1234: 'CLOSE_DESCRIPTOR', 0x1244: 'SEEK_DESCRIPTOR', 0x125d: 'READ_DESCRIPTOR',
+            0x127a: 'GAME_MALLOC', 0x12bf: 'GAME_CALLOC', 0x130c: 'GAME_FREE',
+            0x131c: 'APPEND_TAG', 0x132f: 'COPY_TAG', 0x1342: 'FIND_TAG_CHAR',
+            0x1356: 'INIT_DAC', 0x135d: 'SET_SAMPLE_RATE', 0x1364: 'PUMP_STREAM',
+            0x136f: 'PREPARE_STREAM', 0x1376: 'PRIME_STREAM', 0x137d: 'PLAY_STREAM',
+            0x1384: 'STOP_DAC', 0x138b: 'STOP_STREAM', 0x13a4: 'SAMPLE_POSITION',
+        })
+        self.assertEqual([off for off, para in relocation_records(linked)
+                          if para == 0 and 0x2a3 <= off < 0x13bc],
+                         [0x58d, 0x4f2, 0x42b, 0x365, 0x2d0, 0x11cc])
+        # All eight command wrappers pass the original argument list via SS:SI.
+        base = word(linked, 8) * 16
+        for off, command in [(0x1356, 0), (0x135d, 6), (0x1368, 1), (0x136f, 9),
+                             (0x1376, 10), (0x137d, 11), (0x1384, 2), (0x138b, 12)]:
+            self.assertEqual(linked[base+off:base+off+7],
+                             pack('<BHBHB', 0xb8, command, 0xe8, 0x1392 - off - 6, 0xcb))
 
     def test_cd_audio(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
@@ -3204,7 +3239,6 @@ class LayoutTests(unittest.TestCase):
                              (0xa132, '_FMEMCMP'), (0xa15a, '_FMEMCPY'),
                              (0xa17e, '_FSETMEM'), (0xa1a4, '_FMEMSET'), (0xa1c6, '_FSTRCMP')]:
             self.assertEqual(symbols[offset], name)
-            self.assertNotIn('_' + name.lower(), CODE[0])
         calls = [off for _, para, off in self.image.calls()
                  if para == 0 and 0x3bfb <= off < 0x3c7c]
         self.assertEqual(calls, [0x3bfb] * 6)
@@ -3257,7 +3291,7 @@ class LayoutTests(unittest.TestCase):
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
-        for index, paragraph in [(2, 0x0a83), (8, 0x1436), (9, 0x1562), (10, 0x1a31),
+        for index, paragraph in [(0, 0), (2, 0x0a83), (8, 0x1436), (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
@@ -3277,6 +3311,7 @@ class LayoutTests(unittest.TestCase):
         linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
         base = word(linked, 8) * 16
         for index, paragraph, first, last in [
+            (0, '0000', 0x5400, 0xf5f5),
             (2, '0A83', 0xfc31, 0xff24),
             (3, '0AB2', 0xff25, 0x101d5),
             (7, '1426', 0x1966a, 0x19765),

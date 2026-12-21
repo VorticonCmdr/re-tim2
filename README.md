@@ -44,7 +44,7 @@ renames the output to `PARTIAL.EXE` inside the temporary directory.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
-and order of each relocation record across twenty-three complete code
+and order of each relocation record across twenty-four complete code
 segments, nine far data segments, the overlay information in 44D7
 and all of DGROUP in 45D5. For all 34 overlays (49 through 82) it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
@@ -62,6 +62,8 @@ Offsets below are inclusive file offsets in the installed executable.
 
 | Source | File range | Functions | Exact bytes |
 | --- | --- | ---: | ---: |
+| src/resfile.c | 056A3–06754 | 36 | 4,274 |
+| src/audioapi.asm including alignment | 06755–067BB | 10 | 103 |
 | src/cdaudio.c | 0FC31–0FF24 | 8 | 756 |
 | src/mscdex.asm | 0FF25–101D5 | 10 | 689 |
 | src/toggle.c | 1966A–19765 | 2 | 252 |
@@ -204,12 +206,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/ignite.c (overlay 82) | 6E20C–6E334 | 1 | 297 |
 | src/gears.c (overlay 82) | 6E335–6E9AD | 9 | 1,657 |
 | src/lasers.c (overlay 82) | 6E9AE–6F921 | 16 | 3,956 |
-| **Game code segments, including tables** | | **1,246** | **288,106** |
+| **Game code segments, including tables** | | **1,292** | **292,483** |
+| Borland C0.ASM code | 05400–056A2 | | 675 |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB resident runtime | 067F1–0F5F5 | | 36,357 |
-| **Code segments including overlay and Borland runtimes** | | | **331,940** |
+| **Code segments including overlay and Borland runtimes** | | | **336,992** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -388,9 +391,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | CM.LIB exit callback | 5132C–51331 | | 6 |
 | Application and runtime BSS | 51332–541BB | | 11,914 |
 | Stack alignment and initial stack | 541BC–5423F | | 132 |
-| Borland C0.ASM code | 05400–056A2 | | 675 |
 
-All 3,940 MZ relocation records and all 3,070 overlay fixups in the
+All 3,946 MZ relocation records and all 3,070 overlay fixups in the
 partial link match. After checking the set of sites, the verifier compares
 the entire MZ sequence with the corresponding records from the original
 4,206, including their order across segments. See the
@@ -421,11 +423,43 @@ then the code references resume. [The link order](tools/layout.py)
 preserves these boundaries while the initial segment declarations
 keep the load addresses fixed.
 
-### Segment 0000 is partially complete
+The remaining code segments are 0A1F, 0ADD, 131D and 1358. Together
+they account for 39,631 bytes and 260 MZ relocations.
 
-The startup code at 0000:0000–02A2 and the range from 0000:13BC
-through A1F5 match. The 4,377 bytes still missing at 02A3–13BB
-include resource handling, heap wrappers and audio entry points.
+### Segment 0000 is complete
+
+FBOV entry 0 spans 0000:0000–A1F5. All 41,462 bytes at file offsets
+05400–0F5F5 and all 118 ordered MZ relocation records match. The
+segment SHA-256 is
+`61f29648b27406bc807781131c7944e4079ed347bdd2f00c6af0d12156827388`.
+
+| Offset | Source | Purpose |
+| --- | --- | --- |
+| 0000–02A2 | C0.ASM | Medium-model startup |
+| 02A3–05F3 | [resfile.c](src/resfile.c) | Load the main and CD resource maps, release them and reset the active volume |
+| 05F4–0B1F | resfile.c | Build filename keys, search volumes, seek and look up handles |
+| 0B20–11C1 | resfile.c | Open, read, write, seek and close files and archive entries |
+| 11C2–120A | resfile.c | Handle DOS critical errors through INT 24h |
+| 120B–1354 | resfile.c | Wrap descriptors, near heap allocations and string operations |
+| 1355–13BB | [audioapi.asm](src/audioapi.asm) | Align the code, dispatch eight driver commands and query sample position |
+| 13BC–13F0 | OVERLAY.LIB | Overlay error handler and far return |
+| 13F1–A1F5 | CM.LIB | Medium-model runtime |
+
+BCC compiles the 36 resource routines together with `-a2 -zC_TEXT`.
+The ten 18-byte handles at DS:64E6 track loose files and slices of
+the active archive. The six 28-byte volume records start at DS:659A.
+The first four bytes of RESOURCE.MAP select filename characters for
+the key. The weighted sum and XOR use the uppercased filename.
+The driver wrappers pass the command in AX and the arguments in
+SS:SI. Command 13 reads the sample position into a six-byte buffer
+and returns its last four bytes in DX:AX.
+
+A standalone DOS test linked the recovered resource object with
+Borland's file runtime and a substitute far allocator. Using copies
+of the installed files, it checked all 1,467 map keys and compared
+3,667,909 payload bytes with direct reads from RESOURCE.001. It
+also checked seeks from the end, rewind, EOF, loose-file writes
+and reads, and cleanup.
 
 [The medium-model link order](tools/bc40/medium.py) selects 144
 unmodified members from disk 18's `CM.LIB`. They reproduce 36,357
@@ -1081,7 +1115,7 @@ A standalone DOS test used simulated music and sample drivers to check
 dispatch, volume clamping, timer ticks and both DAC entry points. A
 synthetic score with out-of-order tracks exercised device selection,
 sorting, copying, cleanup and rejection of unsupported devices. The
-resource, timer and stream services in 0000 and 0ADD remain external.
+timer and stream services in 0ADD remain external.
 The partial executable is still for comparison only.
 
 ### Segment 405A is complete
@@ -1137,8 +1171,8 @@ The same members supply 712 bytes of exception helpers and tables at
 at DS:6138 through DS:619D hold six settings and three copies of
 `String reference out of range`. The string runtime calls the standard
 `malloc` and `free` at 0000:3226 and 0000:3157. The game calls separate
-[near heap wrappers](src/gameheap.h) at 0000:127A, 12BF and 130C.
-The game wrappers still have address reservations in segment 0000.
+[near heap wrappers](src/resfile.c) at 0000:127A, 12BF and 130C.
+They free allocations whose end would exceed the near heap limit set by `_stklen`.
 
 ### Segment 422B is complete
 

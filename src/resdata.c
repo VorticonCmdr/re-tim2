@@ -28,7 +28,10 @@ unsigned resource_0218[][7] = {
     {128,  8547, 0, 8085,   0, 0, 4904}
 };
 char install_strings[] = "INSTALL.EXE\0rb\0INSTALL.EXE\0rb\0INSTALL.EXE";
-unsigned char resource_modes[] = {0, 1, 6, 7};
-char map_strings[] = "RichRayl@JTP\0RESOURCE.MAP\0rb\0rb\0rb\0rb\0rb\0rb\0\\";
+unsigned char key_indices[] = {0, 1, 6, 7};
+unsigned char key_weights[] = "RichRayl@JTP";
+char map_name[] = "RESOURCE.MAP";
+char read_modes[][3] = {"rb", "rb", "rb", "rb", "rb", "rb"};
+char path_separator[] = "\\";
 char config_path[80] = "RESOURCE.CFG";
 char temp_path[80] = "TEMP.LEV";

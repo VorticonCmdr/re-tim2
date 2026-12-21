@@ -18,8 +18,8 @@ extern int bitmap_flags, handles_bmp, handles_anm;
 extern int probing_cd, has_voice;
 extern void far *audio_driver;
 
-void open_resources(void);
-void load_cd_data(char *);
+int open_resources(void);
+int load_cd_data(char *);
 void init_1358(int, int, int, int, int);
 int init_events(unsigned, unsigned, unsigned);
 void init_text_styles(void);

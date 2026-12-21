@@ -64,7 +64,7 @@ def prepare(work, image, tasm):
     # BCC derives the shared CODE segment name from the input filename.
     for index, (name, units) in UNITS.items():
         for obj, _, _ in units:
-            if obj.upper() in OVERLAY_MEMBERS or obj.upper() in CM_STRINGS.values():
+            if obj == 'c0m' or obj.upper() in OVERLAY_MEMBERS or obj.upper() in CM_STRINGS.values():
                 continue
             assembly = ROOT / 'src' / (obj + '.asm')
             if assembly.is_file():
@@ -73,6 +73,8 @@ def prepare(work, image, tasm):
                                  'if errorlevel 1 goto done'])
                 continue
             flags = '-c -mm -2 -O -G -Z'
+            if index == 0:
+                flags += ' -a2 -zC_TEXT'
             if name in ('FRAMES', 'DRIVER'):
                 # Both libraries use 8086 C code. TASM preserves the VQT
                 # fixup order and the short OR immediate in driver_play.
@@ -234,7 +236,7 @@ def check_overlay(image, linked, index):
 
 def check(work, image):
     linked = (work / 'PARTIAL.EXE').read_bytes()
-    ranges = [('C0M', 0x5400, 0x56a3)]
+    ranges = []
     total = 0
     # TLINK supplies the INT 3Fh instruction in _STUB_ and leaves the
     # extended and expanded memory records zeroed as in OVERLAY.LIB.
@@ -318,11 +320,7 @@ def check(work, image):
     check_relocation_order(image, linked)
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    # Partial runtime contributions also retain fixup order.
-    for unit in UNITS[0][1] + [CM_CODE]:
-        size, records = check_ordered_range(image, linked, *unit)
-        print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
-    for index in (2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+    for index in (0, 2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
                   29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, *OVRINFO_PARTS, 83,
                   *DGROUP_PARTS, 93):
         size, records = check_segment(image, linked, index)

@@ -1,10 +1,10 @@
 ; DS:42A0..58F7. Compression, display drivers, input and image formats.
 extrn _video_noop:far, _alloc_pixels:far, _free_pixels:far, _video_395e:far
-extrn _resource_125d:far, _resource_seek:far, _resource_tell:far
-extrn _resource_write:far, _write_byte:far, _resource_fc7:far, _resource_1234:far
+extrn _read_descriptor:far, _resource_seek:far, _resource_tell:far
+extrn _resource_write:far, _write_byte:far, _resource_rewind:far, _close_descriptor:far
 extrn _open_output:far, _resource_read:far, _close_output:far
 extrn _game_malloc:far, _game_calloc:far, _read_byte:far, _game_free:far
-extrn _resource_131c:far, _copy_tag:far, _resource_1342:far
+extrn _append_tag:far, _copy_tag:far, _find_tag_char:far
 
 DGROUP group _DATA
 _DATA segment word public 'DATA'
@@ -105,10 +105,10 @@ _fast_pixel label dword
         dd _video_noop
     endm
     dd _alloc_pixels, _free_pixels
-    dd _resource_125d, _resource_seek, _resource_tell, _resource_write
-    dd _write_byte, _resource_fc7, _resource_1234, _open_output
+    dd _read_descriptor, _resource_seek, _resource_tell, _resource_write
+    dd _write_byte, _resource_rewind, _close_descriptor, _open_output
     dd _resource_read, _close_output, _game_malloc, _game_calloc
-    dd _read_byte, _game_free, _resource_131c, _copy_tag, _resource_1342
+    dd _read_byte, _game_free, _append_tag, _copy_tag, _find_tag_char
 
     dw 0,63,0,768,0,258,17,17,258,768,0,768,768,768,768,48,48,48,48,768,768
 pal_vga db 'PAL:VGA:',0
