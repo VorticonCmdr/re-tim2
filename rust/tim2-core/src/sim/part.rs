@@ -84,6 +84,7 @@ pub struct Part {
     pub contact_side_b: bool,
     pub impact_angle: i32,
     pub edge: i32,
+    pub carried_ids: Vec<PartId>,
 }
 
 impl Part {

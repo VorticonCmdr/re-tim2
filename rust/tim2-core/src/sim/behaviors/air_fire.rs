@@ -675,7 +675,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 } else {
                     (pos.0 + w, pos.0 + w + 128, 0x1400)
                 };
-                blow_air(world, id, x0, pos.1 + mid_y - 6, x1, pos.1 + mid_y + 10, base_push, 7);
+                blow_air(world, id, x0, pos.1 + mid_y - 6, x1, pos.1 + mid_y + 10, base_push, 7, false);
                 world.sound_queue.push(SoundEvent::PlaySfx(3021));
             }
             if new_frame != prev_frame {
@@ -701,7 +701,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 } else {
                     (pos.0 - 256, pos.0, -0x1000)
                 };
-                blow_air(world, id, x0, pos.1, x1, pos.1 + size.1.max(32), base_push, 8);
+                blow_air(world, id, x0, pos.1, x1, pos.1 + size.1.max(32), base_push, 8, false);
             } else if let Some(p) = world.part_mut(id) {
                 p.frame = 0;
             }
@@ -1807,6 +1807,7 @@ fn blow_air(
     y1: i32,
     base_push: i32,
     shift: u32,
+    distance_falloff: bool,
 ) {
     let (sx, sw) = world
         .part(source_id)
@@ -1819,12 +1820,16 @@ fn blow_air(
             None => continue,
         };
         if (tflags & 0x4000) == 0 {
-            let sep_x = if base_push > 0 {
-                (tpos.0 - (sx + sw)).max(0)
+            let falloff = if distance_falloff {
+                let sep_x = if base_push > 0 {
+                    (tpos.0 - (sx + sw)).max(0)
+                } else {
+                    (sx - (tpos.0 + twidth)).max(0)
+                };
+                (256 - sep_x).max(0)
             } else {
-                (sx - (tpos.0 + twidth)).max(0)
+                256
             };
-            let falloff = (256 - sep_x).max(0);
             let push = ((base_push as i64 * falloff as i64) >> shift) / tmass as i64;
             let tv = physics::part_term_vel(world, ttype);
             if let Some(tp) = world.part_mut(tid) {

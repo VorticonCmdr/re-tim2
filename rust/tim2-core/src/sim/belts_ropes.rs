@@ -771,13 +771,26 @@ pub fn update_rope_endpoints(world: &mut SimWorld, rope_id: PartId) {
         r.slack = slack;
     }
     if let Some(rp) = world.part_mut(rope_id) {
-        if (!running || rp.span_a[0] == 0) && !segs.is_empty() {
+        if !running && !segs.is_empty() {
             rp.span_a[0] = approx_len(segs[0].0, segs[0].1);
-        }
-        if (!running || rp.span_b[0] == 0) && !segs.is_empty() {
             let last = segs[segs.len() - 1];
             rp.span_b[0] = approx_len(last.0, last.1);
         }
+    }
+}
+
+/// Recompute `span_a[0]` and `span_b[0]` from current rope segments (e.g., after a rope is cut mid-run).
+pub fn init_rope_spans(world: &mut SimWorld, rope_id: PartId) {
+    let segs = rope_segments(world, rope_id);
+    if segs.is_empty() {
+        return;
+    }
+    let len_a = approx_len(segs[0].0, segs[0].1);
+    let last = segs[segs.len() - 1];
+    let len_b = approx_len(last.0, last.1);
+    if let Some(rp) = world.part_mut(rope_id) {
+        rp.span_a[0] = len_a;
+        rp.span_b[0] = len_b;
     }
 }
 
@@ -854,99 +867,297 @@ pub fn transfer_belt_drives(world: &mut SimWorld) {
     }
 }
 
-/// Apply multi-pulley rope constraint tension and invoke `on_pull` callbacks (`src/tension.c`).
-pub fn constrain_ropes(world: &mut SimWorld) {
-    let rope_ids: Vec<PartId> = world
-        .static_ids
-        .iter()
-        .copied()
-        .filter(|&id| {
-            world
-                .part(id)
-                .map(|p| matches!(p.part_type, 10 | 76) && (p.flags2 & 0x2000) == 0)
-                .unwrap_or(false)
-        })
-        .collect();
-    for rid in rope_ids {
-        let (fid, lid, fslot, lslot, len) = match world.part(rid).and_then(|p| p.ropes[0].as_ref()) {
-            Some(r) => (r.first, r.last, r.first_slot, r.last_slot, r.length),
-            None => continue,
-        };
-        let (Some(fid), Some(lid)) = (fid, lid) else { continue };
-        let segs = rope_segments(world, rid);
-        if segs.is_empty() {
-            continue;
-        }
-        let total_dist: f32 = segs
-            .iter()
-            .map(|&(a, b, _, _, _)| {
-                let dx = (b.0 - a.0) as f32;
-                let dy = (b.1 - a.1) as f32;
-                (dx * dx + dy * dy).sqrt()
-            })
-            .sum();
-        if total_dist <= len as f32 + 2.0 {
-            continue;
-        }
-        let excess = total_dist - len as f32;
-        // Direction at first end (from p1 toward p2 of first segment) and last end (from p2 toward p1 of last segment).
-        let first_seg = segs[0];
-        let last_seg = segs[segs.len() - 1];
-        let seg0 = (first_seg.1.0 - first_seg.0.0, first_seg.1.1 - first_seg.0.1);
-        let seg1 = (last_seg.0.0 - last_seg.1.0, last_seg.0.1 - last_seg.1.1);
-        let d0 = ((seg0.0 * seg0.0 + seg0.1 * seg0.1) as f32).sqrt().max(1.0);
-        let d1 = ((seg1.0 * seg1.0 + seg1.1 * seg1.1) as f32).sqrt().max(1.0);
-        let (u0x, u0y) = (seg0.0 as f32 / d0, seg0.1 as f32 / d0);
-        let (u1x, u1y) = (seg1.0 as f32 / d1, seg1.1 as f32 / d1);
+/// Ported from `src/tension.c:rope_vector`.
+/// Returns `Some((length, dx, dy))` from the next link anchor (or pulley tangent end) to `part_id`'s anchor.
+pub fn rope_vector(world: &SimWorld, owner_id: PartId, part_id: PartId) -> Option<(i32, i32, i32)> {
+    let r = world.part(owner_id)?.ropes[0].as_ref()?;
+    let slot = if r.first == Some(part_id) {
+        r.first_slot as usize
+    } else if r.last == Some(part_id) {
+        r.last_slot as usize
+    } else {
+        return None;
+    };
+    let a = world.part(part_id)?;
+    let start = (
+        a.pos.0 + a.anchors[slot.min(1)].0,
+        a.pos.1 + a.anchors[slot.min(1)].1,
+    );
+    let b_id = a.links[slot.min(1)]?;
+    let b = world.part(b_id)?;
+    let j = link_slot(world, part_id, b_id);
+    let end = if b.part_type == 7 {
+        let idx = if j >= 0 { (1 - j).clamp(0, 1) as usize } else { 0 };
+        b.ropes[0]
+            .as_ref()
+            .map(|pr| pr.ends[idx])
+            .unwrap_or((b.pos.0 + b.anchors[idx].0, b.pos.1 + b.anchors[idx].1))
+    } else {
+        let idx = j.clamp(0, 1) as usize;
+        (b.pos.0 + b.anchors[idx].0, b.pos.1 + b.anchors[idx].1)
+    };
+    let dx = start.0 - end.0;
+    let dy = start.1 - end.1;
+    let length = approx_len(start, end);
+    Some((length, dx, dy))
+}
 
-        let (f_dyn, f_mass, f_force, f_vy) = world
-            .part(fid)
-            .map(|p| ((p.flags & 0x4000) == 0, p.mass, p.force, p.vel.1))
-            .unwrap_or((false, 100, 0, 0));
-        let (l_dyn, l_mass, l_force, l_vy) = world
-            .part(lid)
-            .map(|p| ((p.flags & 0x4000) == 0, p.mass, p.force, p.vel.1))
-            .unwrap_or((false, 100, 0, 0));
+/// Exact port of `src/tension.c:constrain_rope`.
+/// Called from `physics::move_part` (`src/motion.asm:3594-3651`).
+pub fn constrain_rope_part(world: &mut SimWorld, p_id: PartId, depth: u8) -> bool {
+    if depth > 8 {
+        return false;
+    }
+    let owner_id = match world.part(p_id).and_then(|p| p.ropes[0].as_ref()).map(|r| r.owner) {
+        Some(oid) => oid,
+        None => return false,
+    };
+    let r = match world.part(owner_id) {
+        Some(op) if (op.flags2 & 0x2000) == 0 => match op.ropes[0].clone() {
+            Some(r) => r,
+            None => return false,
+        },
+        _ => return false,
+    };
+    let is_first = r.first == Some(p_id);
+    if !is_first && r.last != Some(p_id) {
+        return false;
+    }
+    let other_id = match if is_first { r.last } else { r.first } {
+        Some(oid) => oid,
+        None => return false,
+    };
+    let side = usize::from(!is_first);
+    let my_slot = if is_first { r.first_slot as usize } else { r.last_slot as usize };
+    let other_slot = if is_first { r.last_slot as i32 } else { r.first_slot as i32 };
 
-        // Constrain dynamic endpoints toward anchor.
-        let pull_k = 48.0f32;
-        if f_dyn && (!l_dyn || f_mass <= l_mass) {
-            let pull_f = excess * pull_k;
-            if let Some(fp) = world.part_mut(fid) {
-                fp.vel.0 += (u0x * pull_f) as i32;
-                fp.vel.1 += (u0y * pull_f) as i32;
-                if excess > 4.0 {
-                    let move_d = excess * 0.5;
-                    fp.pos.0 += (u0x * move_d) as i32;
-                    fp.pos.1 += (u0y * move_d) as i32;
-                    fp.sync_fixed_from_pos();
+    let (p_pos, p_prev_pos, via_pulley) = match world.part(p_id) {
+        Some(p) => {
+            let vp = p.links[my_slot.min(1)]
+                .and_then(|nid| world.part(nid))
+                .map(|n| n.part_type == 7)
+                .unwrap_or(false);
+            (p.pos, p.prev_pos, vp)
+        }
+        None => return false,
+    };
+    let motion = if p_pos.1 < p_prev_pos.1 {
+        0
+    } else if p_pos.1 > p_prev_pos.1 {
+        1
+    } else {
+        -1
+    };
+
+    let (mut limit, mut other_limit) = match world.part(owner_id) {
+        Some(op) => {
+            if is_first {
+                (op.span_a[0], op.span_b[0])
+            } else {
+                (op.span_b[0], op.span_a[0])
+            }
+        }
+        None => return false,
+    };
+
+    let Some((mut other_length, _, _)) = rope_vector(world, owner_id, other_id) else {
+        return false;
+    };
+    let Some((length, x, y)) = rope_vector(world, owner_id, p_id) else {
+        return false;
+    };
+    let mut stretch = length - limit;
+
+    let p_type = match world.part(p_id) {
+        Some(p) => p.part_type,
+        None => return false,
+    };
+
+    // Slack redistribution (`src/tension.c:79-96`).
+    if p_type != 49 {
+        let mut excess = other_length - other_limit;
+        if stretch > 0 && excess < 0 {
+            stretch += excess;
+            if stretch > 0 {
+                excess = 0;
+            } else {
+                excess = stretch;
+                stretch = 0;
+            }
+            limit = length - stretch;
+            other_limit = other_length - excess;
+            if let Some(op) = world.part_mut(owner_id) {
+                if is_first {
+                    op.span_a[0] = limit;
+                    op.span_b[0] = other_limit;
+                } else {
+                    op.span_b[0] = limit;
+                    op.span_a[0] = other_limit;
                 }
-            }
-        }
-        if l_dyn && (!f_dyn || l_mass <= f_mass) {
-            let pull_f = excess * pull_k;
-            if let Some(lp) = world.part_mut(lid) {
-                lp.vel.0 += (u1x * pull_f) as i32;
-                lp.vel.1 += (u1y * pull_f) as i32;
-                if excess > 4.0 {
-                    let move_d = excess * 0.5;
-                    lp.pos.0 += (u1x * move_d) as i32;
-                    lp.pos.1 += (u1y * move_d) as i32;
-                    lp.sync_fixed_from_pos();
-                }
-            }
-        }
-
-        // Fire `on_pull` callbacks when tension is active (`src/tension.c:136-152`).
-        if excess > 2.5 && (f_dyn || l_dyn) {
-            let dir_to_last = rope_direction(world, rid, 0, f_vy > 0);
-            let dir_to_first = rope_direction(world, rid, 1, l_vy > 0);
-            if f_dyn && (f_vy.abs() > 20 || f_force > 0) {
-                super::behaviors::on_pull(world, fid, lid, lslot as i32, dir_to_last, f_mass, f_force.max(f_mass * excess as i32));
-            }
-            if l_dyn && (l_vy.abs() > 20 || l_force > 0) {
-                super::behaviors::on_pull(world, lid, fid, fslot as i32, dir_to_first, l_mass, l_force.max(l_mass * excess as i32));
             }
         }
     }
+
+    // Pull lighter dynamic partner (`src/tension.c:98-110`).
+    let (other_flags, other_type, other_mass) = match world.part(other_id) {
+        Some(o) => (o.flags, o.part_type, o.mass),
+        None => return false,
+    };
+    let p_mass = world.part(p_id).map(|p| p.mass).unwrap_or(0);
+    if stretch > 0
+        && (other_flags & 0x1000) != 0
+        && other_type != 49
+        && p_type != 49
+        && p_mass > other_mass
+        && p_mass > 0
+    {
+        let prod = (stretch.abs() as i64) * ((p_mass - other_mass) as i64);
+        let mut transfer = ((prod + p_mass as i64) / (p_mass as i64)) as i32;
+        transfer = other_limit.abs().min(transfer.max(1));
+        if transfer != 0 {
+            if let Some(op) = world.part_mut(owner_id) {
+                let far = if is_first { &mut op.span_b[0] } else { &mut op.span_a[0] };
+                *far -= transfer;
+                other_limit = *far;
+            }
+            let _ = constrain_rope_part(world, other_id, depth + 1);
+            if let Some(o) = world.part_mut(other_id) {
+                o.flags &= !15;
+            }
+            let _ = super::physics::resolve_motion(world, other_id);
+            other_length = rope_vector(world, owner_id, other_id)
+                .map(|v| v.0)
+                .unwrap_or(other_limit);
+            let excess = other_length - other_limit;
+            if excess != 0 {
+                if let Some(op) = world.part_mut(owner_id) {
+                    let far = if is_first { &mut op.span_b[0] } else { &mut op.span_a[0] };
+                    *far += excess;
+                }
+                transfer -= excess;
+            }
+            if transfer != 0 {
+                if let Some(op) = world.part_mut(owner_id) {
+                    let near = if is_first { &mut op.span_a[0] } else { &mut op.span_b[0] };
+                    *near += transfer;
+                    limit = *near;
+                }
+                stretch = length - limit;
+            }
+        }
+    }
+
+    let mut moved = false;
+    // Hard constraint, UNWIND, and pull callbacks (`src/tension.c:112-155`).
+    if stretch > 0 {
+        if other_type == 49 && p_type != 49 {
+            if via_pulley {
+                let mut adj_stretch = stretch;
+                let far_after = if let Some(op) = world.part_mut(owner_id) {
+                    let far = if is_first { &mut op.span_b[0] } else { &mut op.span_a[0] };
+                    *far -= adj_stretch;
+                    *far
+                } else {
+                    0
+                };
+                if far_after < 0 {
+                    adj_stretch += far_after;
+                    let end_idx = usize::from(is_first);
+                    let oslot = other_slot.clamp(0, 1) as usize;
+                    let pulley_opt = world.part(other_id).and_then(|o| o.links[oslot]);
+                    if let Some(pulley_id) = pulley_opt {
+                        let next_opt = world
+                            .part(pulley_id)
+                            .filter(|pu| pu.part_type == 7)
+                            .and_then(|pu| pu.links[end_idx]);
+                        if let Some(next_id) = next_opt {
+                            let idx = link_slot(world, pulley_id, next_id);
+                            if let Some(o) = world.part_mut(other_id) {
+                                o.links[oslot] = Some(next_id);
+                            }
+                            if let Some(n) = world.part_mut(next_id) {
+                                if idx >= 0 {
+                                    n.links[idx as usize] = Some(other_id);
+                                }
+                            }
+                            if let Some(pu) = world.part_mut(pulley_id) {
+                                pu.links[0] = None;
+                                pu.links[1] = None;
+                            }
+                            if let Some((new_far, _, _)) = rope_vector(world, owner_id, other_id) {
+                                if let Some(op) = world.part_mut(owner_id) {
+                                    let far = if is_first { &mut op.span_b[0] } else { &mut op.span_a[0] };
+                                    *far = new_far;
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(op) = world.part_mut(owner_id) {
+                    let near = if is_first { &mut op.span_a[0] } else { &mut op.span_b[0] };
+                    *near += adj_stretch;
+                }
+            }
+        } else {
+            moved = true;
+            let tv = super::physics::part_term_vel(world, p_type);
+            if let Some(p) = world.part_mut(p_id) {
+                if length > 0 {
+                    let new_x = ((x as i64 * limit as i64) / (length as i64)) as i32;
+                    let new_y = ((y as i64 * limit as i64) / (length as i64)) as i32;
+                    p.pos.0 += new_x - x;
+                    p.pos.1 += new_y - y;
+                    p.sync_fixed_from_pos();
+                }
+                // `motion_delta(p, 0, 0, 1)` (`src/physics.c:182-193`).
+                p.vel.0 = (p.pos.0 - p.prev_pos.0) << 9;
+                super::physics::limit_velocity(tv, p);
+                if p.pos.0 == p.prev_pos.0 {
+                    p.vel.1 = 0;
+                }
+            }
+            if p_type != 49 && motion != -1 {
+                let direction = rope_direction(world, owner_id, side, motion != 0);
+                let (p_force, p_mass_now) = world
+                    .part(p_id)
+                    .map(|p| (p.force, p.mass))
+                    .unwrap_or((0, p_mass));
+                if matches!(other_type, 3 | 139) {
+                    let o_frame = world.part(other_id).map(|o| o.frame).unwrap_or(0);
+                    let step = if (direction & 4) != 0 {
+                        if other_slot == 0 {
+                            if o_frame > 0 { -1 } else { 0 }
+                        } else if o_frame < 2 {
+                            1
+                        } else {
+                            0
+                        }
+                    } else if other_slot == 0 {
+                        if o_frame < 2 { 1 } else { 0 }
+                    } else if o_frame > 0 {
+                        -1
+                    } else {
+                        0
+                    };
+                    if world.can_pull(other_id, p_force) {
+                        if let Some(o) = world.part_mut(other_id) {
+                            o.state = step;
+                            o.force = p_force;
+                        }
+                    }
+                } else {
+                    super::behaviors::on_pull(
+                        world,
+                        p_id,
+                        other_id,
+                        0,
+                        direction,
+                        p_mass_now,
+                        p_force,
+                    );
+                }
+            }
+        }
+    }
+    moved
 }

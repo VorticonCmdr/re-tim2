@@ -1,4 +1,4 @@
-use super::super::belts_ropes::{rope_direction, update_all_belts_and_ropes};
+use super::super::belts_ropes::{init_rope_spans, rope_direction, update_all_belts_and_ropes};
 use super::super::part::PartId;
 use super::super::physics::resolve_motion;
 use super::super::trig::{intersect_edges, Edge};
@@ -464,6 +464,7 @@ fn cut_ropes_with_blade(
         .collect();
 
     let mut did_cut = false;
+    let mut cut_rope_ids: Vec<PartId> = Vec::new();
     for rid in rope_ids {
         let (rope_type, orig_first, orig_last, orig_fslot, orig_lslot) = match world
             .part(rid)
@@ -640,11 +641,16 @@ fn cut_ropes_with_blade(
             walk2 = next;
         }
 
+        cut_rope_ids.push(rid);
+        cut_rope_ids.push(rid2);
         did_cut = true;
     }
 
     if did_cut {
         update_all_belts_and_ropes(world);
+        for r_id in cut_rope_ids {
+            init_rope_spans(world, r_id);
+        }
         world.sound_queue.push(SoundEvent::PlaySfx(3063));
     }
 }

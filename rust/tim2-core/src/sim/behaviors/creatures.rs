@@ -211,9 +211,9 @@ fn mel_handle_contact(world: &mut SimWorld, mel_id: PartId, other_id: PartId, im
         }
     } else if frame != s_end {
         let should_flip = if flipped {
-            si < 0xE000
+            (si as i16) < -0x2000i16
         } else {
-            si > 0x2000
+            (si as i16) > 0x2000i16
         };
         if should_flip {
             if let Some(m) = world.part_mut(mel_id) {
@@ -501,11 +501,15 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
             let nearby = world.find_in_box(Some(id), 0x3000, x0, c_pos.1 - 8, x1 + w, c_pos.1 + h + 8);
             let (s_broken_15, _) = fish_frames(world);
             for vid in nearby {
-                let (vtype, vpos, vframe) = match world.part(vid) {
-                    Some(v) => (v.part_type, v.pos, v.frame),
+                let (vtype, vpos, vframe, vw) = match world.part(vid) {
+                    Some(v) => (v.part_type, v.pos, v.frame, v.size.0.max(v.default_size.0)),
                     None => continue,
                 };
-                let sep_x = if flipped { c_pos.0 - vpos.0 } else { vpos.0 - (c_pos.0 + w) }.abs();
+                let sep_x = if flipped {
+                    (c_pos.0 - (vpos.0 + vw)).max(0)
+                } else {
+                    (vpos.0 - (c_pos.0 + w)).max(0)
+                };
                 let mut threshold: i32 = -1;
                 match vtype {
                     42 => {
@@ -632,12 +636,12 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
             let mut active_flag = false;
 
             if frame != s_idle[0] && frame != s_idle[1] {
-                if frame >= s_run1[di] && frame < s_blink[di] {
+                if frame >= s_run1[di] && frame < s_end[di] {
                     active_flag = true;
                     frame += 1;
                     let oi = (frame - s_run1[di]).clamp(0, (OFFSETS_42.len() - 1) as i32) as usize;
                     let dx = if (flags2 & 0x10) != 0 { -OFFSETS_42[oi] } else { OFFSETS_42[oi] };
-                    if frame == s_blink[di] {
+                    if frame == s_end[di] {
                         frame = s_idle[di];
                     }
                     if let Some(p) = world.part_mut(id) {
@@ -656,7 +660,7 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
             }
 
-            if (frame >= s_run1[di] && frame < s_blink[di]) || (flags & 1) == 0 {
+            if (frame >= s_run1[di] && frame < s_end[di]) || (flags & 1) == 0 {
                 return;
             }
             let cur_pos = world.part(id).map(|p| p.pos).unwrap_or(pos);
@@ -672,7 +676,13 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                     Some(v) => (v.part_type, v.pos, v.size.0.max(v.default_size.0)),
                     None => continue,
                 };
-                let sep_x = if vpos.0 >= cur_pos.0 { vpos.0 - (cur_pos.0 + cur_w) } else { (vpos.0 + vw) - cur_pos.0 };
+                let sep_x = if vpos.0 >= cur_pos.0 + cur_w {
+                    vpos.0 - (cur_pos.0 + cur_w)
+                } else if vpos.0 + vw <= cur_pos.0 {
+                    (vpos.0 + vw) - cur_pos.0
+                } else {
+                    (vpos.0 + vw / 2) - (cur_pos.0 + cur_w / 2)
+                };
                 if vtype == 12 {
                     if sep_x.abs() <= cat_range && best_cat.map(|c| sep_x.abs() < c.abs()).unwrap_or(true) {
                         best_cat = Some(sep_x);
@@ -732,7 +742,6 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 let mut t = if timer <= 0 { 140 } else { timer };
                 t -= 1;
                 if t <= 0 {
-                    let _ = s_end;
                     if let Some(p) = world.part_mut(id) {
                         p.frame = s_blink[di];
                         p.timer = 120;

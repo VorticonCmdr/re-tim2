@@ -501,9 +501,8 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
             let mut lit = false;
             let mut best_target: Option<(i32, PartId)> = None;
             let mut locked_target: Option<PartId> = None;
-            let hab_lit = world.anim_start(79, 2);
             let match_lit = world.anim_start(75, 2);
-            let flint_lit = world.anim_start(78, 2);
+            let flint_lit = world.anim_start(78, 7);
             for qid in nearby {
                 let Some(q) = world.part(qid) else { continue };
                 let q_cx = q.pos.0 + q.default_size.0.max(q.size.0) / 2;
@@ -512,9 +511,9 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                     if on_input {
                         let valid = match q.part_type {
                             25 => ((q.flags2 & 0x10) != 0) == flipped,
-                            75 => q.frame < match_lit || match_lit == 0,
-                            78 => q.frame < flint_lit || flint_lit == 0,
-                            79 => q.state == 1 || q.frame >= hab_lit,
+                            75 => match_lit == 0 || q.frame >= match_lit,
+                            78 => flint_lit == 0 || q.frame >= flint_lit,
+                            79 => q.state == 1,
                             _ => true,
                         };
                         if valid {

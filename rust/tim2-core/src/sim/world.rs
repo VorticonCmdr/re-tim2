@@ -235,10 +235,12 @@ impl SimWorld {
         }
         p.sync_fixed_from_pos();
         let is_static = force_static.unwrap_or((p.flags & 0x4000) != 0);
+        p.flags &= !0x3800;
         if is_static {
-            p.flags |= 0x4000;
+            p.flags |= 0x4000 | 0x2000;
         } else {
             p.flags &= !0x4000;
+            p.flags |= 0x1000;
         }
         if !td.shared_outlines.is_empty() {
             if let Some(ol) = td.shared_outlines.first() {
@@ -458,12 +460,18 @@ impl SimWorld {
         for (i, rec) in level.static_parts.iter().enumerate() {
             let id = id_table[i];
             self.init_part_from_record(id, rec, &resolve);
+            if let Some(p) = self.part_mut(id) {
+                p.flags = (p.flags & !0x3800) | 0x2000;
+            }
             self.static_ids.push(id);
         }
         let base_b = level.static_parts.len();
         for (i, rec) in level.bin_parts.iter().enumerate() {
             let id = id_table[base_b + i];
             self.init_part_from_record(id, rec, &resolve);
+            if let Some(p) = self.part_mut(id) {
+                p.flags = (p.flags & !0x3800) | 0x1000;
+            }
             self.dynamic_ids.push(id);
         }
 
@@ -1020,6 +1028,7 @@ impl SimWorld {
         }
         p.sync_fixed_from_pos();
         let is_static = (p.flags & 0x4000) != 0;
+        p.flags = (p.flags & !0x3800) | if is_static { 0x2000 } else { 0x1000 };
         self.parts.push(p);
         if is_static {
             self.static_ids.push(id);
@@ -1117,6 +1126,7 @@ impl SimWorld {
         p.sync_fixed_from_pos();
 
         let is_static = (p.flags & 0x4000) != 0;
+        p.flags = (p.flags & !0x3800) | if is_static { 0x2000 } else { 0x1000 };
         self.parts.push(p);
         if is_static {
             self.static_ids.push(id);

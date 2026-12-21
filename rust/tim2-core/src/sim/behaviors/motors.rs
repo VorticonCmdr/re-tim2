@@ -449,15 +449,6 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                         p.frame -= 1;
                     }
                 }
-                // Continuously push dynamic parts resting on top of the conveyor.
-                let (cx0, cy0, cx1, _cy1) = world.part(id).unwrap().bounds();
-                let riders = world.find_in_box(Some(id), 0x1000, cx0, cy0 - 6, cx1, cy0 + 4);
-                let push = if state > 0 { 0x600 } else { -0x600 };
-                for rid in riders {
-                    if let Some(rp) = world.part_mut(rid) {
-                        rp.vel.0 = (rp.vel.0 + push / 3).clamp(-0x1200, 0x1200);
-                    }
-                }
             }
         }
         // Mouse Motor / Hamster Cage (`6` — `src/behavior/type6.c:update_6`).

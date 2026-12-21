@@ -197,8 +197,8 @@ fn compute_swept_bounds(p: &Part) -> SweptBox {
 }
 
 fn part_aabb(p: &Part) -> (i32, i32, i32, i32) {
-    let w = p.default_size.0.max(p.size.0).max(4);
-    let h = p.default_size.1.max(p.size.1).max(4);
+    let w = if p.default_size.0 > 0 { p.default_size.0 } else { p.size.0 }.max(4);
+    let h = if p.default_size.1 > 0 { p.default_size.1 } else { p.size.1 }.max(4);
     (p.pos.0, p.pos.1, p.pos.0 + w, p.pos.1 + h)
 }
 
@@ -257,10 +257,10 @@ pub(crate) fn resync_fixed_y(p: &mut Part, acc: i32) {
 
 #[inline]
 fn carries_part(world: &SimWorld, a_id: PartId, b_id: PartId) -> bool {
-    let (Some(a), Some(b)) = (world.part(a_id), world.part(b_id)) else {
+    let Some(a) = world.part(a_id) else {
         return false;
     };
-    (a.flags3 & 0x10) != 0 && matches!(b.part_type, 17 | 108)
+    matches!(a.part_type, 17 | 108) && a.carried_ids.contains(&b_id)
 }
 
 /// Ported from `src/motion.asm:_apply_acceleration`.
@@ -431,7 +431,6 @@ fn test_candidate_edges(
                     moving.pos = moving.prev_pos;
                 }
             }
-            moving.sync_fixed_from_pos();
             *swept = compute_swept_bounds(moving);
             *travel_dir = travel_angle(moving.prev_pos, moving.pos);
             moving.flags &= !6;
@@ -560,7 +559,6 @@ fn test_moving_edges(
                 }
             }
             let rel_mid_x = swept.mid_x - mx1;
-            moving.sync_fixed_from_pos();
             *swept = compute_swept_bounds(moving);
             *travel_dir = travel_angle(moving.prev_pos, moving.pos);
             moving.flags &= !6;
@@ -992,6 +990,34 @@ pub fn move_part(world: &mut SimWorld, id: PartId, depth: u8) {
             }
         }
     }
+    // Rope constraint & re-check contact (`src/motion.asm:3594-3651`).
+    if world.part(id).map(|p| p.ropes[0].is_some()).unwrap_or(false) {
+        let moved = super::belts_ropes::constrain_rope_part(world, id, 0);
+        if moved {
+            if let Some(p) = world.part_mut(id) {
+                p.flags &= !0x0F;
+            }
+            let _ = resolve_motion(world, id);
+        } else {
+            let saved_hit = world
+                .part_mut(id)
+                .map(|p| {
+                    let s = (p.contact_part, p.contact_side_a, p.contact_side_b);
+                    p.contact_part = None;
+                    s
+                });
+            let _ = resolve_motion(world, id);
+            if let Some((cp, sa, sb)) = saved_hit {
+                if let Some(p) = world.part_mut(id) {
+                    if p.contact_part.is_none() {
+                        p.contact_part = cp;
+                        p.contact_side_a = sa;
+                        p.contact_side_b = sb;
+                    }
+                }
+            }
+        }
+    }
     let _ = saved_pos;
 }
 
@@ -1091,6 +1117,7 @@ pub fn step_machine(world: &mut SimWorld) {
             p.old_frame = p.prev_frame;
             p.prev_frame = p.frame;
             p.flags2 &= !0x0640;
+            p.carried_ids.clear();
         }
     }
     world.recycle_forces();
@@ -1119,9 +1146,8 @@ pub fn step_machine(world: &mut SimWorld) {
         }
     }
 
-    // 4. Rope constraints & bucket contents carry (`src/carry.c`).
+    // 4. Bucket contents carry (`src/carry.c`).
     let bucket_prev: Vec<(PartId, (i32, i32), Vec<PartId>)> = collect_bucket_contents(world);
-    super::belts_ropes::constrain_ropes(world);
     for &id in &dyn_ids {
         let is_bucket = world
             .part(id)
@@ -1274,6 +1300,7 @@ fn collect_bucket_contents(world: &mut SimWorld) -> Vec<(PartId, (i32, i32), Vec
             bp.mass = total_mass;
             let manhattan = bp.vel.0.abs() + bp.vel.1.abs();
             bp.force = bp.mass.saturating_mul(manhattan);
+            bp.carried_ids = riders.clone();
             bp.vel
         } else {
             (0, 0)
