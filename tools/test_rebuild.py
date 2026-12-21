@@ -2655,6 +2655,56 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 75)
                 linked[start+offset] ^= 1
 
+    def test_preferences_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(76, CODE)
+        self.assertEqual(check_segment(self.image, linked, 76), (47, 0))
+        self.assertEqual(check_overlay(self.image, linked, 76), (876, 42, 16))
+        stub = word(linked, 8) * 16 + 0x45b10
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (98816, 876, 84, 3))
+        self.assertEqual([word(linked, stub+34+5*i) for i in range(count)], [0x240, 0xaf, 0])
+        self.assertEqual(self.map_entries(76), {
+            0: 'SHOW_PREFERENCES', 0xaf: 'OPEN_PREFERENCES', 0x240: 'PREFERENCE_EVENT'})
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        fixups = unpack_from('<42H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[76].fixups)
+        self.assertEqual(unpack_from('<BHH', linked, payload+0x4f90+0x329), (0x9a, 0x2a, 76*8))
+        self.assertEqual(unpack_from('<BHBH', linked, start+0x3a), (0x68, 76*8, 0x68, 0x20))
+        self.assertEqual(sum(linked[start+p-3] == 0x9a for p in fixups), 41)
+        # Calls into the resident language helpers are still reserved in 0A1F.
+        self.assertEqual([word(linked, start+p-2) for p in fixups if word(linked, start+p) == 8],
+                         [0x49d, 0x36b])
+        table = unpack_from('<20H', linked, start+0x344)
+        self.assertEqual({29002+i: dest for i, dest in enumerate(table) if dest != 0x341}, {
+            29002: 0x2c7, 29003: 0x263, 29004: 0x287, 29006: 0x2c0, 29014: 0x25b,
+            29015: 0x2cf, 29017: 0x28f, 29020: 0x2ea, 29021: 0x300})
+
+    def test_preferences_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'preferences data',
+                                             0x4ec54, 0x4ecbc), (104, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(linked[ds+0x3b04:ds+0x3b32], b'\0\0None' + bytes(40))
+        self.assertEqual(unpack_from('<10H', linked, ds+0x3b32),
+                         (29014, 29003, 29004, 29006, 29017, 29020, 29021, 29015, 29002, 0))
+        self.assertEqual(linked[ds+0x3b46:ds+0x3b6c],
+                         b'USERPREF.ITF\0sign_in.bmp\0LANGUAGE.RES\0')
+        names = self.map_entries(83)
+        self.assertEqual((names[0x7cf6], names[0x7cf8]), ('ORIGINAL_LANGUAGE', 'CURRENT_LANGUAGE'))
+
+    def test_preferences_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 98816
+        for region, offset in [('code', 0), ('code', 0xaf), ('code', 0x240), ('code', 875),
+                               ('fixups', 876), ('padding', 975)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 76 ' + region):
+                    check_overlay(self.image, linked, 76)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2768,6 +2818,7 @@ class LayoutTests(unittest.TestCase):
             (73, '45A6', 0x4ae60, 0x4ae9d),
             (74, '45AA', 0x4aea0, 0x4aec9),
             (75, '45AD', 0x4aed0, 0x4af03),
+            (76, '45B1', 0x4af10, 0x4af3e),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

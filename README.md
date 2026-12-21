@@ -27,7 +27,8 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
-4584, 458F, 4592, 4597, 45A0, 45A3, 45A6, 45AA and 45AD add `-Y` for overlay callbacks.
+4584, 458F, 4592, 4597, 45A0, 45A3, 45A6, 45AA, 45AD and 45B1 add `-Y`
+for overlay callbacks.
 The parts bin, file dialog, music box, hint editor, player progress,
 level and sign-in modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -43,7 +44,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 75 it checks the
+and the frame data in DGROUP. For overlays 49 through 76 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -184,12 +185,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/signin.c (overlay 73) | 6B5C0–6BF88 | 6 | 2,505 |
 | src/loadsave.c (overlay 74) | 6C070–6C13F | 2 | 208 |
 | src/tour.c (overlay 75) | 6C150–6C403 | 4 | 692 |
-| **Game code segments, including tables** | | **1,161** | **273,216** |
+| src/userpref.c (overlay 76) | 6C450–6C7BB | 3 | 876 |
+| **Game code segments, including tables** | | **1,164** | **274,092** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **281,405** |
+| **Code segments including overlay and string runtimes** | | | **282,281** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -284,6 +286,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 75 resident stub and entry table | 4AED0–4AF03 | | 52 |
 | Overlay 75 ordered fixups | 6C404–6C44B | | 72 |
 | Overlay 75 alignment padding | 6C44C–6C44F | | 4 |
+| Overlay 76 resident stub and entry table | 4AF10–4AF3E | | 47 |
+| Overlay 76 ordered fixups | 6C7BC–6C80F | | 84 |
+| Overlay 76 alignment padding | 6C810–6C81F | | 16 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -314,6 +319,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/signin.c filenames, tab order, literals and alignment | 4EBC0–4EC03 | | 68 |
 | src/loadsave.c tab order, interface filename and alignment | 4EC04–4EC19 | | 22 |
 | src/tour.c tab order, filenames and replay format | 4EC1A–4EC53 | | 58 |
+| src/userpref.c defaults, language name, tab order and filenames | 4EC54–4ECBB | | 104 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -332,7 +338,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,855 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,897 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1270,8 +1276,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 98,816 bytes of payload for overlays
-49 through 75. Overlays 76 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 99,792 bytes of payload for overlays
+49 through 76. Overlays 77 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2594,6 +2600,42 @@ An isolated DOSBox-X probe used the installed dialog bounds and simulated
 widget, replay and save services. It checked all six choices, Help, Done,
 input interruption, progress restoration, cleanup and failures to load
 the interface or start playback.
+
+### Segment 45B1 is complete
+
+FBOV row 76 describes a 47-byte resident stub at 45B1:0000–002E.
+All three routines in [userpref.c](src/userpref.c) match from C with
+`bcc -c -mm -2 -O -G -Z -Y`.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 002A | `show_preferences` |
+| 00AF | 0025 | `open_preferences` |
+| 0240 | 0020 | `preference_event` |
+
+[Menu](src/menu.c) event 26018 opens `USERPREF.ITF`. The dialog reads
+ambient animation, scenery and background animation from bits 0, 1
+and 2 of `render_flags`. Bit 4 hides the info handles. Turning off
+scenery also clears background animation. The sound effects button
+queries and toggles sound group zero.
+
+The base interface in `RESOURCE.001` omits widgets 29019–29021. All
+four installed language packs include them. The selector reads pairs
+of display names and filenames from `LANGUAGE.RES` starting at string
+15001. It wraps in both directions and requests a language change only
+if the final index differs from the original. The resident helpers at
+0A1F:049D and 0A1F:036B remain reserved in the partial link.
+
+The 976-byte payload at 6C450–6C81F contains 876 code bytes including
+the 20-entry jump table, 42 ordered fixups for 41 far calls and one
+callback, and 16 padding bytes. Its SHA-256 is
+`effb0d80e03153024987fbec8a70128adbcacaeede01421595f47e0cb29c7345`.
+
+An isolated DOSBox-X probe used the installed language names and
+filenames with simulated dialog, language, sound and save services.
+It checked 64 combinations of the low five flag bits and sound state,
+language selection and wraparound, an unknown name, an empty list,
+Help, Done and interface load failure.
 
 ### Extending the build
 

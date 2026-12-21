@@ -283,7 +283,7 @@ OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             58: 'GRAVITY', 59: 'INFO', 60: 'HELP', 61: 'PROGPART', 62: 'HTLOCK',
             63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE',
             67: 'PROGRESS', 68: 'PARTLOAD', 69: 'LEVEL', 70: 'TOOLS', 71: 'INTRO',
-            72: 'BACKDROP', 73: 'SIGNIN', 74: 'LOADSAVE', 75: 'TOUR'}
+            72: 'BACKDROP', 73: 'SIGNIN', 74: 'LOADSAVE', 75: 'TOUR', 76: 'USERPREF'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -317,7 +317,7 @@ CODE = {
         '@xalloc@raise$qv': 0x59e3, '@xmsg@$bctr$qrx6string': 0x5bc7,
         '@xmsg@$bctr$qrx4xmsg': 0x5c6b, '@xmsg@$bdtr$qv': 0x5ced,
         '@_ThrowException$qnvt1t1t1uiuiuipuc': 0x6d2e},
-    1: {'_config_step': 0x6},
+    1: {'_config_step': 0x6, '_change_language': 0x36b, '_list_languages': 0x49d},
     2: {'_cd_0001': 0x1, '_stop_cd': 0xe, '_cd_drive': 0x18, '_cd_play': 0x22,
         '_cd_pause': 0x106, '_cd_state': 0x11d, '_cd_015c': 0x15c, '_cd_busy': 0x2cb},
     4: {'_open_sound_stream': 0xc43, '_close_sound_stream': 0xea5, '_read_sound_stream': 0xf77,
@@ -351,7 +351,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    76: {'_ov76_2a': 0x2a},
     78: {'_credits': 0x34},
     79: {'_show_bin_solved': 0x25},
     80: {'_ov80_2a': 0x2a},
@@ -493,6 +492,7 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_signin_box': 0x7c84, '_signin_top': 0x7c9c, '_signin_height': 0x7c9e,
        '_signin_done': 0x7ca0, '_loadsave_result': 0x7ca2,
        '_tour_result': 0x7ca4, '_tour_path': 0x7ca6,
+       '_original_language': 0x7cf6, '_current_language': 0x7cf8,
        '_save_header': 0x7cfc, '_guest_name': 0x7cfe,
        '_exit_text': 0x7d00, '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
@@ -634,11 +634,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:3B03.
+                # The overlay data runs from DS:31E6 through DS:3B6B.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3b04, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x3b6c, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

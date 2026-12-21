@@ -38,7 +38,7 @@ int far_number(Text);
 unsigned far_length(const char far *);
 void draw_text_box(Box);
 void show_tour(void);
-void ov76_2a(void);
+void show_preferences(void);
 void ov80_2a(void);
 
 /* First declarations fix the reverse order of the five stub entries. */
@@ -157,7 +157,7 @@ void menu_event(register unsigned id)
         menu_edit = 1;
         break;
     case 26018:
-        ov76_2a();
+        show_preferences();
         break;
     case 26010:
         mode = 0;
