@@ -1,4 +1,5 @@
 /* Overlay 60. Context help and the Professor's puzzle tutorial. */
+#include "solve.h"
 #include "profesor.h"
 #include "iface.h"
 #include "panel.h"
@@ -42,7 +43,6 @@ PartPtr pick_part(PartPtr);
 void show_part_info(void);
 void show_music_box(void);
 int file_dialog(int);
-int ov64_75(void);
 int ov65_4d(void);
 void ov65_52(void);
 void ov65_57(int);
@@ -656,7 +656,7 @@ void tutorial_text(void)
     }
     if (ov65_5c()) mark_tutorial_step(STEP_HINTS);
     else tutorial_actions &= ~STEP_HINTS;
-    if (ov64_75()) mark_tutorial_step(STEP_CONDITIONS);
+    if (has_goals()) mark_tutorial_step(STEP_CONDITIONS);
     else tutorial_actions &= ~STEP_CONDITIONS;
     enable_widget(RETRY, DISABLED);
 

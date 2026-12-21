@@ -2032,6 +2032,76 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 63)
                 linked[start+offset] ^= 1
 
+    def test_solution_editor_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(64, CODE)
+        self.assertEqual(check_segment(self.image, linked, 64), (142, 0))
+        self.assertEqual(check_overlay(self.image, linked, 64), (10536, 323, 130))
+        stub = word(linked, 8) * 16 + 0x45700
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (56160, 10536, 646, 22))
+        entries = [word(linked, stub+34+5*i) for i in range(count)]
+        names = self.map_entries(64)
+        self.assertEqual([names[pos] for pos in entries], [
+            'OVERRIDE_FRAME', 'FIND_GOAL_COLUMN', 'GOAL_FRAME', 'SETUP_GOAL_PREVIEW',
+            'DRAW_GOAL_PREVIEW', 'PREVIEW_EVENT', 'UPDATE_GOAL_CONTROLS', 'SETUP_GOALS',
+            'DRAW_GOAL_LABEL', 'SELECT_AREA', 'ADD_GOAL', 'CHANGE_GOAL', 'SOLVE_EVENT',
+            'EDIT_GOALS', 'ADVANCED_GOALS', 'SET_ADVANCED_GOALS', 'REMAP_GOAL',
+            'HAS_GOALS', 'REMOVE_GOAL', 'WRITE_GOALS', 'READ_GOALS', 'CLEAR_GOALS'])
+        start = fbov_directory(linked)[0] + 16 + offset
+        code = linked[start:start+size]
+        fixups = unpack_from('<323H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[64].fixups)
+        # Five callback pointers and 318 far calls. The event, label and
+        # preview callbacks use resident entries even inside this overlay.
+        self.assertEqual({p: unpack_from('<HBH', code, p) for p in fixups if code[p-3] != 0x9a},
+                         {0xb1: (512, 0x68, 0x5c), 0x1881: (512, 0x68, 0x48),
+                          0x1893: (512, 0x68, 0x48), 0x2496: (512, 0x68, 0x34),
+                          0x249c: (512, 0x68, 0x39)})
+        # The internal can_explode helper has no stub.
+        prologues = {m.start() for m in re.finditer(b'\x55\x8b\xec', code)}
+        self.assertEqual(prologues, set(entries) | {0x233b})
+        for pos in (0x242b, 0x2568):
+            self.assertEqual(code[pos-1:pos+1], b'\x0e\xe8')
+            self.assertEqual(pos + 3 + unpack_from('<h', code, pos+1)[0], 0x233b)
+        self.assertEqual(unpack_from('<6H', code, 0x194), (0x191, 0x188, 0x188, 0x191, 0x191, 0x191))
+        events = unpack_from('<26H', code, 0x1a0)
+        self.assertEqual([events[i] for i in (1, 5, 12, 25)], [0x153, 0x15d, 0x153, 0x16b])
+        actions = unpack_from('<45H', code, 0x1191)
+        for label, button, target in [(19002, 19013, 0xb4c), (19023, 19021, 0xcc8),
+                                      (19024, 19022, 0xe44)]:
+            self.assertEqual(actions[label-19002], target)
+            self.assertEqual(actions[button-19002], target)
+
+    def test_solution_editor_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        compare(self.image, linked, [('solution editor data', 0x4e9ba, 0x4ea46)])
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        symbols = self.map_entries(83)
+        self.assertEqual([symbols[p] for p in range(0x386a, 0x3878, 2)],
+                         ['DELAY_SET', 'GOAL_SLOT', 'SOLVE_TYPE', 'GOAL_COLUMN', 'ADVANCED',
+                          'FAST_PREVIEW', 'ADVANCED_CHANGED'])
+        self.assertEqual([symbols[p] for p in (0x7896, 0x7898, 0x7898+8*18, 0x792a)],
+                         ['GOALS_ENABLED', 'GOALS', 'GOAL_DELAY', 'SOLVE_RESULT'])
+        self.assertEqual(linked[ds+0x386a:ds+0x3878], bytes(14))
+        self.assertEqual(unpack_from('<15H', linked, ds+0x3878),
+                         (19028, 19029, 19012, 19013, 19021, 19022, 19040, 19044,
+                          19038, 19045, 19039, 19030, 19005, 19025, 0))
+        self.assertEqual(linked[ds+0x3896:ds+0x38f6],
+                         b'SOLVE.ITF\0' + b'%d\0'*6 + b'%s\0' + b'%d\0'*7 +
+                         b'solve.res\0' + b'%d\0'*8 + b'solve.res\0')
+
+    def test_solution_editor_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 56160
+        for region, offset in [('code', 0x194), ('code', 0x1191), ('code', 0x233b),
+                               ('code', 10535), ('fixups', 10536), ('padding', 11311)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 64 ' + region):
+                    check_overlay(self.image, linked, 64)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2133,6 +2203,7 @@ class LayoutTests(unittest.TestCase):
             (61, '4563', 0x4aa30, 0x4aa72),
             (62, '4568', 0x4aa80, 0x4aaa9),
             (63, '456B', 0x4aab0, 0x4aafc),
+            (64, '4570', 0x4ab00, 0x4ab8d),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

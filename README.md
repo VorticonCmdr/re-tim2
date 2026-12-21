@@ -26,7 +26,7 @@ python3 -B tools/tim2.py --calls
 The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
-4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568 and 456B add `-Y` for
+4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B and 4570 add `-Y` for
 overlay callbacks.
 The parts bin, file dialog and music box also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -42,7 +42,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 63 it checks the
+and the frame data in DGROUP. For overlays 49 through 64 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -171,12 +171,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/progpart.c (overlay 61) | 60060–61067 | 7 | 4,104 |
 | src/htlock.c (overlay 62) | 61150–6126B | 2 | 284 |
 | src/profesor.c (overlay 63) | 61290–61CEC | 9 | 2,653 |
-| **Game code segments, including tables** | | **1,033** | **233,541** |
+| src/solve.c (overlay 64) | 61DB0–646D7 | 23 | 10,536 |
+| **Game code segments, including tables** | | **1,056** | **244,077** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **241,730** |
+| **Code segments including overlay and string runtimes** | | | **252,266** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -236,6 +237,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 63 resident stub and entry table | 4AAB0–4AAFC | | 77 |
 | Overlay 63 ordered fixups | 61CED–61D96 | | 170 |
 | Overlay 63 alignment padding | 61D97–61DAF | | 25 |
+| Overlay 64 resident stub and entry table | 4AB00–4AB8D | | 142 |
+| Overlay 64 ordered fixups | 646D8–6495D | | 646 |
+| Overlay 64 alignment padding | 6495E–649DF | | 130 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -256,6 +260,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/progpart.c colors, characters, slider values, tab order, literals and alignment | 4E722–4E869 | | 328 |
 | src/htlock.c result, tab order, filename and alignment | 4E86A–4E881 | | 24 |
 | src/profesor.c timer, voice flag, animation tags, filename table and literals | 4E882–4E9B9 | | 312 |
+| src/solve.c editor defaults, tab order, filenames and format strings | 4E9BA–4EA45 | | 140 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -274,7 +279,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,708 MZ relocation sites and all 1,531 overlay fixups in the partial
+All 2,708 MZ relocation sites and all 1,854 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1212,8 +1217,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 56,160 bytes of payload for overlays
-49 through 63. Overlays 64 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 67,472 bytes of payload for overlays
+49 through 64. Overlays 65 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2001,6 +2006,70 @@ An isolated DOSBox-X probe exercised all nine routines with the local
 CD's `HELP.VOC` and simulated graphics and audio output. It checked
 cue decoding, stream offsets and lengths, the transition from 4563
 to 4684, idle animation, replay, interruption and cleanup.
+
+### Segment 4570 is complete
+
+FBOV row 64 describes a 142-byte resident stub at 4570:0000–008D.
+All 22 public routines and the internal helper in [solve.c](src/solve.c)
+match with `bcc -c -mm -2 -O -G -Z -Y`. The two event handlers use
+Borland's `_AX` extension for the jump tables at 0194, 01A0 and 1191.
+Two inline `JA` instructions reuse the preceding comparisons. Inline
+assembly also keeps the full-table error calls for the Gone button
+separate from the other buttons. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0061 | `edit_goals` |
+| 00F3 | 005C | `solve_event` |
+| 01D4 | 0057 | `change_goal` |
+| 11EB | 0052 | `add_goal` |
+| 126E | 007A | `remove_goal` |
+| 13DA | 0089 | `clear_goals` |
+| 1453 | 0084 | `read_goals` |
+| 153A | 007F | `write_goals` |
+| 162D | 004D | `select_area` |
+| 1860 | 0043 | `setup_goals` |
+| 1DAB | 003E | `update_goal_controls` |
+| 1FB9 | 0048 | `draw_goal_label` |
+| 20DC | 0075 | `has_goals` |
+| 20E4 | 0039 | `preview_event` |
+| 2288 | 0034 | `draw_goal_preview` |
+| 233B | internal | `can_explode` |
+| 2362 | 002F | `setup_goal_preview` |
+| 24BA | 002A | `goal_frame` |
+| 25AF | 0070 | `remap_goal` |
+| 273F | 0025 | `find_goal_column` |
+| 2828 | 0020 | `override_frame` |
+| 2915 | 006B | `set_advanced_goals` |
+| 2920 | 0066 | `advanced_goals` |
+
+The solution editor and [simulation](src/motion.asm) share eight
+[18-byte goal records](src/solve.h) at DS:7898. Each holds a part
+pointer, two frame numbers, a count and a rectangle. Files store the
+part number in place of the pointer. Through version 265 the reader
+uses the first frame for both endpoints. The goal block occupies 116
+bytes in that format and 132 bytes with separate endpoints.
+
+`SOLVE.ITF` supplies the controls. The editor reads pairs of animation
+tags from `SOLVE.RES` and uses the part's starting frame to select a
+column. Changing a programmable part remaps the chosen frame range.
+The reconstruction preserves two original quirks. The slot search
+reads the next pointer before checking the eight-slot limit, and one
+delay-field branch passes the delay word to a `%s` format.
+
+The 140 bytes at DS:386A–38F5 hold seven initial values, the tab order,
+filenames and format strings. The 11,312-byte payload at 61DB0–649DF
+contains 10,536 code bytes, 323 ordered fixups and 130 alignment bytes.
+The fixups cover 318 far calls and five callback pointers. The payload
+SHA-256 is
+`640b74e8f3e5e3866c94915dd01143f4cf9f5649e96eb7461d33ec27ca477196`.
+
+An isolated DOSBox-X probe exercised all 23 routines using the Balloon
+and Dynamite entries from the installed `SOLVE.RES`, the rebuilt
+`goal_index`, `far_find` and `far_number` helpers, and simulated
+external calls. It checked the eight-slot limit, removal and compaction,
+both file formats, reverse-direction dragging, frame remapping, preview
+updates and dialog callbacks.
 
 ### Extending the build
 

@@ -1,4 +1,5 @@
 /* Overlay 61. Programmable part settings and live preview. */
+#include "solve.h"
 #include "progpart.h"
 #include "iface.h"
 #include "sim.h"
@@ -53,7 +54,6 @@ int layout_text(Box, TextLayout far *, int);
 void draw_text_box(Box);
 void video_line(int, int, int, int);
 int overlaps_part(PartPtr);
-void ov64_70(PartPtr);
 
 void program_event(unsigned);
 void init_choices(PartPtr);
@@ -111,7 +111,7 @@ void program_part(PartPtr p)
     draw_field(PROGRAM_BOX);
     run_dialog(&choice_result, program_event, level_number);
     if ((unsigned)choice_result != CANCEL_ID) apply_choice(p);
-    ov64_70(p);
+    remap_goal(p);
     close_dialog(PROGRAM_BOX, 1, 0);
     unload_interface(0, level_number);
     release_strings(CHOICE_STRINGS);
