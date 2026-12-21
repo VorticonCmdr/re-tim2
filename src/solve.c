@@ -58,7 +58,6 @@ void update_mouse_bounds(int);
 void enable_group(int);
 void disable_group(int);
 void set_default_widget(int);
-int set_toggle(int, int);
 void set_delay(int);
 void draw_border(Rect far *, int);
 void run_machine(void);

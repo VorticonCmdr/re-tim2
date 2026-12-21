@@ -37,6 +37,7 @@ class LayoutTests(unittest.TestCase):
     def test_complete_segments(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         for index, bounds, expected in [
+            (7, (0x1426, 10, 0x106), (252, 1)),
             (8, (0x1436, 6, 0x12c2), (4796, 182)),
             (9, (0x1562, 2, 0x4cf7), (19701, 181)),
             (10, (0x1a31, 7, 0x57c6), (22463, 78)),
@@ -751,6 +752,20 @@ class LayoutTests(unittest.TestCase):
         source = linked[start:start+overlay.size]
         sites = sorted(i for i in overlay.fixups if word(source, i) == 38*8)
         self.assertEqual([word(source, i+7) for i in sites], [14, 14, 16, 16, 8, 18, 18])
+
+    def test_toggle_widget(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(self.check_function_map(7, 2), {0xa: 'TOGGLE_EVENT', 0xb1: 'SET_TOGGLE'})
+        base = word(linked, 8) * 16
+        start = base + self.image.segments[7].base
+        # set_toggle looks up the control by ID, then checks for type 3.
+        self.assertEqual(unpack_from('<BHH', linked, start+0xbe), (0x9a, 0x0f43, 0x36a0))
+        self.assertEqual(self.map_entries(22)[0xf43], 'FIND_WIDGET')
+        self.assertEqual(linked[start+0xd4:start+0xd9], bytes.fromhex('26837f0e03'))
+        self.assertEqual([(off, para) for off, para in relocation_records(linked)
+                          if para == 0x1426], [(0xc1, 0x1426)])
+        self.assertEqual(sum(seg == 0x1426 and off == 0xb1
+                             for _, seg, off in self.image.calls()), 98)
 
     def test_widget_classes(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
@@ -3189,6 +3204,7 @@ class LayoutTests(unittest.TestCase):
         linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
         base = word(linked, 8) * 16
         for index, paragraph, first, last in [
+            (7, '1426', 0x1966a, 0x19765),
             (9, '1562', 0x1aa22, 0x1f716),
             (10, '1A31', 0x1f717, 0x24ed5),
             (11, '1FAD', 0x24ed6, 0x265b8),

@@ -54,7 +54,6 @@ void set_delay(int);
 void update_mouse_bounds(int);
 void close_dialog(int, int, WidgetPtr);
 int update_tooltip(WidgetPtr, int);
-int set_toggle(int, int);
 void draw_panel(int, int, int, int, int, int, int);
 int layout_text(Box, TextLayout far *, int);
 void draw_text_box(Box);

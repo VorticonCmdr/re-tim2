@@ -307,7 +307,7 @@ def check(work, image):
     for unit in UNITS[0][1] + RUNTIME_SUPPORT:
         size, records = check_ordered_range(image, linked, *unit)
         print(f'{unit[0]}: {size} bytes and {records} ordered relocation records exact')
-    for index in (8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+    for index in (7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
                   29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, *OVRINFO_PARTS, 83,
                   *DGROUP_PARTS, 93):
         size, records = check_segment(image, linked, index)

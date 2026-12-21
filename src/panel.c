@@ -21,7 +21,6 @@ extern volatile int delay_ticks;
 
 void enable_group(int);
 void disable_group(int);
-int set_toggle(int, int);
 void update_mouse_bounds(int);
 void mark_screen(int);
 void reset_level(void);

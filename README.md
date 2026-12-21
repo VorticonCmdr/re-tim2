@@ -44,7 +44,7 @@ renames the output to `PARTIAL.EXE` inside the temporary directory.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
-and order of each relocation record across twenty complete code
+and order of each relocation record across twenty-one complete code
 segments, nine far data segments, the overlay information in 44D7
 and all of DGROUP in 45D5. For all 34 overlays (49 through 82) it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
@@ -62,6 +62,7 @@ Offsets below are inclusive file offsets in the installed executable.
 
 | Source | File range | Functions | Exact bytes |
 | --- | --- | ---: | ---: |
+| src/toggle.c | 1966A–19765 | 2 | 252 |
 | src/main.c | 19766–1980E | 1 | 169 |
 | src/init.c | 1980F–19BE4 | 2 | 982 |
 | src/startup.c | 19BE5–1A00A | 7 | 1,062 |
@@ -201,13 +202,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/ignite.c (overlay 82) | 6E20C–6E334 | 1 | 297 |
 | src/gears.c (overlay 82) | 6E335–6E9AD | 9 | 1,657 |
 | src/lasers.c (overlay 82) | 6E9AE–6F921 | 16 | 3,956 |
-| **Game code segments, including tables** | | **1,226** | **286,409** |
+| **Game code segments, including tables** | | **1,228** | **286,661** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
 | CM.LIB CVTFAK floating-point format fallback | 0E6B3–0E6D1 | | 31 |
-| **Code segments including overlay and Borland runtimes** | | | **294,629** |
+| **Code segments including overlay and Borland runtimes** | | | **294,881** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -388,7 +389,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Stack alignment and initial stack | 541BC–5423F | | 132 |
 | Borland C0.ASM code | 05400–056A2 | | 675 |
 
-All 3,851 MZ relocation sites and all 3,070 overlay fixups in the partial
+All 3,852 MZ relocation sites and all 3,070 overlay fixups in the partial
 link match. The installed executable has 4,206 MZ relocation sites. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. The totals count only fully linked matches. The preliminary
@@ -408,6 +409,16 @@ The FBOV directory at 0x54240 points to 94 segment records at 0x4A310.
 The mapper parses 34 overlays, 311 stub entries and 3,070 overlay fixups.
 The calls listing shows candidates with a relocated far-call operand.
 It omits near calls and indirect dispatch.
+
+### Segment 1426 is complete
+
+[toggle.c](src/toggle.c) rebuilds the two type 3 widget routines at
+1426:000A–0105. All 252 bytes and the sole relocation at 1426:00C1
+match. The class table at 422B:00D0 dispatches to `toggle_event`,
+which advances one frame per call and releases capture when the animation
+reaches its target. The 14-byte payload holds a WidgetAnim and a selection
+word. The 98 calls to `set_toggle` at 1426:00B1 select an endpoint
+immediately after looking up the widget by ID.
 
 ### Segment 1436 is complete
 
@@ -902,7 +913,7 @@ The edit handler and the goal bar share the [editor state in 44D4](#segment-44d4
 records at 422B:00D0 through 422B:013D with `-zRCLASSES_TEXT -zTFAR_DATA -zS -a1`.
 All 18 pointer relocations match in order.
 The loading and drawing callbacks now resolve to [overlay 50](#segment-452a-is-complete).
-The toggle handler in 1426 remains unrecovered.
+The type 3 callback resolves to [the toggle handler in 1426](#segment-1426-is-complete).
 
 ### Segment 3A7F is complete
 

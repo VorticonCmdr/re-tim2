@@ -42,6 +42,7 @@ UNITS = {
         ('ovrhalt', 0x67bc, 0x67f0),
         ('ovrhp', 0x67f0, 0x67f1),
     ]),
+    7: ('TOGGLE', [('toggle', 0x1966a, 0x19766)]),
     8: ('MAIN', [
         ('main', 0x19766, 0x1a00b),
         ('loop', 0x1a00b, 0x1a43e),
@@ -369,7 +370,6 @@ CODE = {
         '_lock_resource': 0x6bd, '_unlock_resource': 0x6f6, '_set_resource_data': 0x917,
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
-    7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
 }
 BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_path_buffer': 0x66c6, '_state_6716': 0x6716, '_pool_base': 0x6718,

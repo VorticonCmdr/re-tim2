@@ -24,7 +24,6 @@ extern unsigned render_flags;
 extern int original_language;
 extern char *current_language;
 
-int set_toggle(int, int);
 void run_dialog(int *, void (*)(unsigned), int);
 void close_dialog(int, int, WidgetPtr);
 void update_mouse_bounds(int);
