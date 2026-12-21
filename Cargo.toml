@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "rust/tim2-core",
     "rust/tim2-web",
+    "rust/tim2-viewer",
 ]
 
 [profile.release]
