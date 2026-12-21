@@ -609,12 +609,13 @@ impl Tim2Engine {
                         let wx = self.mouse_x - FIELD_LEFT + self.origin_x;
                         let wy = self.mouse_y - FIELD_TOP + self.origin_y;
                         let first = if in_field {
-                            self.world.hit_test(wx, wy).filter(|&hid| {
+                            self.world.hit_test_filtered(wx, wy, 1).filter(|&hid| {
                                 crate::sim::belts_ropes::can_attach_belt(&self.world, hid)
                             })
                         } else {
                             None
                         };
+                        self.selected = None;
                         self.drag = DragMode::ConnectBelt(slot_idx, first);
                         self.status_message = if first.is_some() {
                             "Click second rotating part to complete Belt (ESC to cancel)".into()
@@ -627,9 +628,9 @@ impl Tim2Engine {
                         let wx = self.mouse_x - FIELD_LEFT + self.origin_x;
                         let wy = self.mouse_y - FIELD_TOP + self.origin_y;
                         let first = if in_field {
-                            self.world.hit_test(wx, wy).and_then(|hid| {
+                            self.world.hit_test_filtered(wx, wy, 4).and_then(|hid| {
                                 if self.world.part(hid).map(|p| p.part_type != 7).unwrap_or(false) {
-                                    crate::sim::belts_ropes::free_rope_slot(&self.world, hid)
+                                    crate::sim::belts_ropes::free_rope_slot_at(&self.world, hid, wx, wy)
                                         .map(|slot| (hid, slot))
                                 } else {
                                     None
@@ -638,6 +639,7 @@ impl Tim2Engine {
                         } else {
                             None
                         };
+                        self.selected = None;
                         self.drag = DragMode::ConnectRope {
                             bin_slot: slot_idx,
                             rope_type: rt,
@@ -706,6 +708,28 @@ impl Tim2Engine {
                         }
                     }
                 } else {
+                    // Break overstretched unlocked belts on drop (`src/tools.c:467-480`).
+                    if let Some(bid) = crate::sim::belts_ropes::belt_owner_of(&self.world, id) {
+                        let break_belt = self
+                            .world
+                            .part(bid)
+                            .and_then(|bp| {
+                                if (bp.flags & 0x8000) != 0 {
+                                    return None;
+                                }
+                                let b = bp.belt.as_ref()?;
+                                let p1 = self.world.part(b.first?)?;
+                                let p2 = self.world.part(b.last?)?;
+                                let c1 = (p1.pos.0 + p1.hub.0, p1.pos.1 + p1.hub.1);
+                                let c2 = (p2.pos.0 + p2.hub.0, p2.pos.1 + p2.hub.1);
+                                Some(!crate::sim::belts_ropes::belt_distance_ok(c1, c2))
+                            })
+                            .unwrap_or(false);
+                        if break_belt {
+                            self.world.return_part_to_bin(bid);
+                            self.sound_queue.push(SoundEvent::PlaySfx(3610));
+                        }
+                    }
                     crate::sim::behaviors::reset_all_links(&mut self.world);
                     crate::sim::belts_ropes::update_all_belts_and_ropes(&mut self.world);
                 }
@@ -1440,29 +1464,30 @@ impl Tim2Engine {
                     self.status_message.clear();
                     return;
                 }
-                if let Some(hit_id) = self.world.hit_test(wx, wy) {
+                if let Some(hit_id) = self.world.hit_test_filtered(wx, wy, 1) {
                     if crate::sim::belts_ropes::can_attach_belt(&self.world, hit_id) {
                         if let Some(first_id) = first_opt {
-                            if first_id != hit_id
-                                && crate::sim::belts_ropes::connect_belt(&mut self.world, first_id, hit_id).is_some()
-                            {
-                                if !self.world.workshop_mode {
-                                    if let Some(s) = self.world.bin_slots.get_mut(slot_idx) {
-                                        s.count -= 1;
-                                        if s.count <= 0 {
-                                            self.world.bin_slots.remove(slot_idx);
+                            if first_id != hit_id {
+                                if let Some(bid) = crate::sim::belts_ropes::connect_belt(&mut self.world, first_id, hit_id) {
+                                    if !self.world.workshop_mode {
+                                        if let Some(s) = self.world.bin_slots.get_mut(slot_idx) {
+                                            s.count -= 1;
+                                            if s.count <= 0 {
+                                                self.world.bin_slots.remove(slot_idx);
+                                            }
                                         }
                                     }
+                                    self.h2h.record_bin_pick(bid);
+                                    self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                                    self.drag = DragMode::None;
+                                    self.status_message.clear();
+                                    return;
                                 }
-                                self.sound_queue.push(SoundEvent::PlaySfx(3611));
-                                self.drag = DragMode::None;
-                                self.status_message.clear();
-                                return;
                             }
                         } else {
                             self.drag = DragMode::ConnectBelt(slot_idx, Some(hit_id));
                             self.sound_queue.push(SoundEvent::PlaySfx(3611));
-                            self.status_message = "Click second part to complete Belt".into();
+                            self.status_message = "Click second rotating part to complete Belt (ESC to cancel)".into();
                             return;
                         }
                     }
@@ -1481,11 +1506,23 @@ impl Tim2Engine {
                     self.status_message.clear();
                     return;
                 }
-                if let Some(hit_id) = self.world.hit_test(wx, wy) {
+                if let Some(hit_id) = self.world.hit_test_filtered(wx, wy, 4) {
                     let hit_type = self.world.part(hit_id).map(|p| p.part_type).unwrap_or(0);
                     if let Some((fid, fslot)) = first {
-                        if hit_type == 7 && !pulleys.contains(&hit_id) && hit_id != fid {
-                            if crate::sim::belts_ropes::free_rope_slot(&self.world, hit_id).is_some() {
+                        if hit_type == 7 && pulleys.last() == Some(&hit_id) {
+                            // Clicking the last added pulley again undoes/pops it (`src/tools.c:336-354`).
+                            pulleys.pop();
+                            self.drag = DragMode::ConnectRope {
+                                bin_slot,
+                                rope_type,
+                                first: Some((fid, fslot)),
+                                pulleys,
+                            };
+                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                            self.status_message = "Pulley removed - click Pulley or second part (ESC to cancel)".into();
+                            return;
+                        } else if hit_type == 7 && !pulleys.contains(&hit_id) && hit_id != fid {
+                            if crate::sim::belts_ropes::free_rope_slot_at(&self.world, hit_id, wx, wy).is_some() {
                                 pulleys.push(hit_id);
                                 self.drag = DragMode::ConnectRope {
                                     bin_slot,
@@ -1494,11 +1531,15 @@ impl Tim2Engine {
                                     pulleys,
                                 };
                                 self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                                self.status_message = "Click next Pulley (or same Pulley to undo) or second part".into();
                                 return;
                             }
-                        } else if hit_id != fid {
-                            if let Some(lslot) = crate::sim::belts_ropes::free_rope_slot(&self.world, hit_id) {
-                                if crate::sim::belts_ropes::connect_rope(
+                        } else if hit_id != fid
+                            && hit_type != 7
+                            && !crate::sim::belts_ropes::already_rope_connected(&self.world, fid, hit_id)
+                        {
+                            if let Some(lslot) = crate::sim::belts_ropes::free_rope_slot_at(&self.world, hit_id, wx, wy) {
+                                if let Some(rid) = crate::sim::belts_ropes::connect_rope(
                                     &mut self.world,
                                     rope_type,
                                     fid,
@@ -1506,9 +1547,7 @@ impl Tim2Engine {
                                     &pulleys,
                                     hit_id,
                                     lslot,
-                                )
-                                .is_some()
-                                {
+                                ) {
                                     if !self.world.workshop_mode {
                                         if let Some(s) = self.world.bin_slots.get_mut(bin_slot) {
                                             s.count -= 1;
@@ -1517,6 +1556,7 @@ impl Tim2Engine {
                                             }
                                         }
                                     }
+                                    self.h2h.record_bin_pick(rid);
                                     self.sound_queue.push(SoundEvent::PlaySfx(3611));
                                     self.drag = DragMode::None;
                                     self.status_message.clear();
@@ -1525,7 +1565,7 @@ impl Tim2Engine {
                             }
                         }
                     } else if hit_type != 7 {
-                        if let Some(fslot) = crate::sim::belts_ropes::free_rope_slot(&self.world, hit_id) {
+                        if let Some(fslot) = crate::sim::belts_ropes::free_rope_slot_at(&self.world, hit_id, wx, wy) {
                             self.drag = DragMode::ConnectRope {
                                 bin_slot,
                                 rope_type,
@@ -1533,7 +1573,7 @@ impl Tim2Engine {
                                 pulleys,
                             };
                             self.sound_queue.push(SoundEvent::PlaySfx(3611));
-                            self.status_message = "Click Pulley or second part to attach Rope".into();
+                            self.status_message = "Click Pulley or second part to attach Rope (ESC to cancel)".into();
                             return;
                         }
                     }
@@ -1548,10 +1588,9 @@ impl Tim2Engine {
         if let Some(sel_id) = self.selected {
             if let Some(p) = self.world.part(sel_id).cloned() {
                 if (p.flags & 0x8000) == 0 {
-                    let x1 = p.pos.0 - self.origin_x + FIELD_LEFT;
-                    let y1 = p.pos.1 - self.origin_y + FIELD_TOP;
-                    let w = p.size.0.max(p.default_size.0).max(16);
-                    let h = p.size.1.max(p.default_size.1).max(16);
+                    let (bx, by, w, h) = crate::sim::belts_ropes::part_selection_bounds(&self.world, &p);
+                    let x1 = bx - self.origin_x + FIELD_LEFT;
+                    let y1 = by - self.origin_y + FIELD_TOP;
                     let x2 = x1 + w;
                     let y2 = y1 + h;
                     let xm = x1 + w / 2;
@@ -1561,6 +1600,7 @@ impl Tim2Engine {
                     let can_flip = (p.flags & 0x600) != 0;
                     let can_prog = (p.flags3 & 0x400) != 0;
                     let is_bg = (p.flags3 & 0x1000) != 0;
+                    let (trash_x, trash_y) = ((x1 - 36).max(FIELD_LEFT), (y1 - 36).max(FIELD_TOP));
 
                     // Scenery Z-order handles (`26` Bring Forward top-right, `27` Send Backward bottom-right).
                     if is_bg {
@@ -1598,7 +1638,7 @@ impl Tim2Engine {
                     }
 
                     // Top-left: Trash / return to bin.
-                    if x >= x1 - 36 && x < x1 && y >= y1 - 36 && y < y1 {
+                    if x >= trash_x && x < trash_x + 36 && y >= trash_y && y < trash_y + 36 {
                         self.world.return_part_to_bin(sel_id);
                         self.selected = None;
                         self.sound_queue.push(SoundEvent::PlaySfx(3610));
@@ -1666,6 +1706,19 @@ impl Tim2Engine {
             }
         }
 
+        // Allow selecting unlocked attached Ropes (`10`/`76`) and Belts (`8`) even on locked endpoints (`src/pick.c:82-120`).
+        if let Some(conn_id) = crate::sim::belts_ropes::hit_test_connector(&self.world, wx, wy) {
+            if !self.h2h.can_edit_part(conn_id) {
+                self.status_message = "Turn limit: already edited 1 part this turn! Press END TURN.".into();
+                self.sound_queue.push(SoundEvent::PlaySfx(3620));
+                return;
+            }
+            self.h2h.record_edit_part(conn_id);
+            self.selected = Some(conn_id);
+            self.sound_queue.push(SoundEvent::PlaySfx(3611));
+            return;
+        }
+
         if let Some(hit_id) = self.world.hit_test(wx, wy) {
             let locked = self
                 .world
@@ -1678,22 +1731,6 @@ impl Tim2Engine {
                 self.drag = DragMode::None;
                 self.sound_queue.push(SoundEvent::PlaySfx(3620));
                 return;
-            }
-            // Clicking directly on an unlocked part's belt hub selects the belt (`src/pick.c:82-99`).
-            if let Some(bid) = crate::sim::belts_ropes::belt_owner_of(&self.world, hit_id) {
-                let belt_locked = self.world.part(bid).map(|b| (b.flags & 0x8000) != 0).unwrap_or(true);
-                if !belt_locked {
-                    if let Some(hp) = self.world.part(hit_id) {
-                        let hx = hp.pos.0 + hp.hub.0;
-                        let hy = hp.pos.1 + hp.hub.1;
-                        let r = hp.radius.max(6) + 2;
-                        if (wx - hx).abs() <= r && (wy - hy).abs() <= r {
-                            self.selected = Some(bid);
-                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
-                            return;
-                        }
-                    }
-                }
             }
             if !self.h2h.can_edit_part(hit_id) {
                 self.status_message = "Turn limit: already edited 1 part this turn! Press END TURN.".into();
@@ -2124,62 +2161,153 @@ impl Tim2Engine {
                     }
                 }
                 if let (Some(fid), Some(c1)) = (first_opt, first_hub) {
-                    let valid = self
-                        .world
-                        .hit_test(wx_cur, wy_cur)
-                        .map(|hid| {
-                            hid != *fid
-                                && crate::sim::belts_ropes::can_attach_belt(&self.world, hid)
-                                && self
-                                    .world
-                                    .part(hid)
-                                    .map(|hp| {
-                                        crate::sim::belts_ropes::belt_distance_ok(
-                                            c1,
-                                            (hp.pos.0 + hp.hub.0, hp.pos.1 + hp.hub.1),
-                                        )
-                                    })
-                                    .unwrap_or(false)
-                        })
-                        .unwrap_or(false);
-                    let color = if valid { 10 } else { 12 };
+                    let hovered = self.world.hit_test_filtered(wx_cur, wy_cur, 1).and_then(|hid| {
+                        if hid == *fid || !crate::sim::belts_ropes::can_attach_belt(&self.world, hid) {
+                            return None;
+                        }
+                        let hp = self.world.part(hid)?;
+                        let c2 = (hp.pos.0 + hp.hub.0, hp.pos.1 + hp.hub.1);
+                        if crate::sim::belts_ropes::belt_distance_ok(c1, c2) {
+                            Some(c2)
+                        } else {
+                            None
+                        }
+                    });
+                    let (end_x, end_y, color) = if let Some(c2) = hovered {
+                        let sx = c2.0 - self.origin_x + FIELD_LEFT;
+                        let sy = c2.1 - self.origin_y + FIELD_TOP;
+                        self.fb.draw_rect_outline(sx - 4, sy - 4, 9, 9, 10);
+                        (sx, sy, 10)
+                    } else {
+                        (self.mouse_x, self.mouse_y, 12)
+                    };
                     self.fb.video_line(
                         c1.0 - self.origin_x + FIELD_LEFT,
                         c1.1 - self.origin_y + FIELD_TOP,
-                        self.mouse_x,
-                        self.mouse_y,
+                        end_x,
+                        end_y,
                         color,
                     );
                 }
             }
             DragMode::ConnectRope {
-                first: Some((fid, fslot)),
+                first,
                 pulleys,
                 ..
             } => {
-                let (end_id, end_slot) = if let Some(&pid) = pulleys.last() {
-                    (pid, 0usize)
-                } else {
-                    (*fid, *fslot as usize)
-                };
-                if let Some(ep) = self.world.part(end_id) {
-                    let a = ep.anchors.get(end_slot).copied().unwrap_or((ep.default_size.0 / 2, ep.default_size.1 / 2));
-                    let start = (ep.pos.0 + a.0, ep.pos.1 + a.1);
-                    let valid = self
-                        .world
-                        .hit_test(wx_cur, wy_cur)
-                        .map(|hid| {
-                            hid != *fid
-                                && !pulleys.contains(&hid)
-                                && crate::sim::belts_ropes::free_rope_slot(&self.world, hid).is_some()
-                        })
-                        .unwrap_or(false);
-                    let color = if valid { 10 } else { 12 };
+                // Highlight all valid free rope anchor points (both ends of Teeter-Totters!).
+                for &id in self.world.static_ids.iter().chain(self.world.dynamic_ids.iter()) {
+                    let Some(p) = self.world.part(id) else { continue };
+                    if (p.flags2 & 4) == 0 || (p.flags2 & 0x2000) != 0 || (p.flags3 & 0x4000) != 0 {
+                        continue;
+                    }
+                    let is_bg = (p.flags3 & 0x1000) != 0;
+                    if self.world.workshop_mode {
+                        if self.world.pick_background != is_bg {
+                            continue;
+                        }
+                    } else if is_bg {
+                        continue;
+                    }
+                    if p.part_type == 7 {
+                        if first.is_none() {
+                            continue;
+                        }
+                        let (ax, ay) = crate::sim::belts_ropes::rope_anchor_world_pos(p, 0);
+                        let sx = ax - self.origin_x + FIELD_LEFT;
+                        let sy = ay - self.origin_y + FIELD_TOP;
+                        if pulleys.last() == Some(&id) {
+                            self.fb.draw_rect_outline(sx - 4, sy - 4, 9, 9, 14);
+                        } else if !pulleys.contains(&id) && p.links[0].is_none() && p.links[1].is_none() {
+                            self.fb.draw_rect_outline(sx - 3, sy - 3, 7, 7, 11);
+                        }
+                        continue;
+                    }
+                    if let Some((fid, _)) = first {
+                        if id == *fid || crate::sim::belts_ropes::already_rope_connected(&self.world, *fid, id) {
+                            continue;
+                        }
+                    }
+                    let slots = if crate::sim::belts_ropes::is_two_anchor_part(p) { 2 } else { 1 };
+                    for slot in 0..slots {
+                        if p.ropes[slot].is_none() && p.links[slot].is_none() {
+                            let (ax, ay) = crate::sim::belts_ropes::rope_anchor_world_pos(p, slot);
+                            let sx = ax - self.origin_x + FIELD_LEFT;
+                            let sy = ay - self.origin_y + FIELD_TOP;
+                            self.fb.draw_rect_outline(sx - 3, sy - 3, 7, 7, 11);
+                        }
+                    }
+                }
+
+                // Draw already-routed chain segments (first -> pulleys[0] -> ... -> last_pulley).
+                let mut chain_pts: Vec<(i32, i32)> = Vec::new();
+                if let Some((fid, fslot)) = first {
+                    if let Some(fp) = self.world.part(*fid) {
+                        let fa = crate::sim::belts_ropes::rope_anchor_world_pos(fp, *fslot as usize);
+                        chain_pts.push(fa);
+                        let fsx = fa.0 - self.origin_x + FIELD_LEFT;
+                        let fsy = fa.1 - self.origin_y + FIELD_TOP;
+                        self.fb.draw_rect_outline(fsx - 4, fsy - 4, 9, 9, 14);
+                    }
+                    for &pid in pulleys {
+                        if let Some(pp) = self.world.part(pid) {
+                            chain_pts.push(crate::sim::belts_ropes::rope_anchor_world_pos(pp, 0));
+                        }
+                    }
+                    for win in chain_pts.windows(2) {
+                        self.fb.video_line(
+                            win[0].0 - self.origin_x + FIELD_LEFT,
+                            win[0].1 - self.origin_y + FIELD_TOP,
+                            win[1].0 - self.origin_x + FIELD_LEFT,
+                            win[1].1 - self.origin_y + FIELD_TOP,
+                            14,
+                        );
+                    }
+                }
+
+                // Highlight exact hovered target anchor (snapped to left/right end on Teeter-Totters).
+                let target_opt = self.world.hit_test_filtered(wx_cur, wy_cur, 4).and_then(|hid| {
+                    let hp = self.world.part(hid)?;
+                    if let Some((fid, _)) = first {
+                        if hp.part_type == 7 {
+                            if pulleys.last() == Some(&hid) {
+                                return Some((crate::sim::belts_ropes::rope_anchor_world_pos(hp, 0), true));
+                            }
+                            if !pulleys.contains(&hid) && hid != *fid && hp.links[0].is_none() && hp.links[1].is_none() {
+                                return Some((crate::sim::belts_ropes::rope_anchor_world_pos(hp, 0), false));
+                            }
+                            return None;
+                        }
+                        if hid == *fid || crate::sim::belts_ropes::already_rope_connected(&self.world, *fid, hid) {
+                            return None;
+                        }
+                        let slot = crate::sim::belts_ropes::free_rope_slot_at(&self.world, hid, wx_cur, wy_cur)?;
+                        Some((crate::sim::belts_ropes::rope_anchor_world_pos(hp, slot as usize), false))
+                    } else if hp.part_type != 7 {
+                        let slot = crate::sim::belts_ropes::free_rope_slot_at(&self.world, hid, wx_cur, wy_cur)?;
+                        Some((crate::sim::belts_ropes::rope_anchor_world_pos(hp, slot as usize), false))
+                    } else {
+                        None
+                    }
+                });
+                if let Some((pt, is_undo)) = target_opt {
+                    let sx = pt.0 - self.origin_x + FIELD_LEFT;
+                    let sy = pt.1 - self.origin_y + FIELD_TOP;
+                    let col = if is_undo { 14 } else { 10 };
+                    self.fb.draw_rect_outline(sx - 5, sy - 5, 11, 11, col);
+                    self.fb.draw_rect_outline(sx - 3, sy - 3, 7, 7, col);
+                }
+                if let Some(&start) = chain_pts.last() {
+                    let (end_x, end_y, color) = if let Some((pt, is_undo)) = target_opt {
+                        (pt.0 - self.origin_x + FIELD_LEFT, pt.1 - self.origin_y + FIELD_TOP, if is_undo { 14 } else { 10 })
+                    } else {
+                        (self.mouse_x, self.mouse_y, 12)
+                    };
                     self.fb.video_line(
                         start.0 - self.origin_x + FIELD_LEFT,
                         start.1 - self.origin_y + FIELD_TOP,
-                        self.mouse_x,
-                        self.mouse_y,
+                        end_x,
+                        end_y,
                         color,
                     );
                 }
@@ -2206,10 +2334,9 @@ impl Tim2Engine {
             if !self.world.running {
                 if let Some(p) = self.world.part(sel_id).cloned() {
                     if (p.flags & 0x8000) == 0 {
-                        let sx = p.pos.0 - self.origin_x + FIELD_LEFT;
-                        let sy = p.pos.1 - self.origin_y + FIELD_TOP;
-                        let sw = p.size.0.max(p.default_size.0).max(8);
-                        let sh = p.size.1.max(p.default_size.1).max(8);
+                        let (bx, by, sw, sh) = crate::sim::belts_ropes::part_selection_bounds(&self.world, &p);
+                        let sx = bx - self.origin_x + FIELD_LEFT;
+                        let sy = by - self.origin_y + FIELD_TOP;
                         self.fb.draw_marching_border(sx, sy, sw, sh, self.tick_count as i32, 0);
                         self.draw_edit_handles(&p);
                     }
@@ -2435,7 +2562,10 @@ impl Tim2Engine {
 
             let body = if self.show_hints && !self.world.hints.is_empty() {
                 format!("HINT: {}", self.world.hints[0].text)
-            } else if !self.status_message.is_empty() && self.world.workshop_mode {
+            } else if !self.status_message.is_empty()
+                && (self.world.workshop_mode
+                    || matches!(self.drag, DragMode::ConnectBelt(..) | DragMode::ConnectRope { .. }))
+            {
                 self.status_message.clone()
             } else {
                 self.world.goal_text.clone()
@@ -2586,10 +2716,9 @@ impl Tim2Engine {
     }
 
     fn draw_edit_handles(&mut self, p: &crate::sim::Part) {
-        let x1 = p.pos.0 - self.origin_x + FIELD_LEFT;
-        let y1 = p.pos.1 - self.origin_y + FIELD_TOP;
-        let w = p.size.0.max(p.default_size.0).max(16);
-        let h = p.size.1.max(p.default_size.1).max(16);
+        let (bx, by, w, h) = crate::sim::belts_ropes::part_selection_bounds(&self.world, p);
+        let x1 = bx - self.origin_x + FIELD_LEFT;
+        let y1 = by - self.origin_y + FIELD_TOP;
         let x2 = x1 + w;
         let y2 = y1 + h;
         let xm = x1 + (w - 36) / 2;
@@ -2600,6 +2729,7 @@ impl Tim2Engine {
         let can_prog = (p.flags3 & 0x400) != 0;
         let is_bg = (p.flags3 & 0x1000) != 0;
         let is_editing = self.is_editing_mode();
+        let (trash_x, trash_y) = ((x1 - 36).max(FIELD_LEFT), (y1 - 36).max(FIELD_TOP));
         let handles_anm = self.assets.ui_anims.get("HANDLES.ANM");
 
         let mut draw_tag = |tag: i32, hx: i32, hy: i32, fallback: &str, color: u8| {
@@ -2615,7 +2745,7 @@ impl Tim2Engine {
         };
 
         // Top-left: Trash (`2`).
-        draw_tag(2, x1 - 36, y1 - 36, "X", 4);
+        draw_tag(2, trash_x, trash_y, "X", 4);
         if is_bg {
             // Scenery Z-order handles: Bring Forward (`26`, top-right), Send Backward (`27`, bottom-right).
             draw_tag(26, x2, y1 - 36, "F+", 10);

@@ -970,21 +970,67 @@ impl SimWorld {
                 super::behaviors::reset_part_behavior(self, oid);
             }
         }
+        // Clean up Belt (`8`) endpoint flags when removing a belt directly.
+        if p.part_type == BELT {
+            if let Some(b) = &p.belt {
+                for ep_id in [b.first, b.last].into_iter().flatten() {
+                    if let Some(ep) = self.part_mut(ep_id) {
+                        ep.flags2 &= !2;
+                        ep.saved_flags2 = ep.flags2;
+                    }
+                }
+            }
+        }
+        // Clean up Rope (`10`/`76`) references on all endpoints and pulleys when removing a rope directly.
+        if matches!(p.part_type, ROPE | 76) {
+            for other in &mut self.parts {
+                if other.part_type == 7 && other.ropes[1].as_ref().map(|r| r.owner) == Some(id) {
+                    other.ropes[0] = None;
+                    other.ropes[1] = None;
+                    other.links[0] = None;
+                    other.links[1] = None;
+                    other.links[2] = None;
+                    other.links[3] = None;
+                    other.frame = 0;
+                    other.saved_frame = 0;
+                    continue;
+                }
+                for s in 0..2 {
+                    if other.ropes[s].as_ref().map(|r| r.owner) == Some(id) {
+                        other.ropes[s] = None;
+                        other.links[s] = None;
+                        other.links[s + 2] = None;
+                    }
+                }
+            }
+        }
         // Detach any belt or rope referencing this part (and remove orphaned belt/rope owners).
         let mut orphan_connectors: Vec<PartId> = Vec::new();
-        for other in &mut self.parts {
+        if p.part_type == 7 {
+            if let Some(r) = &p.ropes[1] {
+                if r.owner != id && !orphan_connectors.contains(&r.owner) {
+                    orphan_connectors.push(r.owner);
+                }
+            }
+        }
+        for other in &self.parts {
             if other.part_type == BELT {
-                if let Some(b) = &mut other.belt {
-                    if b.first == Some(id) || b.last == Some(id) {
+                if let Some(b) = &other.belt {
+                    if (b.first == Some(id) || b.last == Some(id)) && !orphan_connectors.contains(&other.id) {
                         orphan_connectors.push(other.id);
                     }
                 }
             } else if matches!(other.part_type, ROPE | 76) {
-                if let Some(r) = &mut other.ropes[0] {
-                    if r.first == Some(id) || r.last == Some(id) {
+                if let Some(r) = &other.ropes[0] {
+                    if (r.first == Some(id) || r.last == Some(id)) && !orphan_connectors.contains(&other.id) {
                         orphan_connectors.push(other.id);
                     }
                 }
+            }
+        }
+        for other in &mut self.parts {
+            if orphan_connectors.contains(&other.id) {
+                continue;
             }
             if let Some(b) = &mut other.belt {
                 if b.first == Some(id) { b.first = None; }
@@ -998,7 +1044,7 @@ impl SimWorld {
                 if *l == Some(id) { *l = None; }
             }
         }
-        // Restore belt-attached flag on endpoints of orphaned belts.
+        // Recursively return orphaned belts/ropes (clears endpoint flags, slots, and pulleys).
         for cid in orphan_connectors {
             if cid != id && self.part(cid).is_some() {
                 self.return_part_to_bin(cid);
@@ -1571,6 +1617,76 @@ impl SimWorld {
             }
         }
         None
+    }
+
+    /// Hit-test visible parts matching `flags2_mask` (`4` for ropes, `1` for belts).
+    /// Ported from `src/pick.c:57-58` (`pick_filter`), with a `±10 px` anchor/hub fallback so
+    /// rope/belt endpoints remain easy to click even behind overlapping balls.
+    pub fn hit_test_filtered(&self, wx: i32, wy: i32, flags2_mask: u16) -> Option<PartId> {
+        let eligible = |p: &Part| -> bool {
+            if (p.flags2 & 0x2000) != 0 || (p.flags3 & 0x4000) != 0 {
+                return false;
+            }
+            if matches!(p.part_type, 8 | 10 | 76) || (p.flags2 & flags2_mask) == 0 {
+                return false;
+            }
+            let is_bg = (p.flags3 & 0x1000) != 0;
+            if self.workshop_mode {
+                if self.pick_background != is_bg {
+                    return false;
+                }
+            } else if is_bg {
+                return false;
+            }
+            true
+        };
+        // Pass 1: exact bounding box match (dynamic parts first, matching z-order).
+        for &id in self.dynamic_ids.iter().rev().chain(self.static_ids.iter().rev()) {
+            if let Some(p) = self.part(id) {
+                if !eligible(p) {
+                    continue;
+                }
+                let (x0, y0, x1, y1) = p.bounds();
+                if wx >= x0 && wx <= x1 && wy >= y0 && wy <= y1 {
+                    return Some(id);
+                }
+            }
+        }
+        // Pass 2: anchor / hub proximity fallback within +-10 px.
+        let mut best: Option<(i32, PartId)> = None;
+        for &id in self.dynamic_ids.iter().rev().chain(self.static_ids.iter().rev()) {
+            let Some(p) = self.part(id) else { continue };
+            if !eligible(p) {
+                continue;
+            }
+            if (flags2_mask & 4) != 0 {
+                let slots = if super::belts_ropes::is_two_anchor_part(p) { 2 } else { 1 };
+                for s in 0..slots {
+                    let (ax, ay) = super::belts_ropes::rope_anchor_world_pos(p, s);
+                    let dx = (wx - ax).abs();
+                    let dy = (wy - ay).abs();
+                    if dx <= 10 && dy <= 10 {
+                        let d = dx + dy;
+                        if best.map(|(bd, _)| d < bd).unwrap_or(true) {
+                            best = Some((d, id));
+                        }
+                    }
+                }
+            } else if (flags2_mask & 1) != 0 {
+                let hx = p.pos.0 + p.hub.0;
+                let hy = p.pos.1 + p.hub.1;
+                let r = p.radius.max(8) + 4;
+                let dx = (wx - hx).abs();
+                let dy = (wy - hy).abs();
+                if dx <= r && dy <= r {
+                    let d = dx + dy;
+                    if best.map(|(bd, _)| d < bd).unwrap_or(true) {
+                        best = Some((d, id));
+                    }
+                }
+            }
+        }
+        best.map(|(_, id)| id)
     }
 
     /// Export current world into a DOS-compatible `.LEV` v`0x0113` `LevelData`

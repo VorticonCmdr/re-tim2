@@ -1340,4 +1340,154 @@ mod tests {
         assert!(engine.world.flip_part(pipe47, 15, &engine.assets.part_anims));
         assert_eq!(engine.world.part(pipe47).unwrap().frame, 0);
     }
+
+    #[test]
+    fn test_teeter_totter_both_ends_and_connector_ux() {
+        use super::game::engine::{FIELD_LEFT, FIELD_TOP};
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::{
+            already_rope_connected, can_attach_belt, connect_belt, connect_rope,
+            free_rope_slot_at, hit_test_connector, part_selection_bounds, rope_anchor_world_pos,
+            rope_segments,
+        };
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.start_workshop();
+
+        // 1. Both ends of Teeter-Totter (`3` and `139`) selectable independently by cursor position.
+        for ptype in [3u16, 139u16] {
+            let tt = engine.world.spawn_created_part(ptype, 200, 220, Some(true));
+            engine.world.reset_part(tt, &engine.assets.part_anims);
+            let a0 = rope_anchor_world_pos(engine.world.part(tt).unwrap(), 0);
+            let a1 = rope_anchor_world_pos(engine.world.part(tt).unwrap(), 1);
+            assert_ne!(a0, a1, "teeter-totter anchors must be distinct");
+            assert_eq!(free_rope_slot_at(&engine.world, tt, a1.0, a1.1), Some(1), "clicking right end must pick slot 1 even when slot 0 is free");
+            assert_eq!(free_rope_slot_at(&engine.world, tt, a0.0, a0.1), Some(0), "clicking left end must pick slot 0");
+
+            let cleat_r = engine.world.spawn_created_part(23, 280, 120, Some(true));
+            let cleat_l = engine.world.spawn_created_part(23, 190, 120, Some(true));
+            engine.world.reset_part(cleat_r, &engine.assets.part_anims);
+            engine.world.reset_part(cleat_l, &engine.assets.part_anims);
+
+            // Connect Rope A to slot 1 (right end) FIRST.
+            let r1 = connect_rope(&mut engine.world, 10, tt, 1, &[], cleat_r, 0).expect("rope right");
+            let r1_state = engine.world.part(r1).unwrap().ropes[0].as_ref().unwrap();
+            assert_eq!(r1_state.first_slot, 1);
+            let segs1 = rope_segments(&engine.world, r1);
+            assert_eq!(segs1[0].0, a1, "rope must visibly attach to right anchor a1");
+
+            // Clicking right end again must return None (occupied), while left end returns Some(0).
+            assert_eq!(free_rope_slot_at(&engine.world, tt, a1.0, a1.1), None);
+            assert_eq!(free_rope_slot_at(&engine.world, tt, a0.0, a0.1), Some(0));
+
+            // Duplicate rope between same two parts must be rejected.
+            assert!(already_rope_connected(&engine.world, tt, cleat_r));
+            assert!(connect_rope(&mut engine.world, 10, tt, 0, &[], cleat_r, 0).is_none());
+
+            // Connect Rope B to slot 0 (left end) on the SAME teeter-totter to a different part.
+            let r2 = connect_rope(&mut engine.world, 10, cleat_l, 0, &[], tt, 0).expect("rope left");
+            let segs2 = rope_segments(&engine.world, r2);
+            assert_eq!(segs2[0].1, a0, "second rope must visibly attach to left anchor a0");
+            assert_eq!(free_rope_slot_at(&engine.world, tt, a0.0, a0.1), None);
+            assert_eq!(free_rope_slot_at(&engine.world, tt, a1.0, a1.1), None);
+
+            // 2. Filtered hit-test passes through overlapping Bowling Ball (`0`).
+            let ball = engine.world.spawn_created_part(0, a0.0 - 8, a0.1 - 8, Some(false));
+            assert_eq!(engine.world.hit_test(a0.0, a0.1), Some(ball), "plain hit_test hits ball on top");
+            assert_eq!(engine.world.hit_test_filtered(a0.0, a0.1, 4), Some(tt), "rope-filtered hit_test hits teeter-totter underneath ball");
+
+            // 3. Selecting & deleting unlocked rope works even when endpoint part is locked.
+            if let Some(p) = engine.world.part_mut(tt) {
+                p.flags |= 0x8000;
+            }
+            assert_eq!(hit_test_connector(&engine.world, a1.0, a1.1), Some(r1), "unlocked rope must remain selectable at locked endpoint knot");
+            let (bx, by, bw, bh) = part_selection_bounds(&engine.world, engine.world.part(r1).unwrap());
+            assert!(bx > 0 && by > 0 && bw == 16 && bh == 14, "rope selection bounds must center on knot, got ({bx},{by},{bw},{bh})");
+
+            // Delete Rope A and confirm BOTH endpoints release their slots cleanly.
+            engine.world.return_part_to_bin(r1);
+            if let Some(p) = engine.world.part_mut(tt) {
+                p.flags &= !0x8000;
+            }
+            assert_eq!(free_rope_slot_at(&engine.world, tt, a1.0, a1.1), Some(1), "slot 1 must be free after deleting rope");
+            assert_eq!(free_rope_slot_at(&engine.world, cleat_r, 294, 127), Some(0), "cleat_r slot 0 must be free after deleting rope");
+
+            engine.world.return_part_to_bin(r2);
+            engine.world.return_part_to_bin(ball);
+            engine.world.return_part_to_bin(cleat_l);
+            engine.world.return_part_to_bin(cleat_r);
+            engine.world.return_part_to_bin(tt);
+        }
+
+        // 4. Belt selection bounds + deleting Belt clears `flags2 & 2` on both endpoints.
+        let g1 = engine.world.spawn_created_part(14, 160, 200, Some(true));
+        let g2 = engine.world.spawn_created_part(14, 240, 200, Some(true));
+        let bid = connect_belt(&mut engine.world, g1, g2).expect("belt");
+        let (bbx, bby, bbw, bbh) = part_selection_bounds(&engine.world, engine.world.part(bid).unwrap());
+        assert!(bbx > 0 && bby > 0 && bbw >= 16 && bbh >= 16, "belt selection bounds must center on hub, got ({bbx},{bby},{bbw},{bbh})");
+        assert!(!can_attach_belt(&engine.world, g1));
+        assert!((engine.world.part(g1).unwrap().flags2 & 2) != 0);
+        engine.world.return_part_to_bin(bid);
+        assert!(can_attach_belt(&engine.world, g1) && can_attach_belt(&engine.world, g2));
+        assert_eq!(engine.world.part(g1).unwrap().flags2 & 2, 0);
+        assert_eq!(engine.world.part(g2).unwrap().flags2 & 2, 0);
+
+        // 5. Interactive ConnectRope on Puzzle #4 via real mouse clicks: bin rope -> right end -> pulley -> undo pulley -> pulley -> cleat.
+        engine.load_puzzle(3, true).expect("load TLEV4.LEV");
+        engine.puzzle_splash_ticks = 0;
+        let rope_slot = engine
+            .world
+            .bin_slots
+            .iter()
+            .position(|s| s.part_type == 10)
+            .expect("TLEV4 bin should contain rope (10)");
+        let rope_count_before = engine.world.bin_slots[rope_slot].count;
+        let tt_id = engine.world.spawn_created_part(3, 200, 200, Some(true));
+        let pulley_id = engine.world.spawn_created_part(7, 320, 120, Some(true));
+        let cleat_id = engine.world.spawn_created_part(23, 380, 200, Some(true));
+        engine.world.reset_part(tt_id, &engine.assets.part_anims);
+        engine.world.reset_part(pulley_id, &engine.assets.part_anims);
+        engine.world.reset_part(cleat_id, &engine.assets.part_anims);
+        let tt_a1 = rope_anchor_world_pos(engine.world.part(tt_id).unwrap(), 1);
+        let pul_c = rope_anchor_world_pos(engine.world.part(pulley_id).unwrap(), 0);
+        let cl_a0 = rope_anchor_world_pos(engine.world.part(cleat_id).unwrap(), 0);
+        let ox = engine.origin_x;
+        let oy = engine.origin_y;
+        let to_screen = |pt: (i32, i32)| (pt.0 + FIELD_LEFT - ox, pt.1 + FIELD_TOP - oy);
+
+        // Scroll bin so rope_slot is visible and click it.
+        engine.bin_scroll = rope_slot;
+        engine.on_mouse_down(600, 90, false);
+        engine.on_mouse_up(600, 90);
+        let s_tt1 = to_screen(tt_a1);
+        let s_pul = to_screen(pul_c);
+        let s_cl = to_screen(cl_a0);
+        engine.on_mouse_down(s_tt1.0, s_tt1.1, false);
+        engine.on_mouse_up(s_tt1.0, s_tt1.1);
+        // Click pulley to add, click again to undo, click again to re-add, then finish on cleat.
+        engine.on_mouse_down(s_pul.0, s_pul.1, false);
+        engine.on_mouse_up(s_pul.0, s_pul.1);
+        engine.on_mouse_down(s_pul.0, s_pul.1, false);
+        engine.on_mouse_up(s_pul.0, s_pul.1);
+        engine.on_mouse_down(s_pul.0, s_pul.1, false);
+        engine.on_mouse_up(s_pul.0, s_pul.1);
+        engine.on_mouse_down(s_cl.0, s_cl.1, false);
+        engine.on_mouse_up(s_cl.0, s_cl.1);
+
+        assert!(engine.world.part(tt_id).unwrap().ropes[1].is_some(), "teeter-totter slot 1 must have the new rope");
+        assert!(engine.world.part(tt_id).unwrap().ropes[0].is_none(), "teeter-totter slot 0 must stay free");
+        assert!(engine.world.part(pulley_id).unwrap().ropes[1].is_some(), "pulley must hold rope ref");
+        let new_count = engine
+            .world
+            .bin_slots
+            .iter()
+            .find(|s| s.part_type == 10)
+            .map(|s| s.count)
+            .unwrap_or(0);
+        assert_eq!(new_count, rope_count_before - 1, "bin rope count must decrement by 1");
+
+        // Deleting the pulley must cleanly orphan & remove the rope and free both endpoints!
+        engine.world.return_part_to_bin(pulley_id);
+        assert!(engine.world.part(tt_id).unwrap().ropes[1].is_none(), "deleting pulley must free teeter-totter slot 1");
+        assert!(engine.world.part(cleat_id).unwrap().ropes[0].is_none(), "deleting pulley must free cleat slot 0");
+    }
 }

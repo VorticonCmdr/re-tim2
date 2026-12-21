@@ -1,4 +1,4 @@
-use super::part::{BeltState, PartId, RopeState};
+use super::part::{BeltState, Part, PartId, RopeState};
 use super::trig::vector_angle;
 use super::world::SimWorld;
 
@@ -67,6 +67,55 @@ pub fn can_attach_belt(world: &SimWorld, id: PartId) -> bool {
     belt_partner(world, id).is_none()
 }
 
+/// Return the world-space rope anchor point for `p` at `slot`.
+/// Unattached pulleys (`type == 7`) have zeroed anchors, so return their visual center.
+pub fn rope_anchor_world_pos(p: &Part, slot: usize) -> (i32, i32) {
+    if p.part_type == 7 && p.links[0].is_none() && p.links[1].is_none() {
+        let w = p.size.0.max(p.default_size.0).max(16);
+        let h = p.size.1.max(p.default_size.1).max(16);
+        (p.pos.0 + w / 2, p.pos.1 + h / 2)
+    } else {
+        let a = p.anchors.get(slot.min(1)).copied().unwrap_or((0, 0));
+        (p.pos.0 + a.0, p.pos.1 + a.1)
+    }
+}
+
+/// Check if a part has two independent rope anchors (`flags2 & 8`, e.g., teeter-totters `3`/`139`).
+pub fn is_two_anchor_part(p: &Part) -> bool {
+    (p.flags2 & 8) != 0 || matches!(p.part_type, 3 | 139)
+}
+
+/// Check if a part can accept a new rope connection (`flags2 & 4`) at the anchor nearest `(wx, wy)`.
+/// Ported from `src/pick.c:pick_anchor`.
+pub fn free_rope_slot_at(world: &SimWorld, id: PartId, wx: i32, wy: i32) -> Option<u8> {
+    let p = world.part(id)?;
+    if (p.flags2 & 4) == 0 || (p.flags2 & 0x2000) != 0 {
+        return None;
+    }
+    if p.part_type == 7 {
+        if p.links[0].is_none() && p.links[1].is_none() {
+            Some(0)
+        } else {
+            None
+        }
+    } else if is_two_anchor_part(p) {
+        let a0 = rope_anchor_world_pos(p, 0);
+        let a1 = rope_anchor_world_pos(p, 1);
+        let d0 = (wx - a0.0).abs() + (wy - a0.1).abs();
+        let d1 = (wx - a1.0).abs() + (wy - a1.1).abs();
+        let slot = if d0 <= d1 { 0usize } else { 1usize };
+        if p.ropes[slot].is_none() && p.links[slot].is_none() {
+            Some(slot as u8)
+        } else {
+            None
+        }
+    } else if p.ropes[0].is_none() && p.links[0].is_none() {
+        Some(0)
+    } else {
+        None
+    }
+}
+
 /// Check if a part can accept a new rope connection (`flags2 & 4`), returning a free slot.
 pub fn free_rope_slot(world: &SimWorld, id: PartId) -> Option<u8> {
     let p = world.part(id)?;
@@ -74,7 +123,7 @@ pub fn free_rope_slot(world: &SimWorld, id: PartId) -> Option<u8> {
         return None;
     }
     // Single-anchor parts vs two-anchor parts (`3`/`139` teeter-totters, `7` pulley).
-    if matches!(p.part_type, 3 | 139) {
+    if is_two_anchor_part(p) {
         if p.ropes[0].is_none() && p.links[0].is_none() {
             return Some(0);
         }
@@ -93,6 +142,93 @@ pub fn free_rope_slot(world: &SimWorld, id: PartId) -> Option<u8> {
     } else {
         None
     }
+}
+
+/// Returns `true` if parts `a` and `b` already have a rope connecting them directly (`src/tools.c:355-358`).
+pub fn already_rope_connected(world: &SimWorld, a: PartId, b: PartId) -> bool {
+    let Some(pa) = world.part(a) else {
+        return false;
+    };
+    for r in pa.ropes.iter().flatten() {
+        if (r.first == Some(a) && r.last == Some(b)) || (r.first == Some(b) && r.last == Some(a)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Hit-test unlocked attached Ropes (`10`/`76`, by knot) and Belts (`8`, by hub).
+/// Intentionally works even when the endpoint part itself is locked (`flags & 0x8000`).
+/// Ported from `src/pick.c:82-120`.
+pub fn hit_test_connector(world: &SimWorld, wx: i32, wy: i32) -> Option<PartId> {
+    for &cid in world.static_ids.iter().rev() {
+        let Some(cp) = world.part(cid) else { continue };
+        if (cp.flags & 0x8000) != 0 || (cp.flags2 & 0x2000) != 0 {
+            continue;
+        }
+        if matches!(cp.part_type, 10 | 76) {
+            if let Some(r) = &cp.ropes[0] {
+                for (end_opt, slot) in [(r.first, r.first_slot as usize), (r.last, r.last_slot as usize)] {
+                    if let Some(eid) = end_opt {
+                        if let Some(ep) = world.part(eid) {
+                            let (kx, ky) = rope_anchor_world_pos(ep, slot);
+                            if (wx - kx).abs() <= 10 && (wy - ky).abs() <= 10 {
+                                return Some(cid);
+                            }
+                        }
+                    }
+                }
+            }
+        } else if cp.part_type == 8 {
+            if let Some(b) = &cp.belt {
+                for end_opt in [b.first, b.last] {
+                    if let Some(eid) = end_opt {
+                        if let Some(ep) = world.part(eid) {
+                            let hx = ep.pos.0 + ep.hub.0;
+                            let hy = ep.pos.1 + ep.hub.1;
+                            let rad = ep.radius.max(6) + 2;
+                            if (wx - hx).abs() <= rad && (wy - hy).abs() <= rad {
+                                return Some(cid);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Return world-space selection bounds `(x, y, w, h)` for any part, including Belts (`8`) and Ropes (`10`/`76`).
+/// Ported from `src/edit.c:116-150` (`part_bounds`).
+pub fn part_selection_bounds(world: &SimWorld, p: &Part) -> (i32, i32, i32, i32) {
+    if p.part_type == 8 {
+        if let Some(b) = &p.belt {
+            if let Some(ep) = b.first.or(b.last).and_then(|eid| world.part(eid)) {
+                let r = ep.radius.max(8);
+                return (ep.pos.0 + ep.hub.0 - r, ep.pos.1 + ep.hub.1 - r, r * 2, r * 2);
+            }
+        }
+    } else if matches!(p.part_type, 10 | 76) {
+        if let Some(r) = &p.ropes[0] {
+            let end_info = r
+                .first
+                .map(|id| (id, r.first_slot as usize))
+                .or_else(|| r.last.map(|id| (id, r.last_slot as usize)));
+            if let Some((eid, slot)) = end_info {
+                if let Some(ep) = world.part(eid) {
+                    let (ax, ay) = rope_anchor_world_pos(ep, slot);
+                    return (ax - 8, ay - 7, 16, 14);
+                }
+            }
+        }
+    }
+    (
+        p.pos.0,
+        p.pos.1,
+        p.size.0.max(p.default_size.0).max(16),
+        p.size.1.max(p.default_size.1).max(16),
+    )
 }
 
 /// Create and attach a Belt (`8`) between two belt-capable parts.
@@ -135,7 +271,7 @@ pub fn connect_rope(
     last_id: PartId,
     last_slot: u8,
 ) -> Option<PartId> {
-    if first_id == last_id {
+    if first_id == last_id || already_rope_connected(world, first_id, last_id) {
         return None;
     }
     let rid = world.spawn_created_part(rope_type, -1, -1, Some(true));
@@ -623,18 +759,19 @@ pub fn update_rope_endpoints(world: &mut SimWorld, rope_id: PartId) {
     } else {
         approx_len(p1, p2)
     };
-    let length = if saved_len == 0 { total_dist } else { saved_len };
-    let slack = (length - total_dist).max(0) / 3;
+    let running = world.running;
+    let length = if !running || saved_len == 0 { total_dist } else { saved_len };
+    let slack = if !running { 0 } else { (length - total_dist).max(0) / 3 };
     if let Some(r) = world.part_mut(rope_id).and_then(|p| p.ropes[0].as_mut()) {
         r.ends = [p1, p2];
         r.length = length;
         r.slack = slack;
     }
     if let Some(rp) = world.part_mut(rope_id) {
-        if rp.span_a[0] == 0 && !segs.is_empty() {
+        if (!running || rp.span_a[0] == 0) && !segs.is_empty() {
             rp.span_a[0] = approx_len(segs[0].0, segs[0].1);
         }
-        if rp.span_b[0] == 0 && !segs.is_empty() {
+        if (!running || rp.span_b[0] == 0) && !segs.is_empty() {
             let last = segs[segs.len() - 1];
             rp.span_b[0] = approx_len(last.0, last.1);
         }

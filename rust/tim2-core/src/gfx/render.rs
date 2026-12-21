@@ -90,10 +90,9 @@ pub fn render_world(
     if let Some(sel_id) = selected {
         if let Some(p) = world.part(sel_id) {
             if (p.flags & 0x8000) == 0 {
-                let x = p.pos.0 - origin_x;
-                let y = p.pos.1 - origin_y;
-                let w = p.size.0.max(p.default_size.0).max(8);
-                let h = p.size.1.max(p.default_size.1).max(8);
+                let (bx, by, w, h) = crate::sim::belts_ropes::part_selection_bounds(world, p);
+                let x = bx - origin_x;
+                let y = by - origin_y;
                 if invalid_selected {
                     fb.video_line(x, y + 1, x + w - 1, y + h - 1, 0);
                     fb.video_line(x, y + h - 1, x + w - 1, y + 1, 0);
