@@ -5,8 +5,6 @@
 
 extern int quit_requested, timer_paused;
 void shutdown(int);
-int cd_state(int);
-void cd_015c(int);
 int show_cursor(int);
 void hide_cursor(void);
 
@@ -31,7 +29,7 @@ void finish_frame(int update)
     }
     process_sounds();
     paint_goal_bar();
-    cd_015c(0);
+    update_cd(0);
     if (!modal_a && !modal_b && modifiers == 1 &&
         (key_code == 16 || key_code == 22)) {
         timer_paused = 1;

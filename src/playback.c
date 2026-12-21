@@ -6,10 +6,6 @@ int enqueue_sound(unsigned, unsigned, int, int);
 int driver_play(unsigned);
 int driver_position(unsigned);
 void driver_volume(int);
-int cd_play(unsigned);
-void cd_pause(void);
-void cd_015c(int);
-int cd_busy(void);
 
 int play_sound(unsigned id, unsigned priority, int restart, int load)
 {
@@ -109,7 +105,7 @@ int sound_enabled(unsigned id, int value)
             if (!value) driver_stop(-1);
             else if (old != music_on && music_id) driver_play(music_id);
             if (!value) cd_pause();
-            else cd_015c(0);
+            else update_cd(0);
         }
         break;
     }

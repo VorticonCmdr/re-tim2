@@ -9,7 +9,6 @@
 
 extern void far *black_palette;
 
-void cd_pause(void);
 int split_screen(int);
 int read_screen(int);
 int load_animation(char *);

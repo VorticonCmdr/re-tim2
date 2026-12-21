@@ -14,6 +14,21 @@ int sound_state(unsigned, int);
 int queue_enabled(int);
 void process_sounds(void);
 
+typedef struct CDTrack {
+    int id, track;
+} CDTrack;
+
+extern CDTrack cd_tracks[];
+extern int cd_mode;
+void init_cd(int, int);
+void stop_cd(void);
+char cd_drive(void);
+int cd_play(int);
+void cd_pause(void);
+int cd_state(int);
+void update_cd(int);
+int cd_busy(void);
+
 int start_stream(unsigned);
 void close_stream(void);
 void reset_stream(void);

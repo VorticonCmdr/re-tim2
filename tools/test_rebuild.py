@@ -37,6 +37,8 @@ class LayoutTests(unittest.TestCase):
     def test_complete_segments(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         for index, bounds, expected in [
+            (2, (0x0a83, 1, 0x2f5), (756, 10)),
+            (3, (0x0ab2, 5, 0x2b6), (689, 0)),
             (7, (0x1426, 10, 0x106), (252, 1)),
             (8, (0x1436, 6, 0x12c2), (4796, 182)),
             (9, (0x1562, 2, 0x4cf7), (19701, 181)),
@@ -98,6 +100,43 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(len(entries), count)
         self.assertEqual(entries.keys(), prologues)
         return entries
+
+    def test_cd_audio(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        self.assertEqual(self.check_function_map(2, 8), {
+            1: 'INIT_CD', 0x0e: 'STOP_CD', 0x18: 'CD_DRIVE', 0x22: 'CD_PLAY',
+            0x106: 'CD_PAUSE', 0x11d: 'CD_STATE', 0x15c: 'UPDATE_CD', 0x2cb: 'CD_BUSY',
+        })
+        symbols = self.map_entries(83)
+        ds = base + self.image.segments[83].base
+        self.assertEqual(symbols[0x1b2], 'CD_TRACKS')
+        self.assertEqual(symbols[0x212], 'CD_MODE')
+        self.assertEqual(word(linked, ds+0x212), 1)
+        pairs = [unpack_from('<HH', linked, ds+p) for p in range(0x1b2, 0x212, 4)]
+        self.assertEqual(pairs[-1], (0, 0))
+        self.assertEqual([track for _, track in pairs[:19]], list(range(2, 21)))
+        self.assertEqual(pairs[19:-1], [(1008, 12), (1009, 17), (1010, 7), (1023, 15)])
+        self.assertEqual([symbols[p] for p in range(0x61f0, 0x61fa, 2)],
+                         ['CD_CURRENT', 'CD_AVAILABLE', 'CD_REQUESTED', 'CD_SUSPENDED', 'CD_TRACK'])
+
+    def test_mscdex(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        driver = base + self.image.segments[3].base
+        self.assertEqual(self.map_entries(3), {
+            0x3a: 'MSCDEX_DRIVE', 0x63: 'TRACK_START', 0xd6: 'TRACK_LENGTH',
+            0x10f: 'MSCDEX_PLAY', 0x190: 'MSCDEX_STOP', 0x1ab: 'MSCDEX_PLAYING',
+            0x232: 'AUDIO_POSITION', 0x23a: 'HEAD_POSITION', 0x279: 'RESTART_TRACK',
+        })
+        # The drive and track numbers are initially invalid. The two
+        # IOCTL input buffers precede the first instruction in CS.
+        self.assertEqual(linked[driver+5:driver+0x3a],
+                         bytes([255])*6 + bytes(34) + bytes([11]) + bytes(6) + bytes([1]) + bytes(5))
+        targets = [word(linked, base+16*para+off-2) for off, para in relocation_records(linked)
+                   if para == 0x0a83 and word(linked, base+16*para+off) == 0x0ab2]
+        self.assertEqual(targets, [0x1ab, 0x1ab, 0x190, 0x10f, 0x3a, 0x190, 0x3a])
+        self.assertEqual(linked[driver+0x29b:driver+0x2a0], bytes.fromhex('b81015 cd2f'))
 
     def test_field_functions(self):
         entries = self.check_function_map(9, 74)
@@ -3218,7 +3257,7 @@ class LayoutTests(unittest.TestCase):
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
-        for index, paragraph in [(8, 0x1436), (9, 0x1562), (10, 0x1a31),
+        for index, paragraph in [(2, 0x0a83), (8, 0x1436), (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
                                  (20, 0x33d1), (21, 0x35e3), (22, 0x36a0), (23, 0x3908),
@@ -3238,6 +3277,8 @@ class LayoutTests(unittest.TestCase):
         linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
         base = word(linked, 8) * 16
         for index, paragraph, first, last in [
+            (2, '0A83', 0xfc31, 0xff24),
+            (3, '0AB2', 0xff25, 0x101d5),
             (7, '1426', 0x1966a, 0x19765),
             (9, '1562', 0x1aa22, 0x1f716),
             (10, '1A31', 0x1f717, 0x24ed5),

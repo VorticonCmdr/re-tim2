@@ -9,7 +9,7 @@ The copy on the local CD differs in 35 bytes at file offsets
 
 Use Python 3, bsdtar with LHa support, DOSBox-X and the February 15, 1994
 Borland C++ 4.0 images in `Borland C++ 4.0/DiskNN.img`. The planar bitmap
-and VQT frame decoders, EMS, VGA and audio drivers, and motion and dialog
+and VQT frame decoders, EMS, VGA, MSCDEX and audio drivers, and motion and dialog
 overlays need DOS Turbo Assembler, tested with version 3.1. Set `TASM` to its executable,
 pass `--tasm /path/to/TASM.EXE`,
 or place a copy or symlink at `build/TASM.EXE`. The tools, disks and game
@@ -44,7 +44,7 @@ renames the output to `PARTIAL.EXE` inside the temporary directory.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
-and order of each relocation record across twenty-one complete code
+and order of each relocation record across twenty-three complete code
 segments, nine far data segments, the overlay information in 44D7
 and all of DGROUP in 45D5. For all 34 overlays (49 through 82) it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
@@ -62,6 +62,8 @@ Offsets below are inclusive file offsets in the installed executable.
 
 | Source | File range | Functions | Exact bytes |
 | --- | --- | ---: | ---: |
+| src/cdaudio.c | 0FC31–0FF24 | 8 | 756 |
+| src/mscdex.asm | 0FF25–101D5 | 10 | 689 |
 | src/toggle.c | 1966A–19765 | 2 | 252 |
 | src/main.c | 19766–1980E | 1 | 169 |
 | src/init.c | 1980F–19BE4 | 2 | 982 |
@@ -202,12 +204,12 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/ignite.c (overlay 82) | 6E20C–6E334 | 1 | 297 |
 | src/gears.c (overlay 82) | 6E335–6E9AD | 9 | 1,657 |
 | src/lasers.c (overlay 82) | 6E9AE–6F921 | 16 | 3,956 |
-| **Game code segments, including tables** | | **1,228** | **286,661** |
+| **Game code segments, including tables** | | **1,246** | **288,106** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB resident runtime | 067F1–0F5F5 | | 36,357 |
-| **Code segments including overlay and Borland runtimes** | | | **330,495** |
+| **Code segments including overlay and Borland runtimes** | | | **331,940** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -323,7 +325,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 82 ordered fixups | 6F922–6F9A3 | | 130 |
 | Overlay 82 alignment padding | 6F9A4–6F9CF | | 44 |
 | Borland C0.ASM startup data | 4B150–4B1F1 | | 162 |
-| src/resdata.c resource manager settings and strings | 4B1F2–4B49B | | 682 |
+| src/resdata.c resource settings, strings and CD track map | 4B1F2–4B49B | | 682 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -388,7 +390,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Stack alignment and initial stack | 541BC–5423F | | 132 |
 | Borland C0.ASM code | 05400–056A2 | | 675 |
 
-All 3,930 MZ relocation records and all 3,070 overlay fixups in the
+All 3,940 MZ relocation records and all 3,070 overlay fixups in the
 partial link match. After checking the set of sites, the verifier compares
 the entire MZ sequence with the corresponding records from the original
 4,206, including their order across segments. See the
@@ -437,6 +439,32 @@ The second occurrences of `memcmp.cas`, `memcpy.cas`, `memset.cas` and
 The library symbols also distinguish `atol` at 3BFB from `atoi` at
 3C6B. All six conversions in the solution editor call `atol` and
 store the low word of the result.
+
+### Segment 0A83 is complete
+
+[cdaudio.c](src/cdaudio.c) supplies all eight routines at 0A83:0001–02F4.
+The 756 bytes and ten ordered MZ relocations match. Seven far calls
+reach MSCDEX routines in 0AB2. The remaining three call `stream_active`,
+`sound_enabled` and `random_word`.
+
+[The track map](src/resdata.c) at DS:01B2 assigns 23 sound IDs to
+19 physical tracks. Four tracks have a second ID. The word at DS:0212
+selects repeat, sequential or shuffled playback. `cd_play` remembers
+requests deferred during streaming or suspension. `update_cd` at
+0A83:015C checks for completion and selects the next track.
+
+### Segment 0AB2 is complete
+
+[mscdex.asm](src/mscdex.asm) reproduces 689 bytes at 0AB2:0005–02B5.
+The first 53 bytes hold the drive and track state, request packet and
+IOCTL buffers. Nine far entries and one near request routine follow.
+All addresses are local to CS, with no MZ relocation records.
+
+The driver detects the CD-ROM through INT 2Fh. It computes a track
+length from consecutive start times in 75 Hz frames. The play request
+subtracts the 150-frame lead-in and reuses the IOCTL transfer fields
+for the start sector and length. The position check detects a head
+that has moved backwards or passed the next track boundary.
 
 ### Segment 1426 is complete
 

@@ -37,10 +37,7 @@ int init_mouse(int, unsigned);
 void mouse_speed(int);
 int mouse_position(int, int);
 int cursor_mode(int, int);
-char cd_drive(void);
 int toupper(int);
-void cd_015c(int);
-void cd_0001(int, int);
 int calibrate(void);
 int load_bitmap(char *, int);
 int load_animation(char *);
@@ -99,8 +96,8 @@ void init_game(void)
     get_directory(0, cwd);
     cd_letter = cd_drive();
     if (toupper((unsigned char)cwd[0]) != cd_letter) {
-        cd_015c(3);
-        cd_0001(0, 0);
+        update_cd(3);
+        init_cd(0, 0);
     }
     speed_rating = calibrate();
     for (i = 1; i < 999; i++)

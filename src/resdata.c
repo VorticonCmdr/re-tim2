@@ -1,4 +1,6 @@
 /* DS:00A2. Resource manager filenames, language selection and setup. */
+#include "sound.h"
+
 char resource_archive[] = "RESOURCE.001";
 char resource_new[80] = "RESOURCE.NEW";
 char language_strings[] =
@@ -7,7 +9,8 @@ char language_strings[] =
     " language = %s\n\0.dat\0KEYBOARD.MAP\0CURSOR.RES\0cursors.bmp\0"
     "*.DAT\0LANGUAGE.RES\0wt\0rb";
 
-int resource_ids[][2] = {
+/* DS:01B2. Multiple sound IDs can select the same physical track. */
+CDTrack cd_tracks[] = {
     {1001,  2}, {1007,  3}, {1002,  4}, {1003,  5},
     {1004,  6}, {1005,  7}, {1006,  8}, {1013,  9},
     {1011, 10}, {1021, 11}, {1014, 12}, {1012, 13},
@@ -16,7 +19,7 @@ int resource_ids[][2] = {
     {1009, 17}, {1010,  7}, {1023, 15}, {0, 0}
 };
 
-int resource_0212 = 1;
+int cd_mode = 1;
 unsigned char far *frame_scratch = 0;
 unsigned resource_0218[][7] = {
     {128,     0, 0,    6, 125, 0,    0},

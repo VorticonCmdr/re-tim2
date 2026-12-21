@@ -21,7 +21,6 @@ extern int puzzle_title_done;
 void select_default_cursor(void);
 void run_dialog(int *, void (*)(unsigned), int);
 void close_dialog(int, int, WidgetPtr);
-int cd_state(int);
 int sprintf(char *, const char *, ...);
 void draw_text_box(Box);
 

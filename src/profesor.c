@@ -31,7 +31,6 @@ int load_animation(char *);
 void free_animation(int);
 int find_resource(char far *);
 unsigned random_word(void);
-int cd_state(int);
 char far *far_copy(char far *, const char far *);
 int open_output(char *, char *);
 int close_output(int);

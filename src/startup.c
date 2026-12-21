@@ -6,7 +6,6 @@
 #include "sound.h"
 extern int quit_requested;
 extern char *exit_text;
-void stop_cd(void);
 void close_resources(void);
 void stop_video(void);
 void restore_video(void);
@@ -141,7 +140,6 @@ char *build_path(const char far *name)
 
 extern char config_path[], temp_path[];
 char far *far_rfind(char far *, char);
-char cd_drive(void);
 int toupper(int);
 void config_step(int);
 

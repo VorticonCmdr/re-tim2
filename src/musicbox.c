@@ -24,10 +24,6 @@ extern int music_done, track_index, last_track, track_id, track_count;
 extern int effect_index, last_effect, effect_id, last_effect_id, effect_count;
 
 void select_default_cursor(void);
-int cd_busy(void);
-void cd_pause(void);
-int cd_play(unsigned);
-void cd_015c(int);
 int far_number(Text);
 void set_delay(int);
 void close_dialog(int, int, WidgetPtr);
@@ -67,7 +63,7 @@ void show_music_box(void)
     if (cd_busy() != sound_id) {
         cd_pause();
         cd_play(sound_id);
-        cd_015c(1);
+        update_cd(1);
     }
     last_effect = effect_index;
     last_effect_id = effect_id = far_number(get_string(EFFECT_STRINGS + effect_index));
@@ -122,7 +118,7 @@ void show_music_box(void)
     string_table(EFFECT_STRINGS, 0, 0);
     if ((mode == 1 || mode == 6 || mode == 8) && sound_id != track_id)
         level_state = 1;
-    cd_015c(3);
+    update_cd(3);
     save_progress(0);
     sound_id = track_id;
 }
