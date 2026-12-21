@@ -1,14 +1,388 @@
-use super::part::PartId;
+use super::part::{BeltState, PartId, RopeState};
+use super::trig::angle16;
 use super::world::SimWorld;
+
+/// Ported from `src/physics.c:link_slot`.
+pub fn link_slot(world: &SimWorld, p: PartId, q: PartId) -> i32 {
+    if let Some(qp) = world.part(q) {
+        if qp.links[0] == Some(p) {
+            return 0;
+        }
+        if qp.links[1] == Some(p) {
+            return 1;
+        }
+    }
+    -1
+}
+
+/// Find the belt partner of part `id` (searching all active belt parts `type == 8`).
+pub fn belt_partner(world: &SimWorld, id: PartId) -> Option<PartId> {
+    for &bid in &world.static_ids {
+        let Some(bp) = world.part(bid) else { continue };
+        if bp.part_type != 8 || (bp.flags2 & 0x2000) != 0 {
+            continue;
+        }
+        if let Some(b) = &bp.belt {
+            if b.first == Some(id) {
+                return b.last;
+            }
+            if b.last == Some(id) {
+                return b.first;
+            }
+        }
+    }
+    None
+}
+
+/// Maximum distance a belt can stretch (matching `src/links.c` / `belt_active`).
+pub fn belt_distance_ok(c1: (i32, i32), c2: (i32, i32)) -> bool {
+    let dx = (c2.0 - c1.0).abs();
+    let dy = (c2.1 - c1.1).abs();
+    let approx = if dy > dx {
+        (dx >> 2) + (dx >> 3) + dy
+    } else {
+        (dy >> 2) + (dy >> 3) + dx
+    };
+    approx > 8 && approx <= 320
+}
+
+/// Check if a part can accept a new belt connection (`flags2 & 1` and not already belted).
+pub fn can_attach_belt(world: &SimWorld, id: PartId) -> bool {
+    let Some(p) = world.part(id) else { return false };
+    if (p.flags2 & 1) == 0 || (p.flags2 & 0x2000) != 0 {
+        return false;
+    }
+    belt_partner(world, id).is_none()
+}
+
+/// Check if a part can accept a new rope connection (`flags2 & 4`), returning a free slot.
+pub fn free_rope_slot(world: &SimWorld, id: PartId) -> Option<u8> {
+    let p = world.part(id)?;
+    if (p.flags2 & 4) == 0 || (p.flags2 & 0x2000) != 0 {
+        return None;
+    }
+    // Single-anchor parts vs two-anchor parts (`3`/`139` teeter-totters, `7` pulley).
+    if matches!(p.part_type, 3 | 139) {
+        if p.ropes[0].is_none() && p.links[0].is_none() {
+            return Some(0);
+        }
+        if p.ropes[1].is_none() && p.links[1].is_none() {
+            return Some(1);
+        }
+        None
+    } else if p.part_type == 7 {
+        if p.links[0].is_none() && p.links[1].is_none() {
+            Some(0)
+        } else {
+            None
+        }
+    } else if p.ropes[0].is_none() && p.links[0].is_none() {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+/// Create and attach a Belt (`8`) between two belt-capable parts.
+pub fn connect_belt(world: &mut SimWorld, first_id: PartId, last_id: PartId) -> Option<PartId> {
+    if first_id == last_id || !can_attach_belt(world, first_id) || !can_attach_belt(world, last_id) {
+        return None;
+    }
+    let c1 = world.part(first_id).map(|p| (p.pos.0 + p.hub.0, p.pos.1 + p.hub.1))?;
+    let c2 = world.part(last_id).map(|p| (p.pos.0 + p.hub.0, p.pos.1 + p.hub.1))?;
+    if !belt_distance_ok(c1, c2) {
+        return None;
+    }
+    let bid = world.spawn_created_part(8, -1, -1, Some(true));
+    if let Some(bp) = world.part_mut(bid) {
+        bp.flags &= !0x0010;
+        bp.belt = Some(BeltState {
+            owner: bid,
+            first: Some(first_id),
+            last: Some(last_id),
+            ends: [(0, 0); 4],
+        });
+    }
+    for pid in [first_id, last_id] {
+        if let Some(p) = world.part_mut(pid) {
+            p.flags2 |= 2;
+            p.saved_flags2 = p.flags2;
+        }
+    }
+    update_belt_endpoints(world, bid);
+    Some(bid)
+}
+
+/// Create and attach a Rope (`10`) or Steel Cable (`76`) between two endpoints through optional pulleys.
+pub fn connect_rope(
+    world: &mut SimWorld,
+    rope_type: u16,
+    first_id: PartId,
+    first_slot: u8,
+    pulleys: &[PartId],
+    last_id: PartId,
+    last_slot: u8,
+) -> Option<PartId> {
+    if first_id == last_id {
+        return None;
+    }
+    let rid = world.spawn_created_part(rope_type, -1, -1, Some(true));
+    let rstate = RopeState {
+        owner: rid,
+        first: Some(first_id),
+        last: Some(last_id),
+        saved_first: Some(first_id),
+        saved_last: Some(last_id),
+        first_slot,
+        last_slot,
+        length: 0,
+        slack: 0,
+        ends: [(0, 0); 2],
+    };
+    if let Some(rp) = world.part_mut(rid) {
+        rp.flags &= !0x0010;
+        rp.ropes[0] = Some(rstate.clone());
+    }
+    // Wire chain links: first -> pulleys[0] -> ... -> last.
+    let mut prev = first_id;
+    let mut prev_slot = first_slot as usize;
+    for &pul_id in pulleys {
+        if let Some(pp) = world.part_mut(prev) {
+            pp.links[prev_slot] = Some(pul_id);
+            pp.links[prev_slot + 2] = Some(pul_id);
+        }
+        if let Some(pu) = world.part_mut(pul_id) {
+            pu.links[1] = Some(prev);
+            pu.links[3] = Some(prev);
+            pu.ropes[1] = Some(rstate.clone());
+        }
+        prev = pul_id;
+        prev_slot = 0;
+    }
+    if let Some(pp) = world.part_mut(prev) {
+        pp.links[prev_slot] = Some(last_id);
+        pp.links[prev_slot + 2] = Some(last_id);
+    }
+    if let Some(lp) = world.part_mut(last_id) {
+        let ls = last_slot as usize;
+        lp.links[ls] = Some(prev);
+        lp.links[ls + 2] = Some(prev);
+        lp.ropes[ls] = Some(rstate.clone());
+    }
+    if let Some(fp) = world.part_mut(first_id) {
+        fp.ropes[first_slot as usize] = Some(rstate);
+    }
+    for &pul_id in pulleys {
+        orient_pulley(world, pul_id);
+    }
+    update_rope_endpoints(world, rid);
+    Some(rid)
+}
+
+/// Ported from `src/connect.c:anchor_angle`.
+fn anchor_angle(world: &SimWorld, p_id: PartId, q_id: PartId) -> u16 {
+    let Some(p) = world.part(p_id) else { return 0 };
+    let Some(q) = world.part(q_id) else { return 0 };
+    let (dx, dy) = if q.part_type == 7 {
+        (p.pos.0 - q.pos.0, p.pos.1 - q.pos.1)
+    } else {
+        let slot = link_slot(world, p_id, q_id).max(0) as usize;
+        let a = q.anchors.get(slot).copied().unwrap_or((0, 0));
+        (p.pos.0 - (q.pos.0 + a.0), p.pos.1 - (q.pos.1 + a.1))
+    };
+    angle16(dx, dy) as u16
+}
+
+/// Ported from `src/connect.c:orient_pulley`.
+pub fn orient_pulley(world: &mut SimWorld, p_id: PartId) {
+    let (first_id, last_id) = match world.part(p_id) {
+        Some(p) if p.part_type == 7 => match (p.links[1], p.links[0]) {
+            (Some(f), Some(l)) => (f, l),
+            _ => return,
+        },
+        _ => return,
+    };
+    let a = anchor_angle(world, p_id, first_id).wrapping_add(0x2000);
+    let b = anchor_angle(world, p_id, last_id).wrapping_add(0x2000);
+    let delta = b.wrapping_sub(a);
+    let mid = if delta < 0x8000 {
+        a.wrapping_add(delta >> 1)
+    } else {
+        b.wrapping_add(delta.wrapping_neg() >> 1)
+    };
+    let quadrant = ((mid >> 14) & 3) as usize;
+    let (a0, a1) = match quadrant {
+        0 | 2 => {
+            let ay = if quadrant == 0 { 4 } else { 17 };
+            if (quadrant == 0 && delta < 0x8000) || (quadrant == 2 && delta >= 0x8000) {
+                ((0, ay), (17, ay))
+            } else {
+                ((17, ay), (0, ay))
+            }
+        }
+        _ => {
+            let ax = if quadrant == 1 { 17 } else { 4 };
+            if (quadrant == 1 && delta < 0x8000) || (quadrant == 3 && delta >= 0x8000) {
+                ((ax, 4), (ax, 21))
+            } else {
+                ((ax, 21), (ax, 4))
+            }
+        }
+    };
+    if let Some(p) = world.part_mut(p_id) {
+        p.anchors[0] = a0;
+        p.anchors[1] = a1;
+        p.frame = quadrant as i32;
+        p.saved_frame = quadrant as i32;
+    }
+}
+
+/// Ported from `src/connect.c:update_pulleys`.
+pub fn update_pulleys(world: &mut SimWorld, p_id: PartId) {
+    let (ptype, l0, l1) = match world.part(p_id) {
+        Some(p) => (p.part_type, p.links[0], p.links[1]),
+        None => return,
+    };
+    if ptype == 7 {
+        orient_pulley(world, p_id);
+    }
+    for n in [l0, l1].into_iter().flatten() {
+        if world.part(n).map(|q| q.part_type == 7).unwrap_or(false) {
+            orient_pulley(world, n);
+        }
+    }
+}
+
+/// Ported from `src/connect.c:attach_socket`.
+pub fn attach_socket(world: &mut SimWorld, app_id: PartId) {
+    let (flags3, old_outlet, old_slot, pos, size) = match world.part(app_id) {
+        Some(p) => (p.flags3, p.links[4], p.socket, p.pos, p.size),
+        None => return,
+    };
+    if (flags3 & 1) == 0 {
+        return;
+    }
+    // Look for nearby outlets (`flags3 & 2`) within +-8 px.
+    let candidates = world.find_in_box(
+        Some(app_id),
+        0x2000,
+        pos.0 - 8,
+        pos.1 - 8,
+        pos.0 + size.0.max(16) + 8,
+        pos.1 + size.1.max(16) + 8,
+    );
+    let mut target: Option<(PartId, u8)> = None;
+    for cid in candidates {
+        let Some(cp) = world.part(cid) else { continue };
+        if (cp.flags3 & 2) == 0 {
+            continue;
+        }
+        if Some(cid) == old_outlet {
+            target = Some((cid, old_slot));
+            break;
+        }
+        if cp.links[4].is_none() {
+            target = Some((cid, 0));
+            break;
+        }
+        if cp.links[5].is_none() {
+            target = Some((cid, 1));
+            break;
+        }
+    }
+    if let Some(old_id) = old_outlet {
+        if target.map(|(t, _)| t) != Some(old_id) {
+            if let Some(op) = world.part_mut(old_id) {
+                let s = (old_slot as usize).min(1);
+                if op.links[4 + s] == Some(app_id) {
+                    op.links[4 + s] = None;
+                }
+            }
+            if let Some(ap) = world.part_mut(app_id) {
+                ap.links[4] = None;
+            }
+            super::behaviors::reset_part_behavior(world, old_id);
+        }
+    }
+    if let Some((tid, slot)) = target {
+        let s = (slot as usize).min(1);
+        if let Some(tp) = world.part_mut(tid) {
+            tp.links[4 + s] = Some(app_id);
+        }
+        if let Some(ap) = world.part_mut(app_id) {
+            ap.links[4] = Some(tid);
+            ap.socket = slot;
+        }
+        super::behaviors::reset_part_behavior(world, tid);
+        if let Some(tp) = world.part_mut(tid) {
+            tp.saved_frame = tp.frame;
+        }
+    }
+}
+
+/// Ported from `src/connect.c:detach_socket`.
+pub fn detach_socket(world: &mut SimWorld, p_id: PartId) {
+    let (flags3, l4, l5, slot) = match world.part(p_id) {
+        Some(p) => (p.flags3, p.links[4], p.links[5], p.socket),
+        None => return,
+    };
+    if (flags3 & 2) != 0 {
+        for q in [l4, l5].into_iter().flatten() {
+            if let Some(qp) = world.part_mut(q) {
+                if qp.links[4] == Some(p_id) {
+                    qp.links[4] = None;
+                }
+            }
+            super::behaviors::reset_part_behavior(world, q);
+        }
+        if let Some(p) = world.part_mut(p_id) {
+            p.links[4] = None;
+            p.links[5] = None;
+        }
+        super::behaviors::reset_part_behavior(world, p_id);
+        if let Some(p) = world.part_mut(p_id) {
+            p.saved_frame = p.frame;
+        }
+    } else if let Some(oid) = l4 {
+        if let Some(op) = world.part_mut(oid) {
+            let s = (slot as usize).min(1);
+            if op.links[4 + s] == Some(p_id) {
+                op.links[4 + s] = None;
+            }
+        }
+        if let Some(p) = world.part_mut(p_id) {
+            p.links[4] = None;
+        }
+        super::behaviors::reset_part_behavior(world, p_id);
+        super::behaviors::reset_part_behavior(world, oid);
+        if let Some(op) = world.part_mut(oid) {
+            op.saved_frame = op.frame;
+        }
+    }
+}
 
 /// Recompute belt tangent endpoints and rope/pulley endpoints and slack.
 /// Ported from `src/links.c` and `src/connect.c`.
 pub fn update_all_belts_and_ropes(world: &mut SimWorld) {
-    let ids: Vec<PartId> = world.static_ids.iter().chain(world.dynamic_ids.iter()).copied().collect();
+    let ids: Vec<PartId> = world
+        .static_ids
+        .iter()
+        .chain(world.dynamic_ids.iter())
+        .copied()
+        .collect();
+    for &id in &ids {
+        let ptype = match world.part(id) {
+            Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
+            _ => continue,
+        };
+        if ptype == 7 {
+            orient_pulley(world, id);
+        }
+    }
     for id in ids {
         let ptype = match world.part(id) {
-            Some(p) => p.part_type,
-            None => continue,
+            Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
+            _ => continue,
         };
         if ptype == 8 {
             update_belt_endpoints(world, id);
@@ -50,6 +424,63 @@ fn update_belt_endpoints(world: &mut SimWorld, belt_id: PartId) {
     }
 }
 
+/// Collect world-space polyline points along a rope chain (including pulleys).
+pub fn rope_chain_points(world: &SimWorld, rope_id: PartId) -> Vec<(i32, i32)> {
+    let mut pts = Vec::new();
+    let Some(r) = world.part(rope_id).and_then(|p| p.ropes[0].as_ref()) else {
+        return pts;
+    };
+    let (Some(first_id), Some(last_id)) = (r.first, r.last) else {
+        return pts;
+    };
+    let mut cur = first_id;
+    let mut cur_slot = r.first_slot as usize;
+    let mut guard = 0usize;
+    while guard < 16 {
+        guard += 1;
+        let Some(cp) = world.part(cur) else { break };
+        if cur == first_id {
+            let a = cp.anchors.get(cur_slot).copied().unwrap_or((cp.default_size.0 / 2, cp.default_size.1 / 2));
+            pts.push((cp.pos.0 + a.0, cp.pos.1 + a.1));
+        } else if cur == last_id {
+            let ls = r.last_slot as usize;
+            let a = cp.anchors.get(ls).copied().unwrap_or((cp.default_size.0 / 2, cp.default_size.1 / 2));
+            pts.push((cp.pos.0 + a.0, cp.pos.1 + a.1));
+            break;
+        } else if cp.part_type == 7 {
+            // Pulley: enter on anchor 1, exit on anchor 0 (or center).
+            pts.push((cp.pos.0 + cp.anchors[1].0, cp.pos.1 + cp.anchors[1].1));
+            pts.push((cp.pos.0 + cp.anchors[0].0, cp.pos.1 + cp.anchors[0].1));
+            cur_slot = 0;
+        } else {
+            break;
+        }
+        let next = cp.links[cur_slot];
+        match next {
+            Some(nid) if nid != cur => {
+                cur = nid;
+                cur_slot = if world.part(nid).map(|n| n.part_type == 7).unwrap_or(false) {
+                    0
+                } else {
+                    r.last_slot as usize
+                };
+            }
+            _ => break,
+        }
+    }
+    pts
+}
+
+fn approx_len(a: (i32, i32), b: (i32, i32)) -> i32 {
+    let dx = (b.0 - a.0).abs();
+    let dy = (b.1 - a.1).abs();
+    if dy > dx {
+        (dx >> 2) + (dx >> 3) + dy
+    } else {
+        (dy >> 2) + (dy >> 3) + dx
+    }
+}
+
 fn update_rope_endpoints(world: &mut SimWorld, rope_id: PartId) {
     let (first_id, last_id, slot0, slot1, saved_len) =
         match world.part(rope_id).and_then(|p| p.ropes[0].as_ref()) {
@@ -73,15 +504,26 @@ fn update_rope_endpoints(world: &mut SimWorld, rope_id: PartId) {
         }
         None => return,
     };
-    let dx = (p2.0 - p1.0) as f32;
-    let dy = (p2.1 - p1.1) as f32;
-    let dist = (dx * dx + dy * dy).sqrt() as i32;
-    let length = if saved_len == 0 { dist } else { saved_len };
-    let slack = (length - dist).max(0) / 3;
+    let pts = rope_chain_points(world, rope_id);
+    let total_dist: i32 = if pts.len() >= 2 {
+        pts.windows(2).map(|w| approx_len(w[0], w[1])).sum()
+    } else {
+        approx_len(p1, p2)
+    };
+    let length = if saved_len == 0 { total_dist } else { saved_len };
+    let slack = (length - total_dist).max(0) / 3;
     if let Some(r) = world.part_mut(rope_id).and_then(|p| p.ropes[0].as_mut()) {
         r.ends = [p1, p2];
         r.length = length;
         r.slack = slack;
+    }
+    if let Some(rp) = world.part_mut(rope_id) {
+        if rp.span_a[0] == 0 && pts.len() >= 2 {
+            rp.span_a[0] = approx_len(pts[0], pts[1]);
+        }
+        if rp.span_b[0] == 0 && pts.len() >= 2 {
+            rp.span_b[0] = approx_len(pts[pts.len() - 2], pts[pts.len() - 1]);
+        }
     }
 }
 
@@ -91,17 +533,53 @@ pub fn transfer_belt_drives(world: &mut SimWorld) {
         .static_ids
         .iter()
         .copied()
-        .filter(|&id| world.part(id).map(|p| p.part_type == 8).unwrap_or(false))
+        .filter(|&id| {
+            world
+                .part(id)
+                .map(|p| p.part_type == 8 && (p.flags2 & 0x2000) == 0)
+                .unwrap_or(false)
+        })
         .collect();
     for bid in belt_ids {
         let (f, l) = match world.part(bid).and_then(|p| p.belt.as_ref()) {
             Some(b) => (b.first, b.last),
             None => continue,
         };
-        let (Some(fid), Some(lid)) = (f, l) else { continue; };
-        let fs = world.part(fid).map(|p| p.state).unwrap_or(0);
-        let ls = world.part(lid).map(|p| p.state).unwrap_or(0);
-        if fs != 0 && ls == 0 {
+        let (Some(fid), Some(lid)) = (f, l) else { continue };
+        let (ft, fs) = world.part(fid).map(|p| (p.part_type, p.state)).unwrap_or((0, 0));
+        let (lt, ls) = world.part(lid).map(|p| (p.part_type, p.state)).unwrap_or((0, 0));
+        // Active drivers push their state onto their partner (`src/behavior/type6.c`, `type50.c`, `type31.c`, `type40.c`, `type89.c`).
+        let f_driver = matches!(ft, 6 | 31 | 40 | 50 | 89);
+        let l_driver = matches!(lt, 6 | 31 | 40 | 50 | 89);
+        if f_driver && !l_driver {
+            let mul = if matches!(ft, 6 | 50) { 2 } else { 1 };
+            let target_s = if fs == 0 {
+                0
+            } else if matches!(lt, 14 | 86) {
+                fs.signum()
+            } else {
+                fs * mul
+            };
+            if let Some(lp) = world.part_mut(lid) {
+                if lp.state == 0 || target_s == 0 {
+                    lp.state = target_s;
+                }
+            }
+        } else if l_driver && !f_driver {
+            let mul = if matches!(lt, 6 | 50) { 2 } else { 1 };
+            let target_s = if ls == 0 {
+                0
+            } else if matches!(ft, 14 | 86) {
+                ls.signum()
+            } else {
+                ls * mul
+            };
+            if let Some(fp) = world.part_mut(fid) {
+                if fp.state == 0 || target_s == 0 {
+                    fp.state = target_s;
+                }
+            }
+        } else if fs != 0 && ls == 0 {
             if let Some(lp) = world.part_mut(lid) {
                 lp.state = fs;
             }
@@ -113,56 +591,99 @@ pub fn transfer_belt_drives(world: &mut SimWorld) {
     }
 }
 
-/// Apply basic rope constraint tension between connected dynamic endpoints.
+/// Apply multi-pulley rope constraint tension and invoke `on_pull` callbacks (`src/tension.c`).
 pub fn constrain_ropes(world: &mut SimWorld) {
     let rope_ids: Vec<PartId> = world
         .static_ids
         .iter()
         .copied()
-        .filter(|&id| world.part(id).map(|p| matches!(p.part_type, 10 | 76)).unwrap_or(false))
+        .filter(|&id| {
+            world
+                .part(id)
+                .map(|p| matches!(p.part_type, 10 | 76) && (p.flags2 & 0x2000) == 0)
+                .unwrap_or(false)
+        })
         .collect();
     for rid in rope_ids {
-        let (fid, lid, len, ends) = match world.part(rid).and_then(|p| p.ropes[0].as_ref()) {
-            Some(r) => (r.first, r.last, r.length, r.ends),
+        let (fid, lid, fslot, lslot, len) = match world.part(rid).and_then(|p| p.ropes[0].as_ref()) {
+            Some(r) => (r.first, r.last, r.first_slot, r.last_slot, r.length),
             None => continue,
         };
-        let (Some(fid), Some(lid)) = (fid, lid) else { continue; };
-        let dx = (ends[1].0 - ends[0].0) as f32;
-        let dy = (ends[1].1 - ends[0].1) as f32;
-        let dist = (dx * dx + dy * dy).sqrt();
-        if dist > len as f32 + 2.0 && dist > 1.0 {
-            let excess = dist - len as f32;
-            let ux = dx / dist;
-            let uy = dy / dist;
-            let f_dyn = world.part(fid).map(|p| (p.flags & 0x4000) == 0).unwrap_or(false);
-            let l_dyn = world.part(lid).map(|p| (p.flags & 0x4000) == 0).unwrap_or(false);
-            let pull_f = (excess * 48.0) as i32;
-            if f_dyn {
-                if let Some(fp) = world.part_mut(fid) {
-                    fp.vel.0 += (ux * pull_f as f32) as i32;
-                    fp.vel.1 += (uy * pull_f as f32) as i32;
-                    // Pulling upward on switch/gun/cannon/scissors/bellows triggers state.
-                    if matches!(fp.part_type, 17 | 21 | 24 | 25 | 13) && excess > 6.0 {
-                        fp.state = 1;
-                    }
+        let (Some(fid), Some(lid)) = (fid, lid) else { continue };
+        let pts = rope_chain_points(world, rid);
+        if pts.len() < 2 {
+            continue;
+        }
+        let total_dist: f32 = pts
+            .windows(2)
+            .map(|w| {
+                let dx = (w[1].0 - w[0].0) as f32;
+                let dy = (w[1].1 - w[0].1) as f32;
+                (dx * dx + dy * dy).sqrt()
+            })
+            .sum();
+        if total_dist <= len as f32 + 2.0 {
+            continue;
+        }
+        let excess = total_dist - len as f32;
+        // Direction at first end (from pts[0] toward pts[1]) and last end (from pts[last] toward pts[last-1]).
+        let seg0 = (pts[1].0 - pts[0].0, pts[1].1 - pts[0].1);
+        let seg1 = (
+            pts[pts.len() - 2].0 - pts[pts.len() - 1].0,
+            pts[pts.len() - 2].1 - pts[pts.len() - 1].1,
+        );
+        let d0 = ((seg0.0 * seg0.0 + seg0.1 * seg0.1) as f32).sqrt().max(1.0);
+        let d1 = ((seg1.0 * seg1.0 + seg1.1 * seg1.1) as f32).sqrt().max(1.0);
+        let (u0x, u0y) = (seg0.0 as f32 / d0, seg0.1 as f32 / d0);
+        let (u1x, u1y) = (seg1.0 as f32 / d1, seg1.1 as f32 / d1);
+
+        let (f_dyn, f_mass, f_force, f_vy) = world
+            .part(fid)
+            .map(|p| ((p.flags & 0x4000) == 0, p.mass, p.force, p.vel.1))
+            .unwrap_or((false, 100, 0, 0));
+        let (l_dyn, l_mass, l_force, l_vy) = world
+            .part(lid)
+            .map(|p| ((p.flags & 0x4000) == 0, p.mass, p.force, p.vel.1))
+            .unwrap_or((false, 100, 0, 0));
+
+        // Constrain dynamic endpoints toward anchor.
+        let pull_k = 48.0f32;
+        if f_dyn && (!l_dyn || f_mass <= l_mass) {
+            let pull_f = excess * pull_k;
+            if let Some(fp) = world.part_mut(fid) {
+                fp.vel.0 += (u0x * pull_f) as i32;
+                fp.vel.1 += (u0y * pull_f) as i32;
+                if excess > 4.0 {
+                    let move_d = excess * 0.5;
+                    fp.pos.0 += (u0x * move_d) as i32;
+                    fp.pos.1 += (u0y * move_d) as i32;
+                    fp.sync_fixed_from_pos();
                 }
             }
-            if l_dyn {
-                if let Some(lp) = world.part_mut(lid) {
-                    lp.vel.0 -= (ux * pull_f as f32) as i32;
-                    lp.vel.1 -= (uy * pull_f as f32) as i32;
-                    if matches!(lp.part_type, 17 | 21 | 24 | 25 | 13) && excess > 6.0 {
-                        lp.state = 1;
-                    }
+        }
+        if l_dyn && (!f_dyn || l_mass <= f_mass) {
+            let pull_f = excess * pull_k;
+            if let Some(lp) = world.part_mut(lid) {
+                lp.vel.0 += (u1x * pull_f) as i32;
+                lp.vel.1 += (u1y * pull_f) as i32;
+                if excess > 4.0 {
+                    let move_d = excess * 0.5;
+                    lp.pos.0 += (u1x * move_d) as i32;
+                    lp.pos.1 += (u1y * move_d) as i32;
+                    lp.sync_fixed_from_pos();
                 }
             }
-            // Pull static triggerable parts (switches, guns, cannons, bellows, scissors).
-            for sid in [fid, lid] {
-                if let Some(sp) = world.part_mut(sid) {
-                    if (sp.flags & 0x4000) != 0 && matches!(sp.part_type, 13 | 17 | 21 | 24 | 25 | 29 | 31) && excess > 4.0 {
-                        sp.state = 1;
-                    }
-                }
+        }
+
+        // Fire `on_pull` callbacks when tension is active (`src/tension.c:136-152`).
+        if excess > 2.5 {
+            let dir_to_last = if u1y < -0.2 { 4 } else { 2 };
+            let dir_to_first = if u0y < -0.2 { 4 } else { 2 };
+            if f_vy.abs() > 20 || f_force > 0 || f_dyn {
+                super::behaviors::on_pull(world, fid, lid, lslot as i32, dir_to_last, f_mass, f_force.max(f_mass * excess as i32));
+            }
+            if l_vy.abs() > 20 || l_force > 0 || l_dyn {
+                super::behaviors::on_pull(world, lid, fid, fslot as i32, dir_to_first, l_mass, l_force.max(l_mass * excess as i32));
             }
         }
     }

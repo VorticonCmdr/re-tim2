@@ -27,12 +27,45 @@ struct SavedSnapshot {
     goal_delay: u32,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct AnimMeta {
+    pub count: usize,
+    pub tags: Vec<(u16, u16)>, // (frame, tag_id)
+}
+
+impl AnimMeta {
+    pub fn anim_start(&self, tag_id: i32) -> i32 {
+        if tag_id == -1 {
+            return self.count as i32;
+        }
+        for &(frame, id) in &self.tags {
+            if id as i32 == tag_id {
+                return frame as i32;
+            }
+        }
+        0
+    }
+
+    pub fn frame_end(&self, index: i32) -> i32 {
+        if index < 0 || index >= self.count as i32 {
+            return -1;
+        }
+        for &(frame, id) in &self.tags {
+            if frame as i32 == index {
+                return id as i32;
+            }
+        }
+        0
+    }
+}
+
 /// Complete TIM2 simulation arena replacing C far pointers with `PartId = usize`.
 pub struct SimWorld {
     pub parts: Vec<Part>,
     pub static_ids: Vec<PartId>,
     pub dynamic_ids: Vec<PartId>,
     pub part_types: Vec<RuntimePartType>,
+    pub anim_meta: HashMap<u16, AnimMeta>,
     pub goals: Vec<Goal>,
     pub goals_enabled: u16,
     pub goal_delay: u32,
@@ -61,6 +94,7 @@ impl SimWorld {
             static_ids: Vec::new(),
             dynamic_ids: Vec::new(),
             part_types: build_runtime_part_types(pars),
+            anim_meta: HashMap::new(),
             goals: Vec::new(),
             goals_enabled: 0,
             goal_delay: 0,
@@ -81,6 +115,150 @@ impl SimWorld {
             next_id: 0,
             rng_state: 0x1234_5678,
         }
+    }
+
+    pub fn set_anim_meta(&mut self, anims: &HashMap<u16, AnimAsset>) {
+        self.anim_meta.clear();
+        for (&ptype, anim) in anims {
+            self.anim_meta.insert(
+                ptype,
+                AnimMeta {
+                    count: anim.count(),
+                    tags: anim.tags.iter().map(|t| (t.frame, t.id)).collect(),
+                },
+            );
+        }
+    }
+
+    #[inline]
+    pub fn anim_count(&self, ptype: u16) -> usize {
+        self.anim_meta.get(&ptype).map(|m| m.count).unwrap_or(0)
+    }
+
+    #[inline]
+    pub fn anim_start(&self, ptype: u16, tag_id: i32) -> i32 {
+        self.anim_meta
+            .get(&ptype)
+            .map(|m| m.anim_start(tag_id))
+            .unwrap_or(0)
+    }
+
+    #[inline]
+    pub fn frame_end(&self, ptype: u16, frame: i32) -> i32 {
+        self.anim_meta
+            .get(&ptype)
+            .map(|m| m.frame_end(frame))
+            .unwrap_or(-1)
+    }
+
+    /// Spawn a runtime-created part (e.g., Explosion `41`, Phazer pulse `20`, Cannonball, Remote Explosives `55`).
+    pub fn spawn_created_part(
+        &mut self,
+        part_type: u16,
+        x: i32,
+        y: i32,
+        force_static: Option<bool>,
+    ) -> PartId {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mt = mapped_type(part_type);
+        let td = self.part_types[mt].clone();
+        let sz = (td.desc.size.0.max(0) as i32, td.desc.size.1.max(0) as i32);
+        let ext = if td.extent.0 > 0 || td.extent.1 > 0 {
+            td.extent
+        } else {
+            sz
+        };
+        let mut p = Part {
+            id,
+            part_type,
+            flags: (td.desc.flags & !0x8000) | 0x0010,
+            flags2: td.desc.flags2,
+            flags3: td.desc.flags3,
+            saved_flags2: td.desc.flags2,
+            pos: (x, y),
+            prev_pos: (x, y),
+            old_pos: (x, y),
+            saved_pos: (x, y),
+            size: if sz.0 > 0 && sz.1 > 0 { sz } else { ext },
+            default_size: if sz.0 > 0 && sz.1 > 0 { sz } else { ext },
+            extent: ext,
+            mass: td.mass,
+            ..Default::default()
+        };
+        if p.size.0 <= 0 {
+            p.size.0 = 16;
+            p.default_size.0 = 16;
+        }
+        if p.size.1 <= 0 {
+            p.size.1 = 16;
+            p.default_size.1 = 16;
+        }
+        p.sync_fixed_from_pos();
+        let is_static = force_static.unwrap_or((p.flags & 0x4000) != 0);
+        if is_static {
+            p.flags |= 0x4000;
+        } else {
+            p.flags &= !0x4000;
+        }
+        if !td.shared_outlines.is_empty() {
+            if let Some(ol) = td.shared_outlines.first() {
+                p.vertices = ol
+                    .iter()
+                    .map(|v| Vertex {
+                        x: v.x as i32,
+                        y: v.y as i32,
+                        angle: v.angle as i32,
+                    })
+                    .collect();
+                p.recompute_vertex_angles();
+            }
+        } else {
+            p.set_rect_vertices();
+        }
+        self.parts.push(p);
+        if is_static {
+            self.static_ids.push(id);
+        } else {
+            self.dynamic_ids.push(id);
+        }
+        id
+    }
+
+    /// Matching `src/nearby.c` / `find_in_box` / `find_neighbors`.
+    /// `list_mask`: `0x1000` = dynamic, `0x2000` = static, `0x3000` = both.
+    pub fn find_in_box(
+        &self,
+        exclude: Option<PartId>,
+        list_mask: u16,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+    ) -> Vec<PartId> {
+        let mut out = Vec::new();
+        let check_static = (list_mask & 0x2000) != 0;
+        let check_dyn = (list_mask & 0x1000) != 0;
+        let iter_static = self.static_ids.iter().filter(|_| check_static);
+        let iter_dyn = self.dynamic_ids.iter().filter(|_| check_dyn);
+        for &id in iter_static.chain(iter_dyn) {
+            if Some(id) == exclude {
+                continue;
+            }
+            if let Some(p) = self.part(id) {
+                if (p.flags2 & 0x2000) != 0 || (p.flags3 & 0x4000) != 0 {
+                    continue;
+                }
+                if matches!(p.part_type, 8 | 10 | 76 | 49) {
+                    continue;
+                }
+                let (px0, py0, px1, py1) = p.bounds();
+                if px0 < x1 && px1 > x0 && py0 < y1 && py1 > y0 {
+                    out.push(id);
+                }
+            }
+        }
+        out
     }
 
     pub fn rand_u16(&mut self) -> u16 {
@@ -130,6 +308,7 @@ impl SimWorld {
         puzzle_mode: bool,
     ) {
         self.clear();
+        self.set_anim_meta(anims);
         self.workshop_mode = !puzzle_mode;
         self.name = level.name.clone();
         self.goal_text = level.goal.clone();
@@ -199,6 +378,29 @@ impl SimWorld {
             }
         }
 
+        // Resolve appliance socket slot indices from loaded outlet `links[4..6]`.
+        let outlet_sockets: Vec<(PartId, u8, PartId)> = self
+            .parts
+            .iter()
+            .filter(|p| (p.flags3 & 2) != 0)
+            .flat_map(|p| {
+                let mut v = Vec::new();
+                if let Some(t) = p.links[4] {
+                    v.push((p.id, 0u8, t));
+                }
+                if let Some(t) = p.links[5] {
+                    v.push((p.id, 1u8, t));
+                }
+                v
+            })
+            .collect();
+        for (outlet_id, slot, app_id) in outlet_sockets {
+            if let Some(app) = self.part_mut(app_id) {
+                app.socket = slot;
+                app.links[4] = Some(outlet_id);
+            }
+        }
+
         // Reset outlines and animations for all loaded parts.
         let all_ids: Vec<PartId> = id_table.clone();
         for id in all_ids {
@@ -227,41 +429,102 @@ impl SimWorld {
             }
         }
 
-        // Separate unlocked parts into the parts bin in puzzle mode.
+        // Separate unlocked parts into the parts bin in puzzle mode (`src/level.c:setup_puzzle`).
         if puzzle_mode {
-            let mut to_bin: Vec<PartId> = Vec::new();
-            for &id in self.static_ids.iter().chain(self.dynamic_ids.iter()) {
-                if let Some(p) = self.part(id) {
-                    // `flags3 & 0x40` = locked in place for puzzle mode.
-                    if (p.flags3 & 0x0040) == 0 {
-                        to_bin.push(id);
-                    }
-                }
+            // First mark EVERY loaded part as locked (`0x8000`). All parts remaining on
+            // the playfield keep this lock flag so players cannot move pre-placed parts.
+            for p in &mut self.parts {
+                p.flags |= 0x8000;
             }
-            for id in to_bin {
-                let ptype = match self.part(id) {
-                    Some(p) => p.part_type,
-                    None => continue,
-                };
-                if matches!(ptype, 8 | 10 | 76) {
-                    // Keep belts/ropes attached to locked parts if any; otherwise remove to bin.
-                    let connected_locked = self.part(id).map(|p| {
-                        if let Some(b) = &p.belt {
-                            let f = b.first.and_then(|fid| self.part(fid)).map(|q| q.flags3 & 0x40 != 0).unwrap_or(false);
-                            let l = b.last.and_then(|lid| self.part(lid)).map(|q| q.flags3 & 0x40 != 0).unwrap_or(false);
-                            f && l
-                        } else if let Some(r) = &p.ropes[0] {
-                            let f = r.first.and_then(|fid| self.part(fid)).map(|q| q.flags3 & 0x40 != 0).unwrap_or(false);
-                            let l = r.last.and_then(|lid| self.part(lid)).map(|q| q.flags3 & 0x40 != 0).unwrap_or(false);
-                            f && l
-                        } else {
-                            false
-                        }
-                    }).unwrap_or(false);
+            let mut to_bin: Vec<PartId> = Vec::new();
+            let all_ordered: Vec<PartId> = self
+                .static_ids
+                .iter()
+                .chain(self.dynamic_ids.iter())
+                .copied()
+                .collect();
+            for id in &all_ordered {
+                let Some(p) = self.part(*id) else { continue };
+                if (p.flags3 & 0x0040) != 0 {
+                    continue;
+                }
+                if matches!(p.part_type, 8 | 10 | 76) {
+                    // Keep belts/ropes whose endpoints are both locked.
+                    let connected_locked = if let Some(b) = &p.belt {
+                        let f = b
+                            .first
+                            .and_then(|fid| self.part(fid))
+                            .map(|q| (q.flags3 & 0x40) != 0)
+                            .unwrap_or(false);
+                        let l = b
+                            .last
+                            .and_then(|lid| self.part(lid))
+                            .map(|q| (q.flags3 & 0x40) != 0)
+                            .unwrap_or(false);
+                        f && l
+                    } else if let Some(r) = &p.ropes[0] {
+                        let f = r
+                            .first
+                            .and_then(|fid| self.part(fid))
+                            .map(|q| (q.flags3 & 0x40) != 0)
+                            .unwrap_or(false);
+                        let l = r
+                            .last
+                            .and_then(|lid| self.part(lid))
+                            .map(|q| (q.flags3 & 0x40) != 0)
+                            .unwrap_or(false);
+                        f && l
+                    } else {
+                        false
+                    };
                     if connected_locked {
                         continue;
                     }
                 }
+                to_bin.push(*id);
+            }
+            // If any pulley is unlocked, also remove the rope attached to it (`src/level.c:518-537`).
+            let mut extra_ropes: Vec<PartId> = Vec::new();
+            for &id in &to_bin {
+                if let Some(p) = self.part(id) {
+                    if p.part_type == PULLEY {
+                        if let Some(r) = &p.ropes[1] {
+                            if !to_bin.contains(&r.owner) && !extra_ropes.contains(&r.owner) {
+                                extra_ropes.push(r.owner);
+                            }
+                        }
+                    }
+                }
+            }
+            to_bin.extend(extra_ropes);
+
+            // Also remove any belt/rope referencing an unlocked part going to the bin.
+            let mut dangling: Vec<PartId> = Vec::new();
+            for p in &self.parts {
+                if to_bin.contains(&p.id) {
+                    continue;
+                }
+                if p.part_type == BELT {
+                    if let Some(b) = &p.belt {
+                        if b.first.map(|f| to_bin.contains(&f)).unwrap_or(false)
+                            || b.last.map(|l| to_bin.contains(&l)).unwrap_or(false)
+                        {
+                            dangling.push(p.id);
+                        }
+                    }
+                } else if matches!(p.part_type, ROPE | 76) {
+                    if let Some(r) = &p.ropes[0] {
+                        if r.first.map(|f| to_bin.contains(&f)).unwrap_or(false)
+                            || r.last.map(|l| to_bin.contains(&l)).unwrap_or(false)
+                        {
+                            dangling.push(p.id);
+                        }
+                    }
+                }
+            }
+            to_bin.extend(dangling);
+
+            for id in to_bin {
                 self.return_part_to_bin(id);
             }
         } else {
@@ -478,6 +741,8 @@ impl SimWorld {
                 }
             }
         }
+        // Apply per-part behavior reset (hubs, anchors, fuse contacts, socket frames).
+        super::behaviors::reset_part_behavior(self, id);
     }
 
     pub fn spawn_part_from_bin(
@@ -581,8 +846,38 @@ impl SimWorld {
         self.static_ids.retain(|&x| x != id);
         self.dynamic_ids.retain(|&x| x != id);
 
-        // Detach any belt or rope referencing this part.
+        // Detach electrical sockets cleanly before removing.
+        if (p.flags3 & 0x0003) != 0 {
+            let affected_outlets: Vec<PartId> = self
+                .parts
+                .iter()
+                .filter(|o| (o.flags3 & 2) != 0 && (o.links[4] == Some(id) || o.links[5] == Some(id)))
+                .map(|o| o.id)
+                .collect();
+            for oid in affected_outlets {
+                if let Some(o) = self.part_mut(oid) {
+                    if o.links[4] == Some(id) { o.links[4] = None; }
+                    if o.links[5] == Some(id) { o.links[5] = None; }
+                }
+                super::behaviors::reset_part_behavior(self, oid);
+            }
+        }
+        // Detach any belt or rope referencing this part (and remove orphaned belt/rope owners).
+        let mut orphan_connectors: Vec<PartId> = Vec::new();
         for other in &mut self.parts {
+            if other.part_type == BELT {
+                if let Some(b) = &mut other.belt {
+                    if b.first == Some(id) || b.last == Some(id) {
+                        orphan_connectors.push(other.id);
+                    }
+                }
+            } else if matches!(other.part_type, ROPE | 76) {
+                if let Some(r) = &mut other.ropes[0] {
+                    if r.first == Some(id) || r.last == Some(id) {
+                        orphan_connectors.push(other.id);
+                    }
+                }
+            }
             if let Some(b) = &mut other.belt {
                 if b.first == Some(id) { b.first = None; }
                 if b.last == Some(id) { b.last = None; }
@@ -593,6 +888,12 @@ impl SimWorld {
             }
             for l in &mut other.links {
                 if *l == Some(id) { *l = None; }
+            }
+        }
+        // Restore belt-attached flag on endpoints of orphaned belts.
+        for cid in orphan_connectors {
+            if cid != id && self.part(cid).is_some() {
+                self.return_part_to_bin(cid);
             }
         }
 
@@ -683,8 +984,10 @@ impl SimWorld {
         for p in &mut self.parts {
             p.saved_pos = p.pos;
             p.prev_pos = p.pos;
+            p.old_pos = p.pos;
             p.saved_frame = p.frame;
             p.prev_frame = p.frame;
+            p.old_frame = p.frame;
             p.saved_state = p.state;
             p.saved_flags2 = p.flags2;
             p.vel = (0, 0);

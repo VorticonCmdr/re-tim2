@@ -1,162 +1,121 @@
+pub mod air_fire;
+pub mod creatures;
+pub mod electric_light;
+pub mod mechanical;
+pub mod motors;
+pub mod ropes_levers;
+
 use super::part::PartId;
 use super::world::SimWorld;
-use crate::gfx::framebuffer::SoundEvent;
 
-/// Rebuild gear meshing and laser beams (called on load, edit, and run start).
-pub fn reset_all_links(world: &mut SimWorld) {
-    let ids: Vec<PartId> = world
-        .static_ids
-        .iter()
-        .chain(world.dynamic_ids.iter())
-        .copied()
-        .collect();
-
-    // Gear meshing (`src/gears.c:reset_gear`).
-    for &id in &ids {
-        let (ptype, sp) = match world.part(id) {
-            Some(p) if p.part_type == 14 || p.part_type == 86 => (p.part_type, p.pos),
-            _ => continue,
-        };
-        let mut links = [None; 4];
-        for &qid in &ids {
-            if qid == id {
-                continue;
-            }
-            let (qtype, qp) = match world.part(qid) {
-                Some(q) if q.part_type == 14 || q.part_type == 86 => (q.part_type, q.pos),
-                _ => continue,
-            };
-            let dx = sp.0 - qp.0;
-            let dy = sp.1 - qp.1;
-            let (lx, ly, rx, ry, ax, ay, bx, by) = if ptype == 14 {
-                if qtype == 14 {
-                    (32, 0, -32, 0, 0, 32, 0, -32)
-                } else {
-                    (16, -8, -32, -8, -8, 16, -8, -32)
-                }
-            } else if qtype == 86 {
-                (16, 0, -16, 0, 0, 16, 0, -16)
-            } else {
-                (32, 8, -16, 8, 8, 32, 8, -16)
-            };
-            if dx == rx && dy == ry {
-                links[1] = Some(qid);
-            } else if dx == lx && dy == ly {
-                links[0] = Some(qid);
-            } else if dx == ax && dy == ay {
-                links[2] = Some(qid);
-            } else if dx == bx && dy == by {
-                links[3] = Some(qid);
-            }
-        }
-        if let Some(p) = world.part_mut(id) {
-            p.links[0] = links[0];
-            p.links[1] = links[1];
-            p.links[2] = links[2];
-            p.links[3] = links[3];
-        }
-    }
-
-    // Recompute laser beams.
-    trace_all_lasers(world);
-}
-
-/// Collision hook for interactive part types (`src/behavior/type*.c`, `src/gears.c`, `src/pipes.c`).
-pub fn on_collide(world: &mut SimWorld, a_id: PartId, b_id: PartId) {
-    let (a_type, b_type, a_vy, b_state, a_pos, b_pos) = match (world.part(a_id), world.part(b_id)) {
-        (Some(a), Some(b)) => (a.part_type, b.part_type, a.vel.1, b.state, a.pos, b.pos),
-        _ => return,
+/// Reset a single part's behavior-specific metadata (hubs, anchors, fuse contacts, outlet frame bits).
+/// Matches the `reset_*` callbacks in `src/partdefs.c`.
+pub fn reset_part_behavior(world: &mut SimWorld, id: PartId) {
+    let ptype = match world.part(id) {
+        Some(p) => p.part_type,
+        None => return,
     };
-
-    match b_type {
-        // Gear pushes colliding objects tangentially (`src/gears.c:collide_gear`).
-        14 | 86 => {
-            if b_state != 0 {
-                if let Some(ap) = world.part_mut(a_id) {
-                    let push = if b_state > 0 { 0x600 } else { -0x600 };
-                    ap.vel.0 = (ap.vel.0 + push).clamp(-0x1000, 0x1000);
-                }
-            }
+    match ptype {
+        5 | 6 | 13 | 14 | 26 | 31 | 40 | 50 | 86 | 89 | 90 => motors::reset(world, id, ptype),
+        3 | 11 | 17 | 23 | 37 | 72 | 77 | 108 | 139 => ropes_levers::reset(world, id, ptype),
+        4 | 16 | 18 | 19 | 22 | 24 | 36 | 45 | 51 | 55 | 62 | 70 | 74 | 75 | 78 | 79 | 80 | 109 | 138 => {
+            air_fire::reset(world, id, ptype);
         }
-        // Teeter-totter (`3`) tilts when hit on left or right side.
-        3 => {
-            let side = a_pos.0 - b_pos.0;
-            let new_state = if side < 30 { -1 } else if side > 48 { 1 } else { 0 };
-            if new_state != 0 {
-                if let Some(bp) = world.part_mut(b_id) {
-                    bp.state = new_state;
-                    bp.frame = if new_state < 0 { 0 } else { 2 };
-                }
-            }
+        20 | 21 | 25 | 27 | 29 | 30 | 34 | 38 | 67 | 81 | 91 | 92 | 93 | 94 | 95 | 96 | 120 | 148 => {
+            electric_light::reset(world, id, ptype);
         }
-        // Switch (`21`) toggles on impact.
-        21 => {
-            if a_vy.abs() > 150 {
-                if let Some(bp) = world.part_mut(b_id) {
-                    bp.state = 1 - bp.state;
-                    bp.frame = if bp.state != 0 { 1 } else { 0 };
-                }
-                world.sound_queue.push(SoundEvent::PlaySfx(3021));
-            }
-        }
-        // Boxing glove (`16`) triggers on contact.
-        16 => {
-            let flipped = world.part(b_id).map(|p| (p.flags2 & 0x10) != 0).unwrap_or(false);
-            if let Some(bp) = world.part_mut(b_id) {
-                bp.state = 1;
-            }
-            if let Some(ap) = world.part_mut(a_id) {
-                ap.vel.0 += if flipped { -0x1800 } else { 0x1800 };
-                ap.vel.1 -= 0x400;
-            }
-            world.sound_queue.push(SoundEvent::PlaySfx(3035));
-        }
-        // Bumper / pinball flipper (`32`, `33`, `35`).
-        32 | 33 | 35 => {
-            if let Some(ap) = world.part_mut(a_id) {
-                let dx = ap.pos.0 - b_pos.0;
-                let dy = ap.pos.1 - b_pos.1;
-                ap.vel.0 += dx.signum() * 0xA00;
-                ap.vel.1 += dy.signum() * 0xA00;
-            }
-            if let Some(bp) = world.part_mut(b_id) {
-                bp.state = 1;
-            }
-            world.sound_queue.push(SoundEvent::PlaySfx(3025));
-        }
-        // Gun (`17`) / Cannon (`24`) / Scissors (`25`) fire/snip when triggered.
-        17 | 24 | 25 => {
-            if let Some(bp) = world.part_mut(b_id) {
-                if bp.state == 0 {
-                    bp.state = 1;
-                }
-            }
-        }
-        // Pipe entrance (`97`, `98`, `88`, `57`): accelerate through horizontal/vertical pipes.
-        97 | 98 | 88 => {
-            let boost = if b_type == 88 {
-                let flipped = world.part(b_id).map(|p| (p.flags2 & 0x10) != 0).unwrap_or(false);
-                Some(if flipped { -0x1000 } else { 0x1000 })
-            } else {
-                None
-            };
-            if let (Some(boost), Some(ap)) = (boost, world.part_mut(a_id)) {
-                ap.vel.0 = boost;
-            }
-        }
-        // Balloon (`4`) pops on sharp objects (`25` scissors, `20` bullet, `91..93` laser).
-        _ if a_type == 4 && matches!(b_type, 20 | 25) => {
-            if let Some(ap) = world.part_mut(a_id) {
-                ap.flags2 |= 0x2000;
-            }
-            // Authentic balloon pop (`PART4.ANM` uses 3004).
-            world.sound_queue.push(SoundEvent::PlaySfx(3004));
+        12 | 15 | 32 | 33 | 42 | 54 | 58 | 61 | 65 | 66 => creatures::reset(world, id, ptype),
+        35 | 39 | 53 | 57 | 64 | 73 | 88 | 97 | 98 | 116 | 117 | 119 | 136 | 137 => {
+            mechanical::reset(world, id, ptype);
         }
         _ => {}
     }
 }
 
-/// Advance all per-part behaviors for one tick (`rolling.c`, `gears.c`, `lasers.c`, `ignite.c`, `behavior/*`).
+/// Rebuild gear meshing and laser beams (called on load, edit, and run start).
+pub fn reset_all_links(world: &mut SimWorld) {
+    motors::reset_all_gears(world);
+    electric_light::trace_all_lasers(world);
+}
+
+/// Collision hook for interactive part types (`src/behavior/type*.c`, `src/gears.c`, `src/pipes.c`).
+/// Returns `true` to perform default bounce response, or `false` to suppress it (e.g. springboard,
+/// switch, pipe entry, pool pocket).
+pub fn on_collide(
+    world: &mut SimWorld,
+    mover_id: PartId,
+    target_id: PartId,
+    edge: i32,
+    impact_angle: i32,
+) -> bool {
+    let target_type = match world.part(target_id) {
+        Some(p) if (p.flags2 & 0x2000) == 0 && (p.flags3 & 0x4000) == 0 => p.part_type,
+        _ => return true,
+    };
+    if let Some(mp) = world.part_mut(mover_id) {
+        mp.contact_part = Some(target_id);
+        mp.edge = edge;
+        mp.impact_angle = impact_angle;
+    }
+
+    match target_type {
+        5 | 6 | 14 | 26 | 31 | 40 | 86 | 89 => {
+            motors::on_collide(world, mover_id, target_id, target_type, edge, impact_angle)
+        }
+        3 | 37 | 77 | 139 => {
+            ropes_levers::on_collide(world, mover_id, target_id, target_type, edge, impact_angle)
+        }
+        4 | 16 | 19 | 22 | 51 | 55 | 70 | 74 | 78 | 79 | 109 => {
+            air_fire::on_collide(world, mover_id, target_id, target_type, edge, impact_angle)
+        }
+        20 | 21 | 25 | 81 => {
+            electric_light::on_collide(world, mover_id, target_id, target_type, edge, impact_angle)
+        }
+        12 | 15 | 32 | 33 | 42 | 52 | 54 | 58 | 61 | 65 | 66 => {
+            creatures::on_collide(world, mover_id, target_id, target_type, edge, impact_angle)
+        }
+        35 | 39 | 53 | 57 | 64 | 73 | 88 | 97 | 98 | 116 | 117 | 119 | 136 | 137 => {
+            mechanical::on_collide(world, mover_id, target_id, target_type, edge, impact_angle)
+        }
+        _ => true,
+    }
+}
+
+/// Rope pull callback dispatch (`src/partdefs.c:pull_*`, `src/tension.c`).
+pub fn on_pull(
+    world: &mut SimWorld,
+    puller_id: PartId,
+    target_id: PartId,
+    slot: i32,
+    direction: i32,
+    mass: i32,
+    force: i32,
+) {
+    let target_type = match world.part(target_id) {
+        Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
+        _ => return,
+    };
+    match target_type {
+        3 | 11 | 17 | 72 | 108 | 139 => {
+            ropes_levers::on_pull(world, puller_id, target_id, target_type, slot, direction, mass, force);
+        }
+        4 | 75 | 79 => {
+            air_fire::on_pull(world, puller_id, target_id, target_type, direction);
+        }
+        22 => {
+            air_fire::on_pull(world, puller_id, target_id, target_type, direction);
+        }
+        27 | 29 => {
+            electric_light::on_pull(world, target_id, target_type, direction);
+        }
+        31 | 89 | 90 => {
+            motors::on_pull(world, target_id, target_type, direction);
+        }
+        _ => {}
+    }
+}
+
+/// Advance all per-part behaviors for one fixed simulation tick.
 pub fn update_all_behaviors(world: &mut SimWorld) {
     let ids: Vec<PartId> = world
         .dynamic_ids
@@ -165,250 +124,205 @@ pub fn update_all_behaviors(world: &mut SimWorld) {
         .copied()
         .collect();
 
-    // Propagate electrical power along wire links (`links[4]`/`links[5]`) and switches.
+    // Update electrical power sources first so connected appliances see live power this tick.
     for &id in &ids {
-        let (ptype, state, l4, l5) = match world.part(id) {
-            Some(p) => (p.part_type, p.state, p.links[4], p.links[5]),
-            None => continue,
+        let ptype = match world.part(id) {
+            Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
+            _ => continue,
         };
-        if matches!(ptype, 21 | 22 | 26 | 38 | 96 | 120) && state != 0 {
-            for target in [l4, l5].into_iter().flatten() {
-                if let Some(tp) = world.part_mut(target) {
-                    if matches!(tp.part_type, 6 | 18 | 46 | 67 | 78 | 91 | 92 | 93) && tp.state == 0 {
-                        tp.state = 1;
-                    }
-                }
-            }
+        if matches!(ptype, 21 | 26 | 38 | 96 | 120) {
+            electric_light::propagate_outlet_power(world, id);
         }
     }
 
-    // Propagate gear rotation across meshed gears.
-    let gear_ids: Vec<PartId> = ids
-        .iter()
-        .copied()
-        .filter(|&id| world.part(id).map(|p| p.part_type == 14 || p.part_type == 86).unwrap_or(false))
-        .collect();
-    for gid in gear_ids {
-        let (state, links) = match world.part(gid) {
-            Some(p) => (p.state, [p.links[0], p.links[1], p.links[2], p.links[3]]),
-            None => continue,
-        };
-        if state != 0 {
-            for l in links.into_iter().flatten() {
-                if let Some(np) = world.part_mut(l) {
-                    if np.state == 0 {
-                        np.state = -state;
-                    }
-                }
-            }
-        }
-    }
-
-    // Update individual parts.
-    for id in ids {
+    // Update gears & belt-driven devices.
+    for &id in &ids {
         let ptype = match world.part(id) {
             Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
             _ => continue,
         };
         match ptype {
             // Rolling balls (`src/rolling.c`).
-            0 | 9 | 28 | 44 | 68 | 87 => {
-                if let Some(p) = world.part_mut(id) {
-                    let dx = if (p.flags & 1) != 0 {
-                        p.pos.0 - p.prev_pos.0
-                    } else {
-                        p.vel.0 >> 9
-                    };
-                    p.span_a[0] = p.span_a[0].wrapping_add(dx);
-                    let mask = if ptype == 9 { 15 } else { 7 };
-                    if ptype == 87 {
-                        if p.frame >= 5 && p.frame <= 20 {
-                            p.frame = p.saved_frame + ((p.span_a[0] / 6) & 7);
-                        }
-                    } else {
-                        p.frame = (p.span_a[0] / 6) & mask;
-                    }
-                }
+            0 | 9 | 28 | 43 | 44 | 59 | 63 | 68 | 87 => update_ball(world, id, ptype),
+            5 | 6 | 13 | 14 | 26 | 31 | 40 | 50 | 86 | 89 | 90 => {
+                motors::update(world, id, ptype);
             }
-            // Gears (`src/gears.c:animate_gear`).
-            14 | 86 => {
-                if let Some(p) = world.part_mut(id) {
-                    if p.state > 0 {
-                        p.frame = (p.frame + 1) % 5;
-                        if p.frame == 0 {
-                            p.frame = 1;
-                        }
-                    } else if p.state < 0 {
-                        p.frame -= 1;
-                        if p.frame <= 0 {
-                            p.frame = 4;
-                        }
-                    }
-                }
+            3 | 23 | 37 | 72 | 77 | 108 | 139 => {
+                ropes_levers::update(world, id, ptype);
             }
-            // Electric motor (`6`), Conveyor (`5`), Fan (`18`), Mixer (`46`), Mouse motor (`15`).
-            5 | 6 | 15 | 18 | 46 => {
-                if let Some(p) = world.part_mut(id) {
-                    if p.state != 0 {
-                        p.frame = (p.frame + 1) % 4;
-                    }
-                }
-                // Fan (`18`) blows nearby dynamic parts horizontally.
-                if ptype == 18 {
-                    let (fpos, fstate, fflip) = match world.part(id) {
-                        Some(p) => (p.pos, p.state, (p.flags2 & 0x10) != 0),
-                        None => continue,
-                    };
-                    if fstate != 0 {
-                        let dir = if fflip { -1 } else { 1 };
-                        for &did in &world.dynamic_ids.clone() {
-                            if let Some(dp) = world.part_mut(did) {
-                                let dy = (dp.pos.1 - fpos.1).abs();
-                                let dx = (dp.pos.0 - fpos.0) * dir;
-                                if dy < 48 && dx > 0 && dx < 220 {
-                                    dp.vel.0 += dir * 120;
-                                }
-                            }
-                        }
-                    }
-                }
+            4 | 16 | 18 | 19 | 22 | 24 | 36 | 41 | 45 | 51 | 55 | 62 | 69 | 70 | 74 | 75 | 78
+            | 79 | 80 | 109 | 138 => {
+                air_fire::update(world, id, ptype);
             }
-            // Light bulb (`67`) / Toaster (`78`) animate when powered.
-            67 | 78 => {
-                if let Some(p) = world.part_mut(id) {
-                    if p.state != 0 && p.frame == 0 {
-                        p.frame = 1;
-                    }
-                }
+            20 | 21 | 25 | 27 | 29 | 30 | 34 | 38 | 67 | 81 | 91 | 92 | 93 | 95 | 96 | 107
+            | 120 | 148 => {
+                electric_light::update(world, id, ptype);
             }
-            // Rocket (`47`, `50`) thrusts upward when lit.
-            47 | 50 => {
-                if let Some(p) = world.part_mut(id) {
-                    if p.state != 0 {
-                        p.vel.1 = (p.vel.1 - 350).max(-0x2000);
-                        p.frame = (p.frame + 1) % 4;
-                    }
-                }
+            12 | 15 | 32 | 33 | 42 | 54 | 58 | 61 | 65 | 66 => {
+                creatures::update(world, id, ptype);
             }
-            // Cannon (`24`) / Gun (`17`) fires sound when triggered.
-            17 | 24 => {
-                let fire = if let Some(p) = world.part_mut(id) {
-                    if p.state == 1 {
-                        p.state = 2;
-                        p.frame = 1;
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                };
-                if fire {
-                    world.sound_queue.push(SoundEvent::PlaySfx(3018));
-                }
-            }
-            // Candle (`39`) / Match (`40`) ignite nearby heat-sensitive parts.
-            39 | 40 | 51 | 52 | 55 => {
-                let (pos, state) = match world.part(id) {
-                    Some(p) => (p.pos, p.state),
-                    None => continue,
-                };
-                if state != 0 {
-                    for &did in &world.dynamic_ids.clone() {
-                        if did == id {
-                            continue;
-                        }
-                        if let Some(dp) = world.part_mut(did) {
-                            let dist2 = (dp.pos.0 - pos.0).pow(2) + (dp.pos.1 - pos.1).pow(2);
-                            if dist2 < 48 * 48 && matches!(dp.part_type, 4 | 47 | 50 | 58 | 62) {
-                                dp.state = 1;
-                            }
-                        }
-                    }
-                }
+            35 | 39 | 64 | 73 | 88 | 116 | 117 | 137 => {
+                mechanical::update(world, id, ptype);
             }
             _ => {}
         }
     }
 
-    trace_all_lasers(world);
+    // Trace all laser beams & apply heat/activation to hit parts (`src/lasers.c`).
+    electric_light::trace_all_lasers(world);
+    electric_light::check_all_lasers(world);
 }
 
-/// Trace laser beams (`91..93`, `95`) bouncing off mirrors (`94`).
-/// Ported from `src/lasers.c`.
-fn trace_all_lasers(world: &mut SimWorld) {
-    const LASER_PORT: [(i32, i32); 4] = [(51, 26), (26, 51), (-1, 26), (26, -1)];
-    const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
-    const REFLECTION: [[usize; 4]; 4] = [
-        [4, 4, 1, 3],
-        [0, 4, 4, 2],
-        [3, 1, 4, 4],
-        [4, 0, 2, 4],
-    ];
+/// Ported from `src/rolling.c`.
+fn update_ball(world: &mut SimWorld, id: PartId, ptype: u16) {
+    let Some(p) = world.part_mut(id) else { return };
+    if ptype == 63 {
+        // Pool ball (`damp_velocity`): zero gravity, gradual velocity damping.
+        if p.vel.0 > 0 {
+            p.vel.0 = (p.vel.0 - (p.vel.0 >> 8) - 8).max(0);
+        } else if p.vel.0 < 0 {
+            p.vel.0 = (p.vel.0 - (p.vel.0 >> 8) + 8).min(0);
+        }
+        if p.vel.1 > 0 {
+            p.vel.1 = (p.vel.1 - (p.vel.1 >> 8) - 8).max(0);
+        } else if p.vel.1 < 0 {
+            p.vel.1 = (p.vel.1 - (p.vel.1 >> 8) + 8).min(0);
+        }
+        return;
+    }
+    if ptype == 43 {
+        // Pinball: subtle idle glint animation.
+        if p.frame > 0 {
+            p.frame += 1;
+            if p.frame >= 4 {
+                p.frame = 0;
+            }
+        }
+        return;
+    }
+    let scale = if matches!(ptype, 28 | 44 | 87) { 2 } else { 1 };
+    let delta = if (p.flags & 1) != 0 {
+        let d = p.pos.0 - p.prev_pos.0;
+        p.span_b[0] = d * scale;
+        d
+    } else if (p.flags & 2) != 0 {
+        let d = p.vel.0 >> 9;
+        p.span_b[0] = if scale == 2 { d } else { d / 2 };
+        d
+    } else {
+        p.span_b[0]
+    };
+    p.span_a[0] = p.span_a[0].wrapping_add(delta);
+    let mask = if ptype == 9 { 15 } else { 7 };
+    if ptype == 87 {
+        if p.frame >= 5 && p.frame <= 20 {
+            p.frame = p.saved_frame + ((p.span_a[0] / 6) & 7);
+        }
+    } else if ptype == 59 {
+        // Super Ball gains slight bounce height handled in physics; spin visually.
+        p.frame = (p.span_a[0] / 6) & 7;
+    } else {
+        p.frame = (p.span_a[0] / 6) & mask;
+    }
+}
 
-    let laser_ids: Vec<PartId> = world
-        .static_ids
-        .iter()
-        .copied()
-        .filter(|&id| world.part(id).map(|p| matches!(p.part_type, 91 | 92 | 93)).unwrap_or(false))
-        .collect();
-
-    for lid in laser_ids {
-        let (pos, frame, state) = match world.part(lid) {
-            Some(p) => (p.pos, (p.saved_frame.clamp(0, 3)) as usize, p.state),
+/// Ported from `src/ignite.c:activate_nearby`.
+/// Lights fuses, pops balloons/blimps, heats coffee pots, activates nitroglycerine, startles cat.
+pub fn activate_nearby(world: &mut SimWorld, source_id: PartId, left: i32, right: i32, top: i32, bottom: i32) {
+    let (sx, sy) = match world.part(source_id) {
+        Some(p) => p.pos,
+        None => return,
+    };
+    let x0 = sx + left;
+    let x1 = sx + right;
+    let y0 = sy + top;
+    let y1 = sy + bottom;
+    let nearby = world.find_in_box(Some(source_id), 0x3000, x0, y0, x1, y1);
+    for qid in nearby {
+        let (qtype, qpos, qflags3, qcontact, qstate) = match world.part(qid) {
+            Some(q) => (q.part_type, q.pos, q.flags3, q.contact, q.state),
             None => continue,
         };
-        let mut path = Vec::new();
-        if state != 0 {
-            let mut dir = frame;
-            let mut cx = pos.0 + LASER_PORT[dir].0;
-            let mut cy = pos.1 + LASER_PORT[dir].1;
-            path.push((cx, cy));
-            for _ in 0..8 {
-                let (dx, dy) = DIRS[dir];
-                let mut hit_mirror = None;
-                let mut best_t = 600i32;
-                for &oid in &world.static_ids {
-                    if oid == lid {
-                        continue;
-                    }
-                    if let Some(o) = world.part(oid) {
-                        let (x0, y0, x1, y1) = o.bounds();
-                        let t = if dx > 0 && cy >= y0 && cy <= y1 && x0 > cx {
-                            Some(x0 - cx)
-                        } else if dx < 0 && cy >= y0 && cy <= y1 && x1 < cx {
-                            Some(cx - x1)
-                        } else if dy > 0 && cx >= x0 && cx <= x1 && y0 > cy {
-                            Some(y0 - cy)
-                        } else if dy < 0 && cx >= x0 && cx <= x1 && y1 < cy {
-                            Some(cy - y1)
-                        } else {
-                            None
-                        };
-                        if let Some(t) = t {
-                            if t < best_t {
-                                best_t = t;
-                                hit_mirror = Some((oid, o.part_type, o.frame.clamp(0, 3) as usize));
-                            }
-                        }
-                    }
+        // Fuse contact check for flammable/fuse parts (`flags3 & 4`).
+        if (qflags3 & 4) != 0 && qstate == 0 {
+            let fx = qpos.0 + qcontact.0;
+            let fy = qpos.1 + qcontact.1;
+            if fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1 {
+                if let Some(q) = world.part_mut(qid) {
+                    q.state = 1;
                 }
-                cx += dx * best_t;
-                cy += dy * best_t;
-                path.push((cx, cy));
-                if let Some((_oid, 94, mframe)) = hit_mirror {
-                    let next_dir = REFLECTION[mframe][dir];
-                    if next_dir >= 4 {
-                        break;
-                    }
-                    dir = next_dir;
-                } else {
-                    break;
+            } else {
+                // Also allow close flame overlap on candle/cannon/dynamite/rocket/missile/fireworks.
+                if let Some(q) = world.part_mut(qid) {
+                    q.state = 1;
                 }
             }
         }
-        if let Some(lp) = world.part_mut(lid) {
-            lp.beam_path = path;
+        match qtype {
+            4 => {
+                // Balloon pops on flame.
+                if let Some(q) = world.part_mut(qid) {
+                    q.state = 1;
+                }
+            }
+            62 => {
+                // Coffee pot starts boiling!
+                if let Some(q) = world.part_mut(qid) {
+                    q.state = 1;
+                }
+            }
+            74 => {
+                // Nitroglycerine detonates!
+                air_fire::detonate_nitro(world, qid);
+            }
+            109 => {
+                // Blimp catches fire / explodes.
+                if let Some(q) = world.part_mut(qid) {
+                    q.state = 2;
+                }
+            }
+            12 => {
+                // Curie Cat panics when near flame.
+                if let Some(q) = world.part_mut(qid) {
+                    q.state = 3;
+                    q.vel.1 = -0x800;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Ported from `src/behavior/effects.c:apply_effects`.
+/// Triggers bump-activated devices inside a world-space effect box (e.g. from Jack-in-the-box).
+pub fn apply_effects(world: &mut SimWorld, source_id: PartId, left: i32, right: i32, top: i32, bottom: i32) {
+    let (sx, sy) = match world.part(source_id) {
+        Some(p) => p.pos,
+        None => return,
+    };
+    let nearby = world.find_in_box(Some(source_id), 0x3000, sx + left, sy + top, sx + right, sy + bottom);
+    for qid in nearby {
+        let qtype = match world.part(qid) {
+            Some(q) => q.part_type,
+            None => continue,
+        };
+        match qtype {
+            6 => motors::activate_6(world, qid),
+            15 => creatures::activate_15(world, qid),
+            16 | 25 | 22 | 37 | 77 | 78 | 137 => {
+                if let Some(q) = world.part_mut(qid) {
+                    if q.state == 0 {
+                        q.state = 1;
+                    }
+                }
+            }
+            21 => electric_light::toggle_switch_21(world, qid),
+            3 | 139 => {
+                if let Some(q) = world.part_mut(qid) {
+                    q.state = if q.frame < 1 { 1 } else { -1 };
+                }
+            }
+            _ => {}
         }
     }
 }

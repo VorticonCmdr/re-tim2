@@ -325,4 +325,212 @@ mod tests {
         let sys = arch.get("SYSTEM.RES").unwrap();
         assert!(sys.starts_with(b"Fran"), "expected French SYSTEM.RES, got {:?}", &sys[..20.min(sys.len())]);
     }
+
+    #[test]
+    fn test_preplaced_parts_are_locked_and_bin_parts_movable() {
+        use super::game::engine::{FIELD_LEFT, FIELD_TOP};
+        use super::game::{KeyAction, Tim2Engine};
+
+        let arch = load_game_archive();
+        let mut engine = Tim2Engine::new(arch).expect("create engine");
+
+        for n in 0..10 {
+            engine.load_puzzle(n, true).expect("load puzzle");
+            assert!(!engine.world.parts.is_empty());
+            for p in &engine.world.parts {
+                assert!(
+                    (p.flags & 0x8000) != 0,
+                    "puzzle {} pre-placed part id={} type={} must be locked (0x8000)",
+                    n + 1,
+                    p.id,
+                    p.part_type
+                );
+            }
+        }
+
+        // Load TLEV1 and try clicking & dragging a pre-placed part.
+        engine.load_puzzle(0, true).expect("load TLEV1");
+        let target = engine
+            .world
+            .parts
+            .iter()
+            .find(|p| !matches!(p.part_type, 8 | 10 | 76) && (p.flags3 & 0x4000) == 0)
+            .cloned()
+            .expect("TLEV1 has a pre-placed part");
+        let orig_pos = target.pos;
+        let sx = FIELD_LEFT + target.pos.0 + target.size.0 / 2;
+        let sy = FIELD_TOP + target.pos.1 + target.size.1 / 2;
+        engine.on_mouse_down(sx, sy, false);
+        assert!(engine.selected.is_none(), "clicking locked part must NOT select it");
+        engine.on_mouse_move(sx + 60, sy + 40);
+        engine.on_mouse_up(sx + 60, sy + 40);
+        assert_eq!(
+            engine.world.part(target.id).unwrap().pos,
+            orig_pos,
+            "locked pre-placed part must NOT move when dragged"
+        );
+
+        // Spawn a part from the bin and verify it IS unlocked and movable/deletable.
+        if !engine.world.bin_slots.is_empty() {
+            let pid = engine
+                .world
+                .spawn_part_from_bin(0, 200, 120, &engine.assets.part_anims)
+                .expect("spawn from bin");
+            let flags = engine.world.part(pid).unwrap().flags;
+            assert_eq!(flags & 0x8000, 0, "bin-placed part must be unlocked");
+            let bx = FIELD_LEFT + 200 + 8;
+            let by = FIELD_TOP + 120 + 8;
+            engine.on_mouse_down(bx, by, false);
+            assert_eq!(engine.selected, Some(pid), "clicking unlocked part must select it");
+            engine.on_mouse_move(bx + 40, by + 20);
+            engine.on_mouse_up(bx + 40, by + 20);
+            assert_ne!(
+                engine.world.part(pid).unwrap().pos,
+                (200, 120),
+                "unlocked bin part should move when dragged"
+            );
+            engine.on_key(KeyAction::Delete);
+            assert!(engine.world.part(pid).is_none(), "Delete should return unlocked part to bin");
+        }
+    }
+
+    #[test]
+    fn test_mouse_motor_and_core_mechanics() {
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::{attach_socket, connect_belt, connect_rope};
+
+        let arch = load_game_archive();
+        let mut engine = Tim2Engine::new(arch).expect("create engine");
+        engine.start_workshop();
+
+        // 1. Mouse Motor (6) woken by falling Bowling Ball (0) drives Conveyor (5) & Gear (14) via Belt (8).
+        let cage = engine.world.spawn_created_part(6, 200, 200, Some(true));
+        engine.world.reset_part(cage, &engine.assets.part_anims);
+        let conv = engine.world.spawn_created_part(5, 320, 200, Some(true));
+        engine.world.reset_part(conv, &engine.assets.part_anims);
+        let belt = connect_belt(&mut engine.world, cage, conv).expect("connect belt");
+        assert_eq!(engine.world.part(belt).unwrap().part_type, 8);
+        let ball = engine.world.spawn_created_part(0, 208, 120, Some(false));
+        engine.world.reset_part(ball, &engine.assets.part_anims);
+
+        engine.world.begin_run();
+        let mut mouse_ran = false;
+        let mut conv_moved = false;
+        let mut mouse_animated = false;
+        for _ in 0..45 {
+            engine.world.step();
+            if let Some(c) = engine.world.part(cage) {
+                if c.state != 0 { mouse_ran = true; }
+                if c.frame > 0 { mouse_animated = true; }
+            }
+            if let Some(cv) = engine.world.part(conv) {
+                if cv.state != 0 { conv_moved = true; }
+            }
+        }
+        engine.world.end_run();
+        assert!(mouse_ran, "Mouse Motor (6) must activate when bumped by a falling ball");
+        assert!(mouse_animated, "Mouse Motor (6) must animate running frames when active");
+        assert!(conv_moved, "Belt-connected Conveyor (5) must be driven by Mouse Motor (6)");
+
+        // 2. Curie Cat (12) wakes nearby Mouse Motor (6).
+        engine.start_workshop();
+        let cage2 = engine.world.spawn_created_part(6, 200, 200, Some(true));
+        engine.world.reset_part(cage2, &engine.assets.part_anims);
+        let cat = engine.world.spawn_created_part(12, 208, 200, Some(false));
+        engine.world.reset_part(cat, &engine.assets.part_anims);
+        engine.world.begin_run();
+        for _ in 0..5 {
+            engine.world.step();
+        }
+        assert_ne!(engine.world.part(cage2).unwrap().state, 0, "Curie Cat (12) should wake nearby Mouse Motor (6)");
+        engine.world.end_run();
+
+        // 3. Springboard (39) launches falling ball upward.
+        engine.start_workshop();
+        let spring = engine.world.spawn_created_part(39, 200, 200, Some(true));
+        engine.world.reset_part(spring, &engine.assets.part_anims);
+        let sball = engine.world.spawn_created_part(9, 210, 150, Some(false));
+        engine.world.reset_part(sball, &engine.assets.part_anims);
+        engine.world.begin_run();
+        let mut boosted = false;
+        for _ in 0..40 {
+            engine.world.step();
+            if engine.world.part(sball).unwrap().vel.1 < -0x800 {
+                boosted = true;
+            }
+        }
+        engine.world.end_run();
+        assert!(boosted, "Springboard (39) must launch ball strongly upward");
+
+        // 4. Outlet (120) auto-plugs Fan (24) and spins Pinwheel (40).
+        engine.start_workshop();
+        let outlet = engine.world.spawn_created_part(120, 100, 200, Some(true));
+        engine.world.reset_part(outlet, &engine.assets.part_anims);
+        let fan = engine.world.spawn_created_part(24, 104, 200, Some(true));
+        engine.world.reset_part(fan, &engine.assets.part_anims);
+        if let Some(fp) = engine.world.part_mut(fan) {
+            fp.flags2 |= 0x10; // blow right
+        }
+        attach_socket(&mut engine.world, fan);
+        assert_eq!(engine.world.part(outlet).unwrap().links[4], Some(fan), "Fan should auto-plug into outlet");
+        let pin = engine.world.spawn_created_part(40, 220, 200, Some(true));
+        engine.world.reset_part(pin, &engine.assets.part_anims);
+        engine.world.begin_run();
+        for _ in 0..10 {
+            engine.world.step();
+        }
+        assert_ne!(engine.world.part(pin).unwrap().state, 0, "Powered Fan (24) must spin Pinwheel (40)");
+        engine.world.end_run();
+
+        // 5. Candle (138) lights Dynamite (19) -> Explosion (41) destroys Brick Wall (1).
+        engine.start_workshop();
+        let candle = engine.world.spawn_created_part(138, 200, 200, Some(true));
+        if let Some(c) = engine.world.part_mut(candle) { c.state = 1; }
+        let dyn_p = engine.world.spawn_created_part(19, 212, 200, Some(true));
+        engine.world.reset_part(dyn_p, &engine.assets.part_anims);
+        let wall = engine.world.spawn_created_part(1, 228, 200, Some(true));
+        engine.world.begin_run();
+        for _ in 0..50 {
+            engine.world.step();
+        }
+        assert_ne!(
+            engine.world.part(wall).unwrap().flags2 & 0x2000,
+            0,
+            "Dynamite explosion should destroy adjacent Brick Wall (1)"
+        );
+        engine.world.end_run();
+
+        // 6. Hedge Trimmers (37) cuts Rope (10), and Balloon (4) pops on Tack (53).
+        engine.start_workshop();
+        let cleat = engine.world.spawn_created_part(23, 200, 100, Some(true));
+        engine.world.reset_part(cleat, &engine.assets.part_anims);
+        let bucket = engine.world.spawn_created_part(17, 200, 180, Some(false));
+        engine.world.reset_part(bucket, &engine.assets.part_anims);
+        let rope = connect_rope(&mut engine.world, 10, cleat, 0, &[], bucket, 0).expect("connect rope");
+        let trim = engine.world.spawn_created_part(37, 195, 130, Some(true));
+        if let Some(tp) = engine.world.part_mut(trim) { tp.state = 1; }
+        let balloon = engine.world.spawn_created_part(4, 340, 200, Some(false));
+        let tack = engine.world.spawn_created_part(53, 340, 180, Some(true));
+        engine.world.begin_run();
+        for _ in 0..30 {
+            engine.world.step();
+        }
+        assert_ne!(engine.world.part(rope).unwrap().flags2 & 0x2000, 0, "Hedge Trimmers (37) should cut Rope (10)");
+        let _ = tack;
+        assert_ne!(engine.world.part(balloon).unwrap().flags2 & 0x2000, 0, "Balloon (4) should pop on Thumb Tack (53)");
+        engine.world.end_run();
+
+        // 7. Red Laser (91) reflects off Mirror (94) and powers red Plug (96).
+        engine.start_workshop();
+        let laser = engine.world.spawn_created_part(91, 100, 100, Some(true));
+        if let Some(lp) = engine.world.part_mut(laser) { lp.state = 1; lp.saved_frame = 0; lp.frame = 0; }
+        let plug = engine.world.spawn_created_part(96, 260, 100, Some(true));
+        if let Some(pp) = engine.world.part_mut(plug) { pp.frame = 1; } // red = 1
+        engine.world.begin_run();
+        for _ in 0..5 {
+            engine.world.step();
+        }
+        assert_ne!(engine.world.part(plug).unwrap().state, 0, "Red Laser (91) should power red Plug (96)");
+        engine.world.end_run();
+    }
 }

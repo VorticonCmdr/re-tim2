@@ -1,6 +1,7 @@
 use super::framebuffer::Framebuffer;
 use crate::res::anim::AnimAsset;
 use crate::res::bitmap::BitmapAsset;
+use crate::sim::belts_ropes::rope_chain_points;
 use crate::sim::part::{Part, PartId};
 use crate::sim::part_defs::part_desc;
 use crate::sim::part_defs_table::DrawKind;
@@ -9,6 +10,7 @@ use std::collections::HashMap;
 
 /// Render all visible parts in the 9 DOS depth layers (8 down to 0).
 /// Ported from `src/render.c` and `src/sprites.c`.
+#[allow(clippy::too_many_arguments)]
 pub fn render_world(
     fb: &mut Framebuffer,
     world: &SimWorld,
@@ -43,7 +45,7 @@ pub fn render_world(
         }
     }
 
-    // Draw lasers on top of sprites for clear visibility.
+    // Draw lasers (`91..93`, `95`) on top of sprites for clear visibility.
     for &id in &world.static_ids {
         if let Some(p) = world.part(id) {
             if matches!(p.part_type, 91 | 92 | 93 | 95) && !p.beam_path.is_empty() {
@@ -69,7 +71,7 @@ pub fn render_world(
         }
     }
 
-    // Subtle dashed goal area hint when toggled or in edit mode.
+    // Subtle dashed goal area hint when toggled.
     if show_goals && world.goals_enabled != 0 {
         for g in &world.goals {
             if g.part_id.is_some() && g.w > 0 && g.h > 0 {
@@ -78,21 +80,23 @@ pub fn render_world(
         }
     }
 
-    // Draw selection outline.
+    // Draw selection outline (never on locked parts).
     if let Some(sel_id) = selected {
         if let Some(p) = world.part(sel_id) {
-            let x = p.pos.0 - origin_x;
-            let y = p.pos.1 - origin_y;
-            let w = p.size.0.max(p.default_size.0).max(8);
-            let h = p.size.1.max(p.default_size.1).max(8);
-            if invalid_selected {
-                fb.video_line(x, y + 1, x + w - 1, y + h - 1, 0);
-                fb.video_line(x, y + h - 1, x + w - 1, y + 1, 0);
-                fb.video_line(x, y, x + w - 1, y + h - 2, 12);
-                fb.video_line(x, y + h - 2, x + w - 1, y, 12);
-                fb.draw_border_style(x, y, w, h, 2);
-            } else {
-                fb.draw_border_style(x, y, w, h, 0);
+            if (p.flags & 0x8000) == 0 {
+                let x = p.pos.0 - origin_x;
+                let y = p.pos.1 - origin_y;
+                let w = p.size.0.max(p.default_size.0).max(8);
+                let h = p.size.1.max(p.default_size.1).max(8);
+                if invalid_selected {
+                    fb.video_line(x, y + 1, x + w - 1, y + h - 1, 0);
+                    fb.video_line(x, y + h - 1, x + w - 1, y + 1, 0);
+                    fb.video_line(x, y, x + w - 1, y + h - 2, 12);
+                    fb.video_line(x, y + h - 2, x + w - 1, y, 12);
+                    fb.draw_border_style(x, y, w, h, 2);
+                } else {
+                    fb.draw_border_style(x, y, w, h, 0);
+                }
             }
         }
     }
@@ -134,25 +138,45 @@ fn draw_part(
         DrawKind::Rope => {
             if let Some(r) = &p.ropes[0] {
                 let color = if p.part_type == 10 { 0x86 } else { 0x85 };
-                let x1 = r.ends[0].0 - origin_x;
-                let y1 = r.ends[0].1 - origin_y;
-                let x2 = r.ends[1].0 - origin_x;
-                let y2 = r.ends[1].1 - origin_y;
-                let slack = r.slack.clamp(0, 40);
-                fb.draw_rope_line(x1, y1, x2, y2, slack, color);
-                if let Some(anim) = anims.get(&p.part_type) {
-                    if anim.count() > 0 {
-                        if let Some(fid) = r.first {
-                            if world.part(fid).map(|q| q.part_type != 7 && q.part_type != 49).unwrap_or(false) {
-                                fb.draw_anim(anim, bitmaps, 0, x1 - 8, y1 - 7, 0, false);
+                let pts = rope_chain_points(world, p.id);
+                if pts.len() >= 2 {
+                    for (i, win) in pts.windows(2).enumerate() {
+                        let slack = if i == 0 || i == pts.len() - 2 {
+                            r.slack.clamp(0, 32)
+                        } else {
+                            0
+                        };
+                        fb.draw_rope_line(
+                            win[0].0 - origin_x,
+                            win[0].1 - origin_y,
+                            win[1].0 - origin_x,
+                            win[1].1 - origin_y,
+                            slack,
+                            color,
+                        );
+                    }
+                    if let Some(anim) = anims.get(&p.part_type) {
+                        if anim.count() > 0 {
+                            let first_pt = pts[0];
+                            let last_pt = pts[pts.len() - 1];
+                            if let Some(fid) = r.first {
+                                if world.part(fid).map(|q| q.part_type != 7 && q.part_type != 49).unwrap_or(false) {
+                                    fb.draw_anim(anim, bitmaps, 0, first_pt.0 - origin_x - 8, first_pt.1 - origin_y - 7, 0, false);
+                                }
                             }
-                        }
-                        if let Some(lid) = r.last {
-                            if world.part(lid).map(|q| q.part_type != 7 && q.part_type != 49).unwrap_or(false) {
-                                fb.draw_anim(anim, bitmaps, 0, x2 - 8, y2 - 7, 0, false);
+                            if let Some(lid) = r.last {
+                                if world.part(lid).map(|q| q.part_type != 7 && q.part_type != 49).unwrap_or(false) {
+                                    fb.draw_anim(anim, bitmaps, 0, last_pt.0 - origin_x - 8, last_pt.1 - origin_y - 7, 0, false);
+                                }
                             }
                         }
                     }
+                } else {
+                    let x1 = r.ends[0].0 - origin_x;
+                    let y1 = r.ends[0].1 - origin_y;
+                    let x2 = r.ends[1].0 - origin_x;
+                    let y2 = r.ends[1].1 - origin_y;
+                    fb.draw_rope_line(x1, y1, x2, y2, r.slack.clamp(0, 40), color);
                 }
             }
         }
@@ -161,18 +185,50 @@ fn draw_part(
         }
         DrawKind::None => {}
         _ => {
-            // Sprite, Laser, Special
             if desc.layers[0] != layer && desc.layers[1] != layer {
                 return;
             }
             let anim = match anims.get(&p.part_type) {
-                Some(a) => a,
-                None => return,
+                Some(a) if a.count() > 0 => a,
+                _ => return,
             };
-            if anim.count() == 0 {
-                return;
-            }
-            let frame_idx = (p.frame.max(0) as usize).min(anim.count() - 1);
+
+            // Two-layer special drawing (`draw_11`, `draw_17`, `draw_108`, `draw_37`, `draw_77`, `draw_71`).
+            let frame_idx = match p.part_type {
+                11 | 17 => {
+                    if layer == 2 {
+                        1.min(anim.count() - 1)
+                    } else {
+                        0
+                    }
+                }
+                108 => {
+                    if layer == 2 {
+                        (p.frame.max(0) as usize + 1).min(anim.count() - 1)
+                    } else {
+                        0
+                    }
+                }
+                71 => {
+                    // Boxes: frame pair (back on layer 4, front on layer 0).
+                    let base = (p.saved_frame.max(0) as usize) * 2;
+                    if layer == 0 {
+                        (base + 1).min(anim.count() - 1)
+                    } else {
+                        base.min(anim.count() - 1)
+                    }
+                }
+                37 | 77 => {
+                    // Hedge Trimmers / Tin Snips: second blade frame on layer 0.
+                    if layer == 0 && anim.count() > 1 {
+                        (p.frame.max(0) as usize).min(anim.count() - 1)
+                    } else {
+                        (p.frame.max(0) as usize).min(anim.count() - 1)
+                    }
+                }
+                _ => (p.frame.max(0) as usize).min(anim.count() - 1),
+            };
+
             let r0 = anim.anim_bounds(0).unwrap_or((0, 0, p.size.0, p.size.1));
             let mut x = p.pos.0 - origin_x;
             let mut y = p.pos.1 - origin_y;

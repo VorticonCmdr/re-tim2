@@ -89,7 +89,9 @@ pub fn step_machine(world: &mut SimWorld) {
         };
 
         if let Some(p) = world.part_mut(*id) {
+            p.old_pos = p.prev_pos;
             p.prev_pos = p.pos;
+            p.old_frame = p.prev_frame;
             p.prev_frame = p.frame;
             if (p.flags3 & 0x0800) != 0 {
                 p.vel.1 -= acc;
@@ -111,6 +113,14 @@ pub fn step_machine(world: &mut SimWorld) {
             if p.pos.0 < -1000 || p.pos.0 > 2000 || p.pos.1 < -1000 || p.pos.1 > 2000 {
                 p.flags2 |= 0x2000;
             }
+        }
+    }
+
+    // Track prev_frame for static parts so ANIM_PLAY fires accurately.
+    for id in &static_ids {
+        if let Some(p) = world.part_mut(*id) {
+            p.old_frame = p.prev_frame;
+            p.prev_frame = p.frame;
         }
     }
 
@@ -139,7 +149,7 @@ pub fn step_machine(world: &mut SimWorld) {
     super::belts_ropes::constrain_ropes(world);
     super::belts_ropes::update_all_belts_and_ropes(world);
 
-    // 4. Per-part behaviors (rolling, gears, conveyors, fans, rockets, switches, lasers, etc.).
+    // 4. Per-part behaviors (rolling, gears, motors, conveyors, fans, rockets, switches, lasers, creatures, pipes).
     super::behaviors::update_all_behaviors(world);
 
     // 5. Evaluate puzzle solve goals (`src/motion.asm:_check_goals`).
@@ -151,20 +161,26 @@ fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool
         (Some(a), Some(b)) => (a.clone(), b.clone()),
         _ => return,
     };
-    if (b.flags2 & 0x2000) != 0 || (b.flags3 & 0x4000) != 0 {
+    if (a.flags2 & 0x2000) != 0 || (b.flags2 & 0x2000) != 0 || (b.flags3 & 0x4000) != 0 {
         return;
     }
-    if matches!(b.part_type, 8 | 10 | 76) || matches!(a.part_type, 8 | 10 | 76) {
+    if matches!(b.part_type, 8 | 10 | 76 | 49) || matches!(a.part_type, 8 | 10 | 76 | 49) {
         return;
     }
-    // Lasers and beams don't physically block.
-    if matches!(b.part_type, 91 | 92 | 93 | 95) {
+    // Scenery parts (`flags3 & 0x1000`) and Laser Mixer (`95`) don't physically block.
+    if (b.flags3 & 0x1000) != 0 || b.part_type == 95 || b.part_type == 41 || a.part_type == 41 {
         return;
     }
 
     let (ax0, ay0, ax1, ay1) = a.bounds();
     let (bx0, by0, bx1, by1) = b.bounds();
     if ax1 <= bx0 || ax0 >= bx1 || ay1 <= by0 || ay0 >= by1 {
+        return;
+    }
+
+    // Hollow open-top containment for Bucket (`17`), Leaky Bucket (`108`), Laundry Basket (`11`), Boxes (`71`).
+    if matches!(b.part_type, 11 | 17 | 71 | 108) && (ax1 - ax0) < (bx1 - bx0) - 4 {
+        resolve_container(world, a_id, b_id, &a, &b);
         return;
     }
 
@@ -180,50 +196,46 @@ fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool
         return;
     }
 
-    let a_bounce = part_bounce(world, &a);
-    let b_bounce = part_bounce(world, &b);
-    let restitution = a_bounce.min(b_bounce).clamp(0, 256);
-    let b_friction = part_friction(world, &b).clamp(0, 256);
-
-    // Notify behavior collision callbacks.
-    super::behaviors::on_collide(world, a_id, b_id);
-
-    // Determine contact normal (`0` = right, `2` = down, `4` = left, `6` = up).
-    let (mut nx, mut ny, pen, edge_angle) = if overlap_y <= overlap_x {
+    // Determine contact normal, edge (`0`=top, `2`=right, `4`=bottom, `6`=left), and impact_angle.
+    let (nx, ny, pen, edge, impact_angle) = if overlap_y <= overlap_x {
         let acy = (ay0 + ay1) / 2;
         let bcy = (by0 + by1) / 2;
         if acy < bcy {
-            (0, -1, overlap_y, 0)
+            (0, -1, overlap_y, 0, 0x0000)
         } else {
-            (0, 1, overlap_y, 0x8000)
+            (0, 1, overlap_y, 4, 0x8000)
         }
     } else {
         let acx = (ax0 + ax1) / 2;
         let bcx = (bx0 + bx1) / 2;
         if acx < bcx {
-            (-1, 0, overlap_x, 0x4000)
+            (-1, 0, overlap_x, 6, 0xC000)
         } else {
-            (1, 0, overlap_x, 0xC000)
+            (1, 0, overlap_x, 2, 0x4000)
         }
     };
 
-    // Conveyors push horizontal velocity on top contact.
-    if b.part_type == 5 && ny == -1 && b.state != 0 {
-        if let Some(ap) = world.part_mut(a_id) {
-            let push = if b.state > 0 { 0x600 } else { -0x600 };
-            ap.vel.0 = (ap.vel.0 + push).clamp(-0x1200, 0x1200);
+    // Invoke behavior collision callbacks on target `b`, AND on mover `a` for dynamic-dynamic pairs.
+    let mut do_bounce = super::behaviors::on_collide(world, a_id, b_id, edge, impact_angle);
+    if !b_static {
+        let opp_edge = (edge + 4) & 7;
+        let opp_angle = (impact_angle + 0x8000) & 0xFFFF;
+        if !super::behaviors::on_collide(world, b_id, a_id, opp_edge, opp_angle) {
+            do_bounce = false;
         }
     }
-
-    // Trampoline gives big upward bounce!
-    let effective_bounce = if b.part_type == 12 && ny == -1 {
-        265
-    } else {
-        restitution
-    };
-    if b.part_type == 12 && ny == -1 && a.vel.1 > 200 {
-        world.sound_queue.push(SoundEvent::PlaySfx(3021));
+    if !do_bounce {
+        return;
     }
+
+    let a_bounce = part_bounce(world, &a);
+    let b_bounce = part_bounce(world, &b);
+    let mut restitution = a_bounce.min(b_bounce).clamp(0, 256);
+    // Super Ball (`59`) gains height slightly on each bounce!
+    if a.part_type == 59 || b.part_type == 59 {
+        restitution = 264;
+    }
+    let b_friction = part_friction(world, &b).clamp(0, 256);
 
     if b_static {
         if let Some(ap) = world.part_mut(a_id) {
@@ -231,17 +243,16 @@ fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool
             ap.pos.1 += ny * pen;
             ap.sync_fixed_from_pos();
             ap.contact_part = Some(b_id);
-            ap.impact_angle = edge_angle;
+            ap.impact_angle = impact_angle;
 
             let mut vx = ap.vel.0;
             let mut vy = ap.vel.1;
             if ny != 0 {
                 let vn = vy * ny;
                 if vn < 0 {
-                    let bounced = -((vy * effective_bounce) >> 8);
+                    let bounced = -((vy * restitution) >> 8);
                     vy = if bounced.abs() < 64 { 0 } else { bounced };
-                    // Apply friction to tangent.
-                    vx = vx - ((vx * b_friction) >> 10);
+                    vx -= (vx * b_friction) >> 10;
                     if vx.abs() < 16 {
                         vx = 0;
                     }
@@ -249,7 +260,7 @@ fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool
             } else {
                 let vn = vx * nx;
                 if vn < 0 {
-                    let bounced = -((vx * effective_bounce) >> 8);
+                    let bounced = -((vx * restitution) >> 8);
                     vx = if bounced.abs() < 64 { 0 } else { bounced };
                 }
             }
@@ -279,7 +290,7 @@ fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool
                 // Crisp ball-click sound matching `src/motion.asm:1307` (0xBF7 = 3063).
                 world.sound_queue.push(SoundEvent::PlaySfx(3063));
             }
-            let e = effective_bounce as i64;
+            let e = restitution as i64;
             let j_num = -(256 + e) * vel_along as i64;
             let impulse_a = ((j_num * mb) / (total * 256)) as i32;
             let impulse_b = ((j_num * ma) / (total * 256)) as i32;
@@ -293,15 +304,60 @@ fn resolve_pair(world: &mut SimWorld, a_id: PartId, b_id: PartId, b_static: bool
                 bp.vel.1 += -ny * impulse_b;
                 bp.contact_part = Some(a_id);
             }
-            nx = -nx;
-            ny = -ny;
-            let _ = (nx, ny);
+        }
+    }
+}
+
+/// Hollow open-top container containment (`11` Laundry Basket, `17` Bucket, `71` Boxes, `108` Leaky Bucket).
+fn resolve_container(
+    world: &mut SimWorld,
+    a_id: PartId,
+    b_id: PartId,
+    a: &super::part::Part,
+    b: &super::part::Part,
+) {
+    let (ax0, ay0, ax1, ay1) = a.bounds();
+    let (bx0, _by0, bx1, by1) = b.bounds();
+    let inner_bottom = by1 - 4;
+    let inner_left = bx0 + 4;
+    let inner_right = bx1 - 4;
+    // Allow objects inside the open top to rest on inner bottom and bounce against inner walls.
+    if ay1 > inner_bottom && ay0 < inner_bottom {
+        if let Some(ap) = world.part_mut(a_id) {
+            ap.pos.1 = inner_bottom - (ay1 - ay0);
+            ap.sync_fixed_from_pos();
+            if ap.vel.1 > 0 {
+                ap.vel.1 = 0;
+            }
+            ap.vel.0 -= ap.vel.0 >> 3;
+            ap.flags |= 1;
+        }
+        // Transfer rider weight onto the container (`force` / slight downward tug).
+        if let Some(bp) = world.part_mut(b_id) {
+            bp.force = bp.force.saturating_add(a.mass * 20);
+        }
+    }
+    if ax0 < inner_left && ay1 > _by0 + 6 {
+        if let Some(ap) = world.part_mut(a_id) {
+            ap.pos.0 = inner_left;
+            ap.sync_fixed_from_pos();
+            if ap.vel.0 < 0 {
+                ap.vel.0 = -(ap.vel.0 >> 1);
+            }
+        }
+    } else if ax1 > inner_right && ay1 > _by0 + 6 {
+        if let Some(ap) = world.part_mut(a_id) {
+            ap.pos.0 = inner_right - (ax1 - ax0);
+            ap.sync_fixed_from_pos();
+            if ap.vel.0 > 0 {
+                ap.vel.0 = -(ap.vel.0 >> 1);
+            }
         }
     }
 }
 
 fn resolve_incline(world: &mut SimWorld, a_id: PartId, a: &super::part::Part, b: &super::part::Part) {
-    // 45-degree incline: flipped (`flags2 & 0x10`) slopes up-left (`\`), else slopes up-right (`/`).
+    // 45-degree incline: flipped (`flags2 & 0x10`) slopes down-right (`\`), else slopes up-right (`/`).
     let (ax0, ay0, ax1, ay1) = a.bounds();
     let (bx0, by0, bx1, by1) = b.bounds();
     let cx = (ax0 + ax1) / 2;
@@ -325,7 +381,6 @@ fn resolve_incline(world: &mut SimWorld, a_id: PartId, a: &super::part::Part, b:
             ap.sync_fixed_from_pos();
             ap.contact_part = Some(b.id);
             ap.impact_angle = angle;
-            // Rotate velocity into slope frame, bounce normal, rotate back (`bounce_contact`).
             let (mut vx, mut vy) = ap.vel;
             rotate_vector(&mut vx, &mut vy, angle);
             if vy > 0 {
@@ -335,7 +390,6 @@ fn resolve_incline(world: &mut SimWorld, a_id: PartId, a: &super::part::Part, b:
                 }
             }
             rotate_vector(&mut vx, &mut vy, -angle);
-            // Encourage rolling down the incline!
             vx += if slope_down_right { 64 } else { -64 };
             ap.vel = (vx, vy);
             ap.flags |= 1;
@@ -381,7 +435,6 @@ pub fn check_goals(world: &mut SimWorld) -> i32 {
         let mut matched_count = 0i32;
         let required = if g.count > 0 { g.count } else { 1 };
 
-        // Check parts of the matching type across dynamic + static lists.
         for &id in world.dynamic_ids.iter().chain(world.static_ids.iter()) {
             let p = match world.part(id) {
                 Some(p) => p,
@@ -390,12 +443,10 @@ pub fn check_goals(world: &mut SimWorld) -> i32 {
             if p.part_type != target_type {
                 continue;
             }
-            // If specific single-part goal (`g.count == 0`), match only `g.part_id`.
             if g.count == 0 && Some(id) != g.part_id {
                 continue;
             }
             let ok = if g.w == -1 {
-                // Off-screen goal (e.g. TLEV1 "Knock the eight ball off the screen.")
                 if (p.flags2 & 0x2000) != 0 {
                     true
                 } else {
@@ -403,7 +454,6 @@ pub fn check_goals(world: &mut SimWorld) -> i32 {
                     cx < 0 || cx > 640 || cy < 0 || cy > 400
                 }
             } else if g.w > 0 && g.h > 0 {
-                // Target rectangle goal.
                 if (p.flags2 & 0x2000) != 0 {
                     false
                 } else {
@@ -411,7 +461,6 @@ pub fn check_goals(world: &mut SimWorld) -> i32 {
                     cx > g.x && cx < g.x + g.w && cy > g.y && cy < g.y + g.h
                 }
             } else {
-                // Frame range goal (e.g. light turned on, mixer running, balloon popped).
                 p.frame >= g.first && p.frame <= g.last
             };
             if ok {

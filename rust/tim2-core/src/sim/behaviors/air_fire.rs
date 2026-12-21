@@ -1,0 +1,661 @@
+use super::super::part::PartId;
+use super::super::world::SimWorld;
+use crate::gfx::framebuffer::SoundEvent;
+
+const DESTRUCTIBLE_WALLS: &[u16] = &[1, 48, 60, 83, 85, 125];
+const CANNON_ORIGINS: [(i32, i32); 6] = [(98, 8), (114, 34), (81, -25), (-18, 8), (-26, 34), (6, -25)];
+const CANNON_VELS: [(i32, i32); 6] = [
+    (0x2400, -0x1000),
+    (0x3000, -0x400),
+    (0xC00, -0x2000),
+    (-0x2400, -0x1000),
+    (-0x3000, -0x400),
+    (-0xC00, -0x2000),
+];
+const CANNON_CONTACTS: [(i32, i32); 6] = [(36, 18), (43, 14), (12, 47), (64, 18), (58, 14), (83, 48)];
+const REMOTE_ANCHOR_Y: [i32; 5] = [5, 5, 7, 10, 14];
+
+pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
+    match ptype {
+        4 => {
+            if let Some(p) = world.part_mut(id) {
+                p.anchors[0] = (14, 42);
+            }
+        }
+        18 => {
+            // Cannon (`src/behavior/type18.c`).
+            if let Some(p) = world.part_mut(id) {
+                let idx = (p.saved_frame as usize / 6).min(5);
+                p.contact = CANNON_CONTACTS[idx];
+            }
+        }
+        19 => {
+            // Dynamite (`src/behavior/type19.c`).
+            if let Some(p) = world.part_mut(id) {
+                let flipped = (p.flags2 & 0x10) != 0;
+                p.contact = (if flipped { 52 } else { 1 }, 5);
+            }
+        }
+        22 => {
+            // Remote Control (`src/behavior/type22.c`).
+            if let Some(p) = world.part_mut(id) {
+                let f = p.frame.clamp(0, 4) as usize;
+                p.anchors[0] = (18, REMOTE_ANCHOR_Y[f]);
+            }
+        }
+        75 => {
+            // Match-on-a-Spring (`src/behavior/type75.c`).
+            if let Some(p) = world.part_mut(id) {
+                p.anchors[0] = (if (p.flags2 & 0x10) != 0 { 24 } else { 4 }, 22);
+            }
+        }
+        79 => {
+            // Hot Air Balloon (`src/behavior/type79.c`).
+            if let Some(p) = world.part_mut(id) {
+                p.anchors[0] = (24, 58);
+            }
+        }
+        36 | 70 => {
+            if let Some(p) = world.part_mut(id) {
+                p.contact = (p.size.0 / 2, p.size.1);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn detonate_dynamite(world: &mut SimWorld, id: PartId) {
+    let pos = match world.part(id) {
+        Some(p) if (p.flags2 & 0x2000) == 0 => p.pos,
+        _ => return,
+    };
+    let last = world.anim_count(19).saturating_sub(1) as i32;
+    if let Some(p) = world.part_mut(id) {
+        p.flags2 |= 0x2000;
+        p.frame = last.max(0);
+    }
+    let blast = world.spawn_created_part(41, pos.0 - 15, pos.1 - 19, Some(true));
+    if let Some(b) = world.part_mut(blast) {
+        b.state = 1;
+    }
+}
+
+pub fn detonate_nitro(world: &mut SimWorld, id: PartId) {
+    let pos = match world.part(id) {
+        Some(p) if (p.flags2 & 0x2000) == 0 => p.pos,
+        _ => return,
+    };
+    if let Some(p) = world.part_mut(id) {
+        p.flags2 |= 0x2000;
+    }
+    let blast = world.spawn_created_part(41, pos.0 - 20, pos.1 - 24, Some(true));
+    if let Some(b) = world.part_mut(blast) {
+        b.state = 1;
+    }
+}
+
+pub fn on_collide(
+    world: &mut SimWorld,
+    mover_id: PartId,
+    target_id: PartId,
+    target_type: u16,
+    edge: i32,
+    impact_angle: i32,
+) -> bool {
+    match target_type {
+        // Balloon (`4`): pops on sharp parts / projectiles / flames.
+        4 => {
+            let mtype = world.part(mover_id).map(|p| p.part_type).unwrap_or(0);
+            if matches!(mtype, 20 | 33 | 37 | 45 | 53 | 75 | 77 | 78 | 80 | 138) {
+                if let Some(tp) = world.part_mut(target_id) {
+                    tp.state = 1;
+                }
+            }
+            true
+        }
+        // Bike Pump (`16` — `src/behavior/type16.c:collide_16`): top hit pumps air!
+        16 => {
+            if edge == 0 || edge == 2 {
+                if let Some(tp) = world.part_mut(target_id) {
+                    if tp.state == 0 {
+                        tp.state = 1;
+                    }
+                }
+            }
+            true
+        }
+        // Dynamite (`19`): phazer pulse detonates instantly.
+        19 => {
+            if world.part(mover_id).map(|p| p.part_type == 20).unwrap_or(false) {
+                detonate_dynamite(world, target_id);
+            }
+            true
+        }
+        // Remote Control (`22` — `src/behavior/type22.c:collide_22`): top impact presses button.
+        22 => {
+            if impact_angle == 0 || edge == 0 {
+                if let Some(tp) = world.part_mut(target_id) {
+                    if tp.state == 0 {
+                        tp.state = 1;
+                    }
+                }
+            }
+            true
+        }
+        // Remote Control Explosives (`55`): phazer pulse detonates.
+        55 => {
+            if world.part(mover_id).map(|p| p.part_type == 20).unwrap_or(false) {
+                if let Some(tp) = world.part_mut(target_id) {
+                    tp.state = 1;
+                }
+            }
+            true
+        }
+        // Missile (`70`): detonates into Explosion on hard impact while flying.
+        70 => {
+            let state = world.part(target_id).map(|p| p.state).unwrap_or(0);
+            if state >= 2 {
+                detonate_dynamite(world, target_id);
+                return false;
+            }
+            true
+        }
+        // Nitroglycerine (`74`): explodes when bumped hard!
+        74 => {
+            let mvel = world.part(mover_id).map(|p| p.vel).unwrap_or((0, 0));
+            if mvel.0.abs() + mvel.1.abs() > 280 {
+                detonate_nitro(world, target_id);
+                return false;
+            }
+            true
+        }
+        // Flint & Tinder (`78`): bump starts a fire!
+        78 => {
+            if let Some(tp) = world.part_mut(target_id) {
+                if tp.state == 0 {
+                    tp.state = 1;
+                }
+            }
+            true
+        }
+        // Blimp (`109`): bounces off walls and reverses; pops on sharp/flames.
+        109 => {
+            let mtype = world.part(mover_id).map(|p| p.part_type).unwrap_or(0);
+            if matches!(mtype, 20 | 33 | 37 | 45 | 53 | 75 | 77 | 78 | 138) {
+                if let Some(tp) = world.part_mut(target_id) {
+                    tp.state = if matches!(mtype, 45 | 75 | 78 | 138) { 2 } else { 1 };
+                }
+            } else if let Some(tp) = world.part_mut(target_id) {
+                tp.flags2 ^= 0x10;
+                tp.vel.0 = -tp.vel.0;
+            }
+            true
+        }
+        // Hot Air Balloon (`79`): sharp parts pop.
+        79 => {
+            let mtype = world.part(mover_id).map(|p| p.part_type).unwrap_or(0);
+            if matches!(mtype, 20 | 33 | 37 | 53 | 77) {
+                if let Some(tp) = world.part_mut(target_id) {
+                    tp.state = 2;
+                }
+            }
+            true
+        }
+        _ => true,
+    }
+}
+
+pub fn on_pull(world: &mut SimWorld, _puller_id: PartId, target_id: PartId, target_type: u16, direction: i32) {
+    match target_type {
+        // Remote Control (`22`): pulling button down detonates linked explosives!
+        22 => {
+            if (direction & 4) != 0 {
+                if let Some(p) = world.part_mut(target_id) {
+                    if p.state == 0 {
+                        p.state = 1;
+                    }
+                }
+            }
+        }
+        // Match-on-a-Spring (`75`): pulling peg pops match up lit!
+        75 => {
+            if let Some(p) = world.part_mut(target_id) {
+                if p.state == 0 {
+                    p.state = 1;
+                }
+            }
+        }
+        // Balloon (`4`) / Hot Air Balloon (`79`): tether tension checks.
+        4 | 79 => {
+            let _ = direction;
+        }
+        _ => {}
+    }
+}
+
+pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
+    match ptype {
+        // Balloon (`4`): floats gently upward; pops with animation & SFX `3004` when `state != 0`.
+        4 => {
+            let (state, frame, count) = match world.part(id) {
+                Some(p) => (p.state, p.frame, world.anim_count(4) as i32),
+                None => return,
+            };
+            if state != 0 {
+                if frame == 0 {
+                    world.sound_queue.push(SoundEvent::PlaySfx(3004));
+                }
+                if let Some(p) = world.part_mut(id) {
+                    p.frame += 1;
+                    if p.frame >= count.max(2) {
+                        p.flags2 |= 0x2000;
+                    }
+                }
+            }
+        }
+        // Bike Pump (`16` — `src/behavior/type16.c:update_16`).
+        16 => {
+            let (state, frame, pos, size, flipped) = match world.part(id) {
+                Some(p) => (p.state, p.frame, p.pos, p.size, (p.flags2 & 0x10) != 0),
+                None => return,
+            };
+            if state == 1 && frame < 2 {
+                if let Some(p) = world.part_mut(id) {
+                    p.frame += 1;
+                }
+                let cy = pos.1 + size.1 / 2;
+                let (x0, x1, base_push) = if flipped {
+                    (pos.0 - 128, pos.0, -0x1400)
+                } else {
+                    (pos.0 + size.0, pos.0 + size.0 + 128, 0x1400)
+                };
+                blow_air(world, id, x0, cy - 10, x1, cy + 16, base_push, 7);
+                world.sound_queue.push(SoundEvent::PlaySfx(3021));
+            }
+        }
+        // Electric Fan (`24` — `src/behavior/type24.c:update_24`).
+        24 => {
+            let (state, pos, size, flipped) = match world.part(id) {
+                Some(p) => (p.state, p.pos, p.size, (p.flags2 & 0x10) != 0),
+                None => return,
+            };
+            if state != 0 {
+                let count = world.anim_count(24).max(2) as i32;
+                if let Some(p) = world.part_mut(id) {
+                    p.frame += 1;
+                    if p.frame == 0 || p.frame >= count {
+                        p.frame = 1.min(count - 1);
+                    }
+                }
+                let (x0, x1, base_push) = if flipped {
+                    (pos.0 + size.0, pos.0 + size.0 + 256, 0x1000)
+                } else {
+                    (pos.0 - 256, pos.0, -0x1000)
+                };
+                blow_air(world, id, x0, pos.1, x1, pos.1 + size.1.max(32), base_push, 8);
+            } else if let Some(p) = world.part_mut(id) {
+                p.frame = 0;
+            }
+        }
+        // Vacuum (`51`): when powered, sucks nearby dynamic parts toward its nozzle!
+        51 => {
+            let (state, pos, size, flipped) = match world.part(id) {
+                Some(p) => (p.state, p.pos, p.size, (p.flags2 & 0x10) != 0),
+                None => return,
+            };
+            if state != 0 {
+                let count = world.anim_count(51).max(2) as i32;
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = (p.frame + 1) % count;
+                    if p.frame == 0 {
+                        p.frame = 1.min(count - 1);
+                    }
+                }
+                let (nx, x0, x1) = if flipped {
+                    (pos.0 + size.0, pos.0 + size.0 - 8, pos.0 + size.0 + 180)
+                } else {
+                    (pos.0, pos.0 - 180, pos.0 + 8)
+                };
+                let victims = world.find_in_box(Some(id), 0x1000, x0, pos.1 - 20, x1, pos.1 + size.1 + 20);
+                for vid in victims {
+                    if let Some(vp) = world.part_mut(vid) {
+                        let dx = nx - vp.pos.0;
+                        let dy = (pos.1 + size.1 / 2) - vp.pos.1;
+                        if dx.abs() < 20 && dy.abs() < 20 {
+                            vp.flags2 |= 0x2000;
+                        } else {
+                            let pull = 0x400 / vp.mass.max(20) * 40;
+                            vp.vel.0 += dx.signum() * pull.clamp(80, 0x600);
+                            vp.vel.1 += dy.signum() * (pull / 2).clamp(40, 0x300);
+                        }
+                    }
+                }
+            } else if let Some(p) = world.part_mut(id) {
+                p.frame = 0;
+            }
+        }
+        // Cannon (`18` — `src/behavior/type18.c:update_18`).
+        18 => {
+            let (state, span_b, frame, saved_frame, pos) = match world.part(id) {
+                Some(p) => (p.state, p.span_b[0], p.frame, p.saved_frame, p.pos),
+                None => return,
+            };
+            if state == 0 && span_b > 20 {
+                if let Some(p) = world.part_mut(id) {
+                    p.state = 1;
+                }
+            }
+            let state = world.part(id).map(|p| p.state).unwrap_or(0);
+            if state == 1 {
+                let count = world.anim_count(18) as i32;
+                let fire_at = (saved_frame + 3).min(count.saturating_sub(1));
+                if frame < fire_at {
+                    if let Some(p) = world.part_mut(id) {
+                        p.frame += 1;
+                    }
+                    if frame + 1 == fire_at {
+                        let idx = (saved_frame as usize / 6).min(5);
+                        let ox = pos.0 + CANNON_ORIGINS[idx].0;
+                        let oy = pos.1 + CANNON_ORIGINS[idx].1;
+                        let ball = world.spawn_created_part(43, ox, oy, Some(false));
+                        if let Some(bp) = world.part_mut(ball) {
+                            bp.vel = CANNON_VELS[idx];
+                        }
+                        if let Some(p) = world.part_mut(id) {
+                            p.state = 2;
+                        }
+                        world.sound_queue.push(SoundEvent::PlaySfx(3018));
+                    }
+                }
+            }
+        }
+        // Dynamite (`19` — `src/behavior/type19.c:update_19`).
+        19 => {
+            let (state, span_b, frame, count) = match world.part(id) {
+                Some(p) => (p.state, p.span_b[0], p.frame, world.anim_count(19) as i32),
+                None => return,
+            };
+            if state == 0 && span_b > 20 {
+                if let Some(p) = world.part_mut(id) {
+                    p.state = 1;
+                }
+            }
+            if world.part(id).map(|p| p.state != 0).unwrap_or(false) {
+                if frame + 1 >= count.max(2) {
+                    detonate_dynamite(world, id);
+                } else if let Some(p) = world.part_mut(id) {
+                    p.frame += 1;
+                }
+            }
+        }
+        // Remote Control (`22` — `src/behavior/type22.c:update_22`).
+        22 => {
+            let (state, frame, count, linked) = match world.part(id) {
+                Some(p) => (p.state, p.frame, world.anim_count(22) as i32, p.links[1]),
+                None => return,
+            };
+            if state == 1 {
+                if frame + 1 >= count.max(2) {
+                    if let Some(p) = world.part_mut(id) {
+                        p.state = 2;
+                    }
+                    if let Some(exp_id) = linked {
+                        if let Some(ep) = world.part_mut(exp_id) {
+                            ep.state = 1;
+                        }
+                    }
+                } else if let Some(p) = world.part_mut(id) {
+                    p.frame += 1;
+                }
+                reset(world, id, 22);
+            }
+        }
+        // Remote Control Explosives (`55`).
+        55 => {
+            let state = world.part(id).map(|p| p.state).unwrap_or(0);
+            if state != 0 {
+                detonate_dynamite(world, id);
+            }
+        }
+        // Explosion (`41` — `src/behavior/type41.c:update_41`).
+        41 => {
+            let (frame, count, pos) = match world.part(id) {
+                Some(p) => (p.frame, world.anim_count(41) as i32, p.pos),
+                None => return,
+            };
+            if frame == 1 {
+                // Blast radius! Destroy destructible walls, chain-detonate explosives, push objects.
+                let victims = world.find_in_box(
+                    Some(id),
+                    0x3000,
+                    pos.0 - 40,
+                    pos.1 - 36,
+                    pos.0 + 72,
+                    pos.1 + 64,
+                );
+                for vid in victims {
+                    let (vtype, vflags, vpos) = match world.part(vid) {
+                        Some(v) => (v.part_type, v.flags, v.pos),
+                        None => continue,
+                    };
+                    if DESTRUCTIBLE_WALLS.contains(&vtype) {
+                        if let Some(vp) = world.part_mut(vid) {
+                            vp.flags2 |= 0x2000;
+                        }
+                        continue;
+                    }
+                    match vtype {
+                        4 => { if let Some(vp) = world.part_mut(vid) { vp.state = 1; } }
+                        79 | 109 => { if let Some(vp) = world.part_mut(vid) { vp.state = 2; } }
+                        19 => detonate_dynamite(world, vid),
+                        55 => { if let Some(vp) = world.part_mut(vid) { vp.state = 1; } }
+                        74 => detonate_nitro(world, vid),
+                        6 => super::motors::activate_6(world, vid),
+                        15 => super::creatures::activate_15(world, vid),
+                        _ if (vflags & 0x4000) == 0 => {
+                            let dx = (vpos.0 - pos.0) as f32;
+                            let dy = (vpos.1 - pos.1) as f32;
+                            let d = (dx * dx + dy * dy).sqrt().max(1.0);
+                            if let Some(vp) = world.part_mut(vid) {
+                                vp.vel.0 += ((dx / d) * 0x2000 as f32) as i32;
+                                vp.vel.1 += ((dy / d) * 0x2000 as f32) as i32;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                world.sound_queue.push(SoundEvent::PlaySfx(3018));
+            }
+            if let Some(p) = world.part_mut(id) {
+                p.frame += 1;
+                if p.frame >= count.max(4) {
+                    p.flags2 |= 0x2000;
+                }
+            }
+        }
+        // Rocket (`36`) & Missile (`70`).
+        36 | 70 => {
+            let (state, span_b, flags2) = match world.part(id) {
+                Some(p) => (p.state, p.span_b[0], p.flags2),
+                None => return,
+            };
+            if state == 0 && span_b > 20 {
+                if let Some(p) = world.part_mut(id) {
+                    p.state = 1;
+                }
+            }
+            let state = world.part(id).map(|p| p.state).unwrap_or(0);
+            if state != 0 {
+                let count = world.anim_count(ptype).max(2) as i32;
+                if let Some(p) = world.part_mut(id) {
+                    p.state = 2;
+                    p.frame = (p.frame + 1).max(1) % count;
+                    // Fly straight up, or left/right if flipped.
+                    if (flags2 & 0x10) != 0 {
+                        p.vel.0 = (p.vel.0 + 0x280).min(0x2000);
+                    } else if (flags2 & 0x20) != 0 {
+                        p.vel.0 = (p.vel.0 - 0x280).max(-0x2000);
+                    } else {
+                        p.vel.1 = (p.vel.1 - 0x300).max(-0x2200);
+                    }
+                }
+                super::activate_nearby(world, id, -10, 42, -10, 54);
+            }
+        }
+        // Candle (`138`), Aladdin's Lamp (`45`), Match-on-a-Spring (`75`), Flint & Tinder (`78`).
+        45 | 75 | 78 | 138 => {
+            let (state, span_b) = match world.part(id) {
+                Some(p) => (p.state, p.span_b[0]),
+                None => return,
+            };
+            if state == 0 && span_b > 20 {
+                if let Some(p) = world.part_mut(id) {
+                    p.state = 1;
+                }
+            }
+            if world.part(id).map(|p| p.state != 0).unwrap_or(false) {
+                let count = world.anim_count(ptype).max(2) as i32;
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = if p.frame + 1 >= count { 1.min(count - 1) } else { p.frame + 1 };
+                }
+                super::activate_nearby(world, id, -12, 48, -24, 36);
+            }
+        }
+        // Coffee Pot (`62`): heated from below -> boils & pushes steam upward!
+        62 => {
+            let (state, pos, size) = match world.part(id) {
+                Some(p) => (p.state, p.pos, p.size),
+                None => return,
+            };
+            if state != 0 {
+                let count = world.anim_count(62).max(2) as i32;
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = (p.frame + 1) % count;
+                }
+                let above = world.find_in_box(
+                    Some(id),
+                    0x3000,
+                    pos.0 - 8,
+                    pos.1 - 128,
+                    pos.0 + size.0.max(32) + 8,
+                    pos.1,
+                );
+                for aid in above {
+                    if let Some(ap) = world.part_mut(aid) {
+                        if ap.part_type == 40 {
+                            ap.state = 1;
+                            ap.span_b[0] = 20;
+                        } else if (ap.flags & 0x4000) == 0 {
+                            ap.vel.1 = (ap.vel.1 - 0x260).max(-0x1800);
+                        }
+                    }
+                }
+            }
+        }
+        // Anti-Gravity Pad (`69`): reverses gravity for dynamic parts above it!
+        69 => {
+            let (pos, size) = match world.part(id) {
+                Some(p) => (p.pos, p.size),
+                None => return,
+            };
+            let above = world.find_in_box(Some(id), 0x1000, pos.0, pos.1 - 220, pos.0 + size.0.max(32), pos.1 + 4);
+            for aid in above {
+                if let Some(ap) = world.part_mut(aid) {
+                    ap.flags3 |= 0x0800;
+                }
+            }
+        }
+        // Hot Air Balloon (`79`): lit burner rises; state 2 = popped.
+        79 => {
+            let state = world.part(id).map(|p| p.state).unwrap_or(0);
+            if state == 1 {
+                if let Some(p) = world.part_mut(id) {
+                    p.vel.1 = (p.vel.1 - 180).max(-0x1000);
+                }
+            } else if state == 2 {
+                if let Some(p) = world.part_mut(id) {
+                    p.flags2 |= 0x2000;
+                }
+                world.sound_queue.push(SoundEvent::PlaySfx(3004));
+            }
+        }
+        // Fireworks (`80`).
+        80 => {
+            let (state, span_b) = match world.part(id) {
+                Some(p) => (p.state, p.span_b[0]),
+                None => return,
+            };
+            if state == 0 && span_b > 20 {
+                if let Some(p) = world.part_mut(id) {
+                    p.state = 1;
+                }
+            }
+            if world.part(id).map(|p| p.state != 0).unwrap_or(false) {
+                let count = world.anim_count(80).max(2) as i32;
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = (p.frame + 1) % count;
+                }
+            }
+        }
+        // Blimp (`109`): cruises straight horizontally until bumped.
+        109 => {
+            let (state, flipped) = match world.part(id) {
+                Some(p) => (p.state, (p.flags2 & 0x10) != 0),
+                None => return,
+            };
+            if state == 2 {
+                detonate_nitro(world, id);
+            } else if state == 1 {
+                if let Some(p) = world.part_mut(id) {
+                    p.flags2 |= 0x2000;
+                }
+                world.sound_queue.push(SoundEvent::PlaySfx(3004));
+            } else if let Some(p) = world.part_mut(id) {
+                p.vel.0 = if flipped { -0x600 } else { 0x600 };
+                p.vel.1 = 0;
+            }
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn blow_air(
+    world: &mut SimWorld,
+    source_id: PartId,
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+    base_push: i32,
+    shift: u32,
+) {
+    let sx = world.part(source_id).map(|p| p.pos.0).unwrap_or(0);
+    let targets = world.find_in_box(Some(source_id), 0x3000, x0, y0, x1, y1);
+    for tid in targets {
+        let (ttype, tflags, tpos, tmass) = match world.part(tid) {
+            Some(t) => (t.part_type, t.flags, t.pos, t.mass.max(1)),
+            None => continue,
+        };
+        if ttype == 40 {
+            if let Some(tp) = world.part_mut(tid) {
+                tp.state = 1;
+                tp.span_b[0] = 20;
+            }
+        } else if (tflags & 0x4000) == 0 {
+            let falloff = (256 - (tpos.0 - sx).abs()).max(16);
+            let push = ((base_push as i64 * falloff as i64) >> shift) / tmass as i64;
+            if let Some(tp) = world.part_mut(tid) {
+                tp.vel.0 = (tp.vel.0 + push as i32).clamp(-0x2000, 0x2000);
+            }
+            // Air extinguishes open flames (`45`, `78`, `138`).
+            if matches!(ttype, 45 | 78 | 138) {
+                if let Some(tp) = world.part_mut(tid) {
+                    tp.state = 0;
+                    tp.span_b[0] = 0;
+                    tp.frame = 0;
+                }
+            }
+        }
+    }
+}

@@ -51,12 +51,21 @@ pub enum KeyAction {
     Down,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum DragMode {
     None,
     MovingPart(PartId, i32, i32),
     ResizingPart(PartId, i32, i32, i32, i32),
     FromBin(usize),
+    /// Interactive Belt (`8`) connection mode: `(bin_slot_idx, optional first part)`.
+    ConnectBelt(usize, Option<PartId>),
+    /// Interactive Rope (`10`) / Steel Cable (`76`) connection mode.
+    ConnectRope {
+        bin_slot: usize,
+        rope_type: u16,
+        first: Option<(PartId, u8)>,
+        pulleys: Vec<PartId>,
+    },
 }
 
 pub struct Tim2Engine {
@@ -283,14 +292,39 @@ impl Tim2Engine {
             let wy = self.mouse_y - FIELD_TOP + self.origin_y;
             match self.drag {
                 DragMode::MovingPart(id, ox, oy) => {
+                    let locked = self
+                        .world
+                        .part(id)
+                        .map(|p| (p.flags & 0x8000) != 0)
+                        .unwrap_or(true);
+                    if locked {
+                        self.drag = DragMode::None;
+                        return;
+                    }
                     if let Some(p) = self.world.part_mut(id) {
                         p.pos = (wx - ox, wy - oy);
                         p.saved_pos = p.pos;
                         p.sync_fixed_from_pos();
                     }
+                    let flags3 = self.world.part(id).map(|p| p.flags3).unwrap_or(0);
+                    if (flags3 & 1) != 0 {
+                        crate::sim::belts_ropes::attach_socket(&mut self.world, id);
+                    } else if (flags3 & 2) != 0 {
+                        crate::sim::belts_ropes::detach_socket(&mut self.world, id);
+                    }
+                    crate::sim::belts_ropes::update_pulleys(&mut self.world, id);
                     crate::sim::belts_ropes::update_all_belts_and_ropes(&mut self.world);
                 }
                 DragMode::ResizingPart(id, sx, sy, _orig_w, _orig_h) => {
+                    let locked = self
+                        .world
+                        .part(id)
+                        .map(|p| (p.flags & 0x8000) != 0)
+                        .unwrap_or(true);
+                    if locked {
+                        self.drag = DragMode::None;
+                        return;
+                    }
                     let dw = wx - sx;
                     let dh = wy - sy;
                     self.world
@@ -345,19 +379,57 @@ impl Tim2Engine {
         self.mouse_down = false;
 
         if self.mode == ScreenMode::Playfield && !self.world.running {
-            if let DragMode::FromBin(slot_idx) = self.drag {
+            if let DragMode::FromBin(slot_idx) = self.drag.clone() {
                 if self.mouse_x >= FIELD_LEFT && self.mouse_x <= FIELD_RIGHT && self.mouse_y <= FIELD_BOTTOM {
-                    let wx = self.mouse_x - FIELD_LEFT + self.origin_x - 16;
-                    let wy = self.mouse_y - FIELD_TOP + self.origin_y - 16;
-                    if let Some(id) =
-                        self.world
-                            .spawn_part_from_bin(slot_idx, wx, wy, &self.assets.part_anims)
-                    {
-                        self.selected = Some(id);
-                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                    let ptype = self.world.bin_slots.get(slot_idx).map(|s| s.part_type);
+                    match ptype {
+                        Some(8) => {
+                            // Enter interactive Belt connection mode.
+                            self.drag = DragMode::ConnectBelt(slot_idx, None);
+                            self.status_message = "Click first part to attach Belt (ESC to cancel)".into();
+                            return;
+                        }
+                        Some(rt @ (10 | 76)) => {
+                            // Enter interactive Rope / Steel Cable connection mode.
+                            self.drag = DragMode::ConnectRope {
+                                bin_slot: slot_idx,
+                                rope_type: rt,
+                                first: None,
+                                pulleys: Vec::new(),
+                            };
+                            self.status_message = "Click first part to attach Rope (ESC to cancel)".into();
+                            return;
+                        }
+                        _ => {
+                            let wx = self.mouse_x - FIELD_LEFT + self.origin_x - 16;
+                            let wy = self.mouse_y - FIELD_TOP + self.origin_y - 16;
+                            if let Some(id) = self
+                                .world
+                                .spawn_part_from_bin(slot_idx, wx, wy, &self.assets.part_anims)
+                            {
+                                let flags3 = self.world.part(id).map(|p| p.flags3).unwrap_or(0);
+                                if (flags3 & 1) != 0 {
+                                    crate::sim::belts_ropes::attach_socket(&mut self.world, id);
+                                }
+                                // Paired Remote Control (`22`) spawns linked Explosives (`55`) (`src/tools.c:486-495`).
+                                if ptype == Some(22) {
+                                    let exp_id = self.world.spawn_created_part(55, wx + 48, wy, Some(true));
+                                    if let Some(rc) = self.world.part_mut(id) {
+                                        rc.links[1] = Some(exp_id);
+                                        rc.links[3] = Some(exp_id);
+                                    }
+                                    if let Some(ex) = self.world.part_mut(exp_id) {
+                                        ex.links[1] = Some(id);
+                                        ex.links[3] = Some(id);
+                                    }
+                                }
+                                self.selected = Some(id);
+                                self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                            }
+                        }
                     }
                 }
-            } else if let DragMode::MovingPart(id, _, _) = self.drag {
+            } else if let DragMode::MovingPart(id, _, _) = self.drag.clone() {
                 // Dragging into the parts bin returns the part!
                 if self.mouse_x >= FIELD_RIGHT {
                     if let Some(p) = self.world.part(id) {
@@ -373,6 +445,9 @@ impl Tim2Engine {
                     crate::sim::behaviors::reset_all_links(&mut self.world);
                     crate::sim::belts_ropes::update_all_belts_and_ropes(&mut self.world);
                 }
+            } else if matches!(self.drag, DragMode::ConnectBelt(..) | DragMode::ConnectRope { .. }) {
+                // Stay in interactive connection mode across mouse up.
+                return;
             }
         }
         self.drag = DragMode::None;
@@ -420,7 +495,10 @@ impl Tim2Engine {
             }
             ScreenMode::Playfield => match action {
                 KeyAction::Escape => {
-                    if self.show_gravity {
+                    if !matches!(self.drag, DragMode::None) {
+                        self.drag = DragMode::None;
+                        self.status_message.clear();
+                    } else if self.show_gravity {
                         self.show_gravity = false;
                     } else if self.world.running {
                         self.toggle_run();
@@ -447,16 +525,26 @@ impl Tim2Engine {
                 KeyAction::Flip => {
                     if let Some(id) = self.selected {
                         if !self.world.running {
-                            self.world.flip_part(id, 1, &self.assets.part_anims);
-                            self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                            let locked = self.world.part(id).map(|p| (p.flags & 0x8000) != 0).unwrap_or(true);
+                            if !locked {
+                                self.world.flip_part(id, 1, &self.assets.part_anims);
+                                self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                            } else {
+                                self.sound_queue.push(SoundEvent::PlaySfx(3620));
+                            }
                         }
                     }
                 }
                 KeyAction::Rotate => {
                     if let Some(id) = self.selected {
                         if !self.world.running {
-                            self.world.flip_part(id, 15, &self.assets.part_anims);
-                            self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                            let locked = self.world.part(id).map(|p| (p.flags & 0x8000) != 0).unwrap_or(true);
+                            if !locked {
+                                self.world.flip_part(id, 15, &self.assets.part_anims);
+                                self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                            } else {
+                                self.sound_queue.push(SoundEvent::PlaySfx(3620));
+                            }
                         }
                     }
                 }
@@ -739,6 +827,118 @@ impl Tim2Engine {
         let wx = x - FIELD_LEFT + self.origin_x;
         let wy = y - FIELD_TOP + self.origin_y;
 
+        // Handle interactive Belt / Rope connection clicks.
+        match self.drag.clone() {
+            DragMode::ConnectBelt(slot_idx, first_opt) => {
+                if right_button {
+                    self.drag = DragMode::None;
+                    self.status_message.clear();
+                    return;
+                }
+                if let Some(hit_id) = self.world.hit_test(wx, wy) {
+                    if crate::sim::belts_ropes::can_attach_belt(&self.world, hit_id) {
+                        if let Some(first_id) = first_opt {
+                            if first_id != hit_id
+                                && crate::sim::belts_ropes::connect_belt(&mut self.world, first_id, hit_id).is_some()
+                            {
+                                if !self.world.workshop_mode {
+                                    if let Some(s) = self.world.bin_slots.get_mut(slot_idx) {
+                                        s.count -= 1;
+                                        if s.count <= 0 {
+                                            self.world.bin_slots.remove(slot_idx);
+                                        }
+                                    }
+                                }
+                                self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                                self.drag = DragMode::None;
+                                self.status_message.clear();
+                                return;
+                            }
+                        } else {
+                            self.drag = DragMode::ConnectBelt(slot_idx, Some(hit_id));
+                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                            self.status_message = "Click second part to complete Belt".into();
+                            return;
+                        }
+                    }
+                }
+                self.sound_queue.push(SoundEvent::PlaySfx(3620));
+                return;
+            }
+            DragMode::ConnectRope {
+                bin_slot,
+                rope_type,
+                first,
+                mut pulleys,
+            } => {
+                if right_button {
+                    self.drag = DragMode::None;
+                    self.status_message.clear();
+                    return;
+                }
+                if let Some(hit_id) = self.world.hit_test(wx, wy) {
+                    let hit_type = self.world.part(hit_id).map(|p| p.part_type).unwrap_or(0);
+                    if let Some((fid, fslot)) = first {
+                        if hit_type == 7 && !pulleys.contains(&hit_id) && hit_id != fid {
+                            if crate::sim::belts_ropes::free_rope_slot(&self.world, hit_id).is_some() {
+                                pulleys.push(hit_id);
+                                self.drag = DragMode::ConnectRope {
+                                    bin_slot,
+                                    rope_type,
+                                    first: Some((fid, fslot)),
+                                    pulleys,
+                                };
+                                self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                                return;
+                            }
+                        } else if hit_id != fid {
+                            if let Some(lslot) = crate::sim::belts_ropes::free_rope_slot(&self.world, hit_id) {
+                                if crate::sim::belts_ropes::connect_rope(
+                                    &mut self.world,
+                                    rope_type,
+                                    fid,
+                                    fslot,
+                                    &pulleys,
+                                    hit_id,
+                                    lslot,
+                                )
+                                .is_some()
+                                {
+                                    if !self.world.workshop_mode {
+                                        if let Some(s) = self.world.bin_slots.get_mut(bin_slot) {
+                                            s.count -= 1;
+                                            if s.count <= 0 {
+                                                self.world.bin_slots.remove(bin_slot);
+                                            }
+                                        }
+                                    }
+                                    self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                                    self.drag = DragMode::None;
+                                    self.status_message.clear();
+                                    return;
+                                }
+                            }
+                        }
+                    } else if hit_type != 7 {
+                        if let Some(fslot) = crate::sim::belts_ropes::free_rope_slot(&self.world, hit_id) {
+                            self.drag = DragMode::ConnectRope {
+                                bin_slot,
+                                rope_type,
+                                first: Some((hit_id, fslot)),
+                                pulleys,
+                            };
+                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                            self.status_message = "Click Pulley or second part to attach Rope".into();
+                            return;
+                        }
+                    }
+                }
+                self.sound_queue.push(SoundEvent::PlaySfx(3620));
+                return;
+            }
+            _ => {}
+        }
+
         // Check quick action toolbar on selected part (Flip/Rotate/Trash).
         if let Some(sel_id) = self.selected {
             if let Some(p) = self.world.part(sel_id) {
@@ -766,18 +966,23 @@ impl Tim2Engine {
         }
 
         if let Some(hit_id) = self.world.hit_test(wx, wy) {
-            self.selected = Some(hit_id);
             let locked = self
                 .world
                 .part(hit_id)
                 .map(|p| (p.flags & 0x8000) != 0)
                 .unwrap_or(true);
-            if right_button && !locked {
+            if locked {
+                // Pre-placed puzzle parts cannot be selected, moved, flipped, or deleted (`src/tools.c:78-79`).
+                self.selected = None;
+                self.drag = DragMode::None;
+                self.sound_queue.push(SoundEvent::PlaySfx(3620));
+                return;
+            }
+            self.selected = Some(hit_id);
+            if right_button {
                 self.world.flip_part(hit_id, 15, &self.assets.part_anims);
-            } else if !locked {
-                if let Some(p) = self.world.part(hit_id) {
-                    self.drag = DragMode::MovingPart(hit_id, wx - p.pos.0, wy - p.pos.1);
-                }
+            } else if let Some(p) = self.world.part(hit_id) {
+                self.drag = DragMode::MovingPart(hit_id, wx - p.pos.0, wy - p.pos.1);
             }
         } else {
             self.selected = None;
@@ -1098,6 +1303,76 @@ impl Tim2Engine {
             invalid_sel,
             self.show_hints,
         );
+
+        // Draw live rubberband preview line during interactive Belt / Rope connection.
+        let wx_cur = self.mouse_x - FIELD_LEFT + self.origin_x;
+        let wy_cur = self.mouse_y - FIELD_TOP + self.origin_y;
+        match &self.drag {
+            DragMode::ConnectBelt(_, Some(fid)) => {
+                if let Some(fp) = self.world.part(*fid) {
+                    let c1 = (fp.pos.0 + fp.hub.0, fp.pos.1 + fp.hub.1);
+                    let valid = self
+                        .world
+                        .hit_test(wx_cur, wy_cur)
+                        .map(|hid| {
+                            hid != *fid
+                                && crate::sim::belts_ropes::can_attach_belt(&self.world, hid)
+                                && self
+                                    .world
+                                    .part(hid)
+                                    .map(|hp| {
+                                        crate::sim::belts_ropes::belt_distance_ok(
+                                            c1,
+                                            (hp.pos.0 + hp.hub.0, hp.pos.1 + hp.hub.1),
+                                        )
+                                    })
+                                    .unwrap_or(false)
+                        })
+                        .unwrap_or(false);
+                    let color = if valid { 10 } else { 12 };
+                    self.fb.video_line(
+                        c1.0 - self.origin_x + FIELD_LEFT,
+                        c1.1 - self.origin_y + FIELD_TOP,
+                        self.mouse_x,
+                        self.mouse_y,
+                        color,
+                    );
+                }
+            }
+            DragMode::ConnectRope {
+                first: Some((fid, fslot)),
+                pulleys,
+                ..
+            } => {
+                let (end_id, end_slot) = if let Some(&pid) = pulleys.last() {
+                    (pid, 0usize)
+                } else {
+                    (*fid, *fslot as usize)
+                };
+                if let Some(ep) = self.world.part(end_id) {
+                    let a = ep.anchors.get(end_slot).copied().unwrap_or((ep.default_size.0 / 2, ep.default_size.1 / 2));
+                    let start = (ep.pos.0 + a.0, ep.pos.1 + a.1);
+                    let valid = self
+                        .world
+                        .hit_test(wx_cur, wy_cur)
+                        .map(|hid| {
+                            hid != *fid
+                                && !pulleys.contains(&hid)
+                                && crate::sim::belts_ropes::free_rope_slot(&self.world, hid).is_some()
+                        })
+                        .unwrap_or(false);
+                    let color = if valid { 10 } else { 12 };
+                    self.fb.video_line(
+                        start.0 - self.origin_x + FIELD_LEFT,
+                        start.1 - self.origin_y + FIELD_TOP,
+                        self.mouse_x,
+                        self.mouse_y,
+                        color,
+                    );
+                }
+            }
+            _ => {}
+        }
 
         // Draw hint markers when enabled.
         if self.show_hints {
