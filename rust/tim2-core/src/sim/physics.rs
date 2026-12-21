@@ -76,7 +76,7 @@ fn allow_overlap(mut a: u16, mut b: u16) -> bool {
 }
 
 /// Ported from `src/overlap.c:part_angle`.
-fn part_angle(a: &Part, b: &Part) -> u16 {
+pub(crate) fn part_angle(a: &Part, b: &Part) -> u16 {
     let x1 = a.pos.0 + (a.default_size.0 >> 1);
     let y1 = if a.part_type == 79 {
         a.pos.1 + 19
@@ -203,7 +203,7 @@ fn part_aabb(p: &Part) -> (i32, i32, i32, i32) {
 }
 
 #[inline]
-fn part_acc(world: &SimWorld, p: &Part) -> i32 {
+pub(crate) fn part_acc(world: &SimWorld, p: &Part) -> i32 {
     if p.part_type == 87 {
         p.material
             .map(|m| m.acceleration)
@@ -214,14 +214,14 @@ fn part_acc(world: &SimWorld, p: &Part) -> i32 {
 }
 
 #[inline]
-fn part_term_vel(world: &SimWorld, ptype: u16) -> i32 {
+pub(crate) fn part_term_vel(world: &SimWorld, ptype: u16) -> i32 {
     world.part_types[mapped_type(ptype)]
         .terminal_velocity
         .max(0x400)
 }
 
 #[inline]
-fn limit_velocity(tv: i32, p: &mut Part) {
+pub(crate) fn limit_velocity(tv: i32, p: &mut Part) {
     p.vel.0 = p.vel.0.clamp(-tv, tv);
     p.vel.1 = p.vel.1.clamp(-tv, tv);
 }
@@ -247,7 +247,7 @@ fn resync_fixed_x(p: &mut Part) {
 }
 
 #[inline]
-fn resync_fixed_y(p: &mut Part, acc: i32) {
+pub(crate) fn resync_fixed_y(p: &mut Part, acc: i32) {
     p.fixed_y = if acc >= 0 {
         ((p.pos.1 + 1) << 9) - 1
     } else {
@@ -1203,28 +1203,29 @@ pub fn check_goals(world: &mut SimWorld) -> i32 {
     }
 }
 
-/// Ported from `src/carry.c:collect_contents`.
+/// Ported from `src/carry.c:collect_contents` and `src/history.c:accumulate_mass`.
 fn collect_bucket_contents(world: &mut SimWorld) -> Vec<(PartId, (i32, i32), Vec<PartId>)> {
     let mut out = Vec::new();
-    let buckets: Vec<(PartId, (i32, i32), (i32, i32), (i32, i32))> = world
+    let buckets: Vec<(PartId, u16, (i32, i32), (i32, i32), (i32, i32), i32)> = world
         .dynamic_ids
         .iter()
         .filter_map(|&id| {
             let p = world.part(id)?;
             if matches!(p.part_type, 17 | 108) && (p.flags2 & 0x2000) == 0 {
-                Some((id, p.prev_pos, p.pos, p.size))
+                Some((id, p.part_type, p.prev_pos, p.pos, p.size, p.span_b[0]))
             } else {
                 None
             }
         })
         .collect();
-    for (bid, bprev, bpos, bsize) in buckets {
+    for (bid, btype, bprev, bpos, bsize, bspan_b) in buckets {
         let left = bprev.0 + 4;
         let right = left + 28;
         let top = bprev.1;
         let bottom = top + bsize.1.max(32);
         let surface = bpos.1 + 20;
         let mut riders = Vec::new();
+        let mut total_mass = world.part_types[mapped_type(btype)].mass;
         for &qid in &world.dynamic_ids {
             if qid == bid {
                 continue;
@@ -1241,10 +1242,21 @@ fn collect_bucket_contents(world: &mut SimWorld) -> Vec<(PartId, (i32, i32), Vec
             let inside = (q.contact_part == Some(bid) && q.vel.1 > 0 && qx > left && qx < right)
                 || (qx > left && qx < right && top + 20 < qy && qy - 4 < bottom);
             if inside {
+                total_mass = total_mass.saturating_add(q.mass.max(0)).min(32000);
                 riders.push(qid);
             }
         }
-        let bvel = world.part(bid).map(|b| b.vel).unwrap_or((0, 0));
+        if btype == 108 {
+            total_mass = total_mass.saturating_add((bspan_b >> 1).max(0)).min(32000);
+        }
+        let bvel = if let Some(bp) = world.part_mut(bid) {
+            bp.mass = total_mass;
+            let manhattan = bp.vel.0.abs() + bp.vel.1.abs();
+            bp.force = bp.mass.saturating_mul(manhattan);
+            bp.vel
+        } else {
+            (0, 0)
+        };
         for &rid in &riders {
             if let Some(rp) = world.part_mut(rid) {
                 rp.flags3 |= 0x10;

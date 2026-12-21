@@ -507,15 +507,25 @@ mod tests {
         let bucket = engine.world.spawn_created_part(17, 200, 180, Some(false));
         engine.world.reset_part(bucket, &engine.assets.part_anims);
         let rope = connect_rope(&mut engine.world, 10, cleat, 0, &[], bucket, 0).expect("connect rope");
-        let trim = engine.world.spawn_created_part(37, 195, 130, Some(true));
+        let trim = engine.world.spawn_created_part(37, 175, 130, Some(true));
+        engine.world.reset_part(trim, &engine.assets.part_anims);
         if let Some(tp) = engine.world.part_mut(trim) { tp.state = 1; }
-        let balloon = engine.world.spawn_created_part(4, 340, 200, Some(false));
+        let balloon = engine.world.spawn_created_part(4, 340, 220, Some(false));
+        engine.world.reset_part(balloon, &engine.assets.part_anims);
         let tack = engine.world.spawn_created_part(53, 340, 180, Some(true));
+        let f53 = engine.world.anim_start(53, 8);
+        if let Some(tp) = engine.world.part_mut(tack) {
+            // Orient thumb tack pointing straight down (tag 8 = orientation 1).
+            tp.frame = f53;
+            tp.saved_frame = f53;
+        }
+        engine.world.reset_part(tack, &engine.assets.part_anims);
         engine.world.begin_run();
         for _ in 0..30 {
             engine.world.step();
         }
-        assert_ne!(engine.world.part(rope).unwrap().flags2 & 0x2000, 0, "Hedge Trimmers (37) should cut Rope (10)");
+        let r_last = engine.world.part(rope).unwrap().ropes[0].as_ref().unwrap().last.unwrap();
+        assert_eq!(engine.world.part(r_last).unwrap().part_type, 49, "Hedge Trimmers (37) should split Rope (10) into type 49 end");
         let _ = tack;
         assert_ne!(engine.world.part(balloon).unwrap().flags2 & 0x2000, 0, "Balloon (4) should pop on Thumb Tack (53)");
         engine.world.end_run();
@@ -1787,5 +1797,343 @@ mod tests {
         assert_eq!(engine.world.part(lamp_3).unwrap().state, 1, "Tipping TT [0] must pull Steel Cable and turn on Lava Lamp [3]");
         assert_eq!(engine.world.part(lamp_14).unwrap().state, 1, "Lava Lamp [14] must stay on");
         assert_eq!(engine.world.goal_status, 2, "Level #7 must be SOLVED (goal_status == 2) when all 4 lights are on!");
+    }
+
+    #[test]
+    fn test_batch1_ropes_buckets_cutters_springs_traps() {
+        use super::game::Tim2Engine;
+        use super::gfx::framebuffer::SoundEvent;
+        use super::sim::belts_ropes::connect_rope;
+        use super::sim::behaviors::{on_collide, on_pull_checked};
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.start_workshop();
+
+        // 1. Balloon (4): color sub-sequence pop, SFX 3004, rope detach into type 49, pull_4 force checks.
+        let b_color_start = engine.world.anim_start(4, 2);
+        assert!(b_color_start > 0, "balloon variant 1 must start at > 0");
+        let balloon = engine.world.spawn_created_part(4, 200, 200, Some(false));
+        let cleat_b = engine.world.spawn_created_part(23, 216, 300, Some(true));
+        if let Some(p) = engine.world.part_mut(balloon) {
+            p.frame = b_color_start;
+            p.saved_frame = b_color_start;
+            p.force = 200;
+        }
+        engine.world.reset_part(balloon, &engine.assets.part_anims);
+        let rope_b = connect_rope(&mut engine.world, 10, balloon, 0, &[], cleat_b, 0).expect("balloon rope");
+        // pull_4: slack returns false; normal puller needs force >= 2 * target.force.
+        assert!(!on_pull_checked(&mut engine.world, cleat_b, balloon, 0, 1, 10, 0));
+        assert!(on_pull_checked(&mut engine.world, cleat_b, balloon, 0, 2, 10, 399));
+        assert!(!on_pull_checked(&mut engine.world, cleat_b, balloon, 0, 2, 10, 400));
+        // Pop balloon -> SFX 3004, spawns type 49 rope end, hides at end of its own sub-sequence.
+        engine.world.begin_run();
+        if let Some(p) = engine.world.part_mut(balloon) {
+            p.state = 1;
+        }
+        engine.world.sound_queue.clear();
+        engine.world.step();
+        assert!(
+            engine.world.sound_queue.iter().any(|e| matches!(e, SoundEvent::PlaySfx(3004))),
+            "balloon pop must play SFX 3004"
+        );
+        assert!(engine.world.part(balloon).unwrap().ropes[0].is_none(), "popped balloon must detach rope");
+        let new_first = engine.world.part(rope_b).unwrap().ropes[0].as_ref().unwrap().first.unwrap();
+        assert_eq!(engine.world.part(new_first).unwrap().part_type, 49, "detached rope end must be type 49");
+        for _ in 0..20 {
+            engine.world.step();
+            if (engine.world.part(balloon).unwrap().flags2 & 0x2000) != 0 {
+                break;
+            }
+        }
+        let bf = engine.world.part(balloon).unwrap();
+        assert_ne!(bf.flags2 & 0x2000, 0, "balloon variant must hide after finishing its pop sequence");
+        let next_color = engine.world.anim_start(4, 4);
+        assert!(bf.frame < next_color, "balloon variant must stay inside its own sub-sequence ({} < {})", bf.frame, next_color);
+        engine.world.end_run();
+        engine.world.return_part_to_bin(balloon);
+        engine.world.return_part_to_bin(cleat_b);
+        engine.world.return_part_to_bin(rope_b);
+
+        // 2. Wicker Basket (11) & Bucket (17): mass accumulation + pull_11/pull_17.
+        let basket = engine.world.spawn_created_part(11, 100, 200, Some(false));
+        let bucket = engine.world.spawn_created_part(17, 250, 200, Some(false));
+        let bball = engine.world.spawn_created_part(0, 258, 208, Some(false));
+        let puller = engine.world.spawn_created_part(9, 100, 100, Some(false));
+        let base_bucket_mass = engine.world.part(bucket).unwrap().mass;
+        let ball_mass = engine.world.part(bball).unwrap().mass;
+        if let Some(p) = engine.world.part_mut(basket) {
+            p.force = 100;
+        }
+        let y_before = engine.world.part(basket).unwrap().pos.1;
+        assert!(on_pull_checked(&mut engine.world, puller, basket, 0, 2, 10, 199));
+        assert!(!on_pull_checked(&mut engine.world, puller, basket, 0, 2, 10, 200));
+        assert_eq!(engine.world.part(basket).unwrap().pos.1, y_before - 20, "pull_11 must lift basket by 20px");
+        engine.world.begin_run();
+        engine.world.step();
+        let combined_mass = engine.world.part(bucket).unwrap().mass;
+        assert_eq!(
+            combined_mass,
+            (base_bucket_mass + ball_mass).min(32000),
+            "bucket (17) must accumulate carried ball mass"
+        );
+        engine.world.end_run();
+        engine.world.return_part_to_bin(basket);
+        engine.world.return_part_to_bin(bucket);
+        engine.world.return_part_to_bin(bball);
+        engine.world.return_part_to_bin(puller);
+
+        // 3. Boat Cleat (23): V-flip anchor + idle blink animation.
+        let cleat = engine.world.spawn_created_part(23, 150, 150, Some(true));
+        engine.world.reset_part(cleat, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(cleat).unwrap().anchors[0], (14, 7));
+        assert!(engine.world.flip_part(cleat, 1, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(cleat).unwrap().anchors[0], (14, 8));
+        if let Some(p) = engine.world.part_mut(cleat) {
+            p.timer = 1;
+        }
+        engine.world.begin_run();
+        engine.world.step();
+        assert_eq!(engine.world.part(cleat).unwrap().frame, 1, "cleat (23) must trigger idle blink");
+        engine.world.end_run();
+        engine.world.return_part_to_bin(cleat);
+
+        // 4. Boxing Glove (35): top hit ignored, back hit punches horizontally, outline switches, wakes Flint (78).
+        let glove = engine.world.spawn_created_part(35, 300, 200, Some(true));
+        engine.world.reset_part(glove, &engine.assets.part_anims);
+        let top_ball = engine.world.spawn_created_part(0, 310, 160, Some(false));
+        engine.world.reset_part(top_ball, &engine.assets.part_anims);
+        let flint = engine.world.spawn_created_part(78, 250, 200, Some(true));
+        engine.world.reset_part(flint, &engine.assets.part_anims);
+        let target_ball = engine.world.spawn_created_part(9, 255, 200, Some(false));
+        engine.world.reset_part(target_ball, &engine.assets.part_anims);
+        let vcoords = |world: &super::sim::SimWorld, id: usize| -> Vec<(i32, i32, i32)> {
+            world.part(id).unwrap().vertices.iter().map(|v| (v.x, v.y, v.angle)).collect()
+        };
+        let retracted_v = vcoords(&engine.world, glove);
+        on_collide(&mut engine.world, top_ball, glove, 0, 0x0000);
+        assert_eq!(engine.world.part(glove).unwrap().state, 0, "top hit must NOT trigger boxing glove (35)");
+        on_collide(&mut engine.world, top_ball, glove, 2, 0xC000);
+        assert_eq!(engine.world.part(glove).unwrap().state, 1, "back button hit (0xC000) must trigger glove (35)");
+        engine.world.begin_run();
+        for _ in 0..15 {
+            engine.world.step();
+        }
+        let extended_v = vcoords(&engine.world, glove);
+        assert_ne!(extended_v, retracted_v, "extended glove (35) must switch outline");
+        assert!(engine.world.part(target_ball).unwrap().vel.0 < 0, "glove must punch left");
+        assert_eq!(engine.world.part(flint).unwrap().state, 1, "glove must activate flint & tinder (78)");
+        engine.world.end_run();
+        // Also verify H-flipped trigger angle 0x4000.
+        assert!(engine.world.flip_part(glove, 1, &engine.assets.part_anims));
+        if let Some(p) = engine.world.part_mut(glove) {
+            p.state = 0;
+        }
+        on_collide(&mut engine.world, top_ball, glove, 2, 0xC000);
+        assert_eq!(engine.world.part(glove).unwrap().state, 0, "flipped glove must ignore 0xC000");
+        on_collide(&mut engine.world, top_ball, glove, 6, 0x4000);
+        assert_eq!(engine.world.part(glove).unwrap().state, 1, "flipped glove must trigger on 0x4000");
+        engine.world.return_part_to_bin(glove);
+        engine.world.return_part_to_bin(top_ball);
+        engine.world.return_part_to_bin(flint);
+        engine.world.return_part_to_bin(target_ball);
+
+        // 5. Hedge Trimmers (37) & Tin Snips (77): handle closes blades, tip pops balloon, cuts rope/cable into type 49.
+        let shears = engine.world.spawn_created_part(37, 200, 200, Some(true));
+        engine.world.reset_part(shears, &engine.assets.part_anims);
+        let snips = engine.world.spawn_created_part(77, 400, 200, Some(true));
+        engine.world.reset_part(snips, &engine.assets.part_anims);
+        let test_bln = engine.world.spawn_created_part(4, 240, 200, Some(false));
+        engine.world.reset_part(test_bln, &engine.assets.part_anims);
+        let r_top1 = engine.world.spawn_created_part(23, 240, 150, Some(true));
+        engine.world.reset_part(r_top1, &engine.assets.part_anims);
+        let r_bot1 = engine.world.spawn_created_part(23, 240, 260, Some(true));
+        engine.world.reset_part(r_bot1, &engine.assets.part_anims);
+        let rope1 = connect_rope(&mut engine.world, 10, r_top1, 0, &[], r_bot1, 0).expect("rope1");
+        let c_top1 = engine.world.spawn_created_part(23, 250, 150, Some(true));
+        engine.world.reset_part(c_top1, &engine.assets.part_anims);
+        let c_bot1 = engine.world.spawn_created_part(23, 250, 260, Some(true));
+        engine.world.reset_part(c_bot1, &engine.assets.part_anims);
+        let cable1 = connect_rope(&mut engine.world, 76, c_top1, 0, &[], c_bot1, 0).expect("cable1");
+        let c_top2 = engine.world.spawn_created_part(23, 440, 150, Some(true));
+        engine.world.reset_part(c_top2, &engine.assets.part_anims);
+        let c_bot2 = engine.world.spawn_created_part(23, 440, 260, Some(true));
+        engine.world.reset_part(c_bot2, &engine.assets.part_anims);
+        let cable2 = connect_rope(&mut engine.world, 76, c_top2, 0, &[], c_bot2, 0).expect("cable2");
+        // Tip (edge 3) pops balloon without closing handles.
+        on_collide(&mut engine.world, test_bln, shears, 3, 0);
+        assert_eq!(engine.world.part(test_bln).unwrap().state, 1, "shear tip (edge 3) must pop balloon");
+        assert_eq!(engine.world.part(shears).unwrap().state, 0, "shear tip hit must not close handles");
+        // Handle (edge 0) triggers cut on both.
+        let shears_open_v = vcoords(&engine.world, shears);
+        on_collide(&mut engine.world, r_bot1, shears, 0, 0);
+        on_collide(&mut engine.world, c_bot2, snips, 0, 0);
+        assert_eq!(engine.world.part(shears).unwrap().state, 1);
+        assert_eq!(engine.world.part(snips).unwrap().state, 1);
+        engine.world.begin_run();
+        for _ in 0..4 {
+            engine.world.step();
+        }
+        assert_ne!(vcoords(&engine.world, shears), shears_open_v, "closed shears must switch outline");
+        let r1_last = engine.world.part(rope1).unwrap().ropes[0].as_ref().unwrap().last.unwrap();
+        assert_eq!(engine.world.part(r1_last).unwrap().part_type, 49, "shears (37) must cut rope (10) into type 49");
+        let c1_last = engine.world.part(cable1).unwrap().ropes[0].as_ref().unwrap().last.unwrap();
+        assert_eq!(c1_last, c_bot1, "shears (37) must NOT cut steel cable (76)");
+        let c2_last = engine.world.part(cable2).unwrap().ropes[0].as_ref().unwrap().last.unwrap();
+        assert_eq!(engine.world.part(c2_last).unwrap().part_type, 49, "tin snips (77) must cut steel cable (76) into type 49");
+        engine.world.end_run();
+        for id in [shears, snips, test_bln, r_top1, r_bot1, c_top1, c_bot1, c_top2, c_bot2, rope1, cable1, cable2] {
+            engine.world.return_part_to_bin(id);
+        }
+
+        // 6. Springboard (39): top hit bounces upward with -|vy| - 0x800 and animates to anim_start(39, 4).
+        let spring = engine.world.spawn_created_part(39, 200, 260, Some(true));
+        engine.world.reset_part(spring, &engine.assets.part_anims);
+        let sball = engine.world.spawn_created_part(9, 210, 220, Some(false));
+        engine.world.reset_part(sball, &engine.assets.part_anims);
+        if let Some(p) = engine.world.part_mut(sball) {
+            p.vel = (0, 0x400);
+            p.flags2 &= !0x1000;
+        }
+        let bounce_ok = on_collide(&mut engine.world, sball, spring, 0, 0);
+        assert!(!bounce_ok, "springboard (39) top hit handles bounce itself");
+        assert_eq!(engine.world.part(sball).unwrap().vel.1, -0xC00, "springboard launch velocity must be -|vy| - 0x800");
+        assert_eq!(engine.world.part(spring).unwrap().state, 1);
+        let end39 = engine.world.anim_start(39, 4);
+        if let Some(p) = engine.world.part_mut(sball) {
+            p.pos = (50, 50);
+            p.sync_fixed_from_pos();
+        }
+        engine.world.begin_run();
+        for _ in 0..(end39 + 2) {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(spring).unwrap().frame, end39, "springboard must animate to anim_start(39, 4)");
+        assert_eq!(engine.world.part(spring).unwrap().state, 0);
+        engine.world.end_run();
+        engine.world.return_part_to_bin(spring);
+        engine.world.return_part_to_bin(sball);
+
+        // 7. Thumb Tack (53): sharp point only pops balloons; 4 orientations pick distinct outlines.
+        let tack = engine.world.spawn_created_part(53, 200, 200, Some(true));
+        engine.world.reset_part(tack, &engine.assets.part_anims);
+        let t_bln = engine.world.spawn_created_part(4, 200, 160, Some(false));
+        engine.world.reset_part(t_bln, &engine.assets.part_anims);
+        // Blunt edge (edge != 2) or non-vertex hit must NOT pop.
+        on_collide(&mut engine.world, t_bln, tack, 0, 0x0000);
+        assert_eq!(engine.world.part(t_bln).unwrap().state, 0, "blunt tack edge must NOT pop balloon");
+        if let Some(p) = engine.world.part_mut(t_bln) {
+            p.flags2 &= !0x1000;
+        }
+        on_collide(&mut engine.world, t_bln, tack, 2, 0x0000);
+        assert_eq!(engine.world.part(t_bln).unwrap().state, 0, "tack without vertex flag (0x1000) must NOT pop balloon");
+        // Orientation 0 (ANGLES_53[0] = 0x4000): sharp point hit with vertex flag pops!
+        if let Some(p) = engine.world.part_mut(t_bln) {
+            p.flags2 |= 0x1000;
+        }
+        on_collide(&mut engine.world, t_bln, tack, 2, 0x0000);
+        assert_eq!(engine.world.part(t_bln).unwrap().state, 1, "sharp tack point must pop balloon");
+        let v0 = vcoords(&engine.world, tack);
+        assert!(engine.world.flip_part(tack, 15, &engine.assets.part_anims));
+        let v1 = vcoords(&engine.world, tack);
+        assert_ne!(v0, v1, "rotated tack (53) must pick a different outline");
+        engine.world.return_part_to_bin(tack);
+        engine.world.return_part_to_bin(t_bln);
+
+        // 8. Pinball Bumper (64): radial launch at speed 0x1C00 and flash 0 -> 1 -> 0.
+        let bumper = engine.world.spawn_created_part(64, 200, 200, Some(true));
+        engine.world.reset_part(bumper, &engine.assets.part_anims);
+        let pball = engine.world.spawn_created_part(43, 200, 160, Some(false));
+        engine.world.reset_part(pball, &engine.assets.part_anims);
+        assert!(!on_collide(&mut engine.world, pball, bumper, 0, 0));
+        let pv = engine.world.part(pball).unwrap().vel;
+        let spd = ((pv.0 as f64).hypot(pv.1 as f64)).round() as i32;
+        assert!((spd - 0x1C00).abs() <= 64, "bumper (64) must launch near 0x1C00, got {}", spd);
+        engine.world.begin_run();
+        engine.world.step();
+        assert_eq!(engine.world.part(bumper).unwrap().frame, 1, "bumper must flash frame 1");
+        engine.world.step();
+        assert_eq!(engine.world.part(bumper).unwrap().frame, 0, "bumper must return to frame 0");
+        engine.world.end_run();
+        engine.world.return_part_to_bin(bumper);
+        engine.world.return_part_to_bin(pball);
+
+        // 9. Boxes (71): outline matches frame; frame 4 renders cleanly on layer 0.
+        let bx = engine.world.spawn_created_part(71, 300, 300, Some(true));
+        if let Some(p) = engine.world.part_mut(bx) {
+            p.frame = 4;
+            p.saved_frame = 4;
+        }
+        engine.world.reset_part(bx, &engine.assets.part_anims);
+        let mut rgba = vec![0u8; 640 * 480 * 4];
+        engine.render(&mut rgba);
+        engine.world.return_part_to_bin(bx);
+
+        // 10. Type 72: animates to last_f and updates anchor along ANCHORS_72.
+        let p72 = engine.world.spawn_created_part(72, 120, 120, Some(false));
+        engine.world.reset_part(p72, &engine.assets.part_anims);
+        let a0 = engine.world.part(p72).unwrap().anchors[0];
+        engine.world.begin_run();
+        for _ in 0..8 {
+            engine.world.step();
+        }
+        let a1 = engine.world.part(p72).unwrap().anchors[0];
+        assert!(engine.world.part(p72).unwrap().frame >= 1, "type 72 must advance animation");
+        assert_ne!(a0, a1, "type 72 anchor must follow animation");
+        engine.world.end_run();
+        engine.world.return_part_to_bin(p72);
+
+        // 11. Trap Door (73): ignores light mass <= 100, opens on mass > 100, animates & switches outline.
+        let td = engine.world.spawn_created_part(73, 200, 200, Some(true));
+        engine.world.reset_part(td, &engine.assets.part_anims);
+        let light = engine.world.spawn_created_part(9, 210, 160, Some(false));
+        engine.world.reset_part(light, &engine.assets.part_anims);
+        if let Some(p) = engine.world.part_mut(light) {
+            p.mass = 100;
+        }
+        on_collide(&mut engine.world, light, td, 0, 0);
+        assert_eq!(engine.world.part(td).unwrap().state, 0, "trap door must ignore mass <= 100");
+        let heavy = engine.world.spawn_created_part(0, 210, 160, Some(false));
+        engine.world.reset_part(heavy, &engine.assets.part_anims);
+        if let Some(p) = engine.world.part_mut(heavy) {
+            p.mass = 150;
+        }
+        let closed_v = vcoords(&engine.world, td);
+        on_collide(&mut engine.world, heavy, td, 0, 0);
+        assert_eq!(engine.world.part(td).unwrap().state, 1, "trap door must open on mass > 100");
+        engine.world.begin_run();
+        let below = engine.world.spawn_created_part(9, 210, 220, Some(false));
+        for _ in 0..8 {
+            engine.world.step();
+        }
+        assert_ne!(vcoords(&engine.world, td), closed_v, "open trap door must switch outline");
+        assert!(engine.world.part(td).unwrap().frame >= 2, "trap door must animate open");
+        assert!(engine.world.part(below).unwrap().pos.1 > 220, "trap door must kick objects below");
+        engine.world.end_run();
+        engine.world.return_part_to_bin(below);
+        engine.world.return_part_to_bin(td);
+        engine.world.return_part_to_bin(light);
+        engine.world.return_part_to_bin(heavy);
+
+        // 12. Leaky Bucket (108): initializes span_b[0], decrements while animating, adds span_b >> 1 to mass.
+        let lb = engine.world.spawn_created_part(108, 300, 180, Some(false));
+        let full_start = engine.world.anim_start(108, 9);
+        if let Some(p) = engine.world.part_mut(lb) {
+            p.frame = full_start;
+            p.saved_frame = full_start;
+            p.span_b[0] = 0;
+        }
+        engine.world.reset_part(lb, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(lb).unwrap().span_b[0], 800, "leaky bucket full tier must init span_b = 800");
+        let base_lb_mass = engine.world.part_types[108].mass;
+        engine.world.begin_run();
+        for _ in 0..5 {
+            engine.world.step();
+        }
+        let lb_p = engine.world.part(lb).unwrap();
+        assert_eq!(lb_p.span_b[0], 795, "leaky bucket must decrement span_b by 1 per tick");
+        assert_eq!(lb_p.mass, base_lb_mass + (795 >> 1), "leaky bucket mass must include span_b >> 1");
+        engine.render(&mut rgba);
+        engine.world.end_run();
+        engine.world.return_part_to_bin(lb);
     }
 }

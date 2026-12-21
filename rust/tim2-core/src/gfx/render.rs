@@ -206,32 +206,53 @@ fn draw_part(
                     }
                 }
                 108 => {
+                    // Leaky Bucket (`src/behavior/type108.c:draw_108`): glass/rim frame `0x5A` on layer 2.
                     if layer == 2 {
-                        (p.frame.max(0) as usize + 1).min(anim.count() - 1)
+                        0x5A.min(anim.count() - 1)
                     } else {
-                        0
+                        (p.frame.max(0) as usize).min(anim.count() - 1)
                     }
                 }
                 71 => {
-                    // Boxes (`src/behavior/type71.c:draw_71`): frame 4 is single-layer; others pair f and f+5.
-                    let base = p.saved_frame.max(0) as usize;
+                    // Boxes (`src/behavior/type71.c:draw_71`): frame 4 is layer-0 only; others pair f and f+5.
+                    let base = p.frame.max(0) as usize;
                     if base == 4 {
-                        if layer == 0 {
+                        if layer != 0 {
                             return;
                         }
-                        base.min(anim.count() - 1)
+                        4.min(anim.count() - 1)
                     } else if layer == 0 {
                         (base + 5).min(anim.count() - 1)
                     } else {
                         base.min(anim.count() - 1)
                     }
                 }
-                37 | 77 => {
-                    // Hedge Trimmers / Tin Snips: second blade frame on layer 0.
-                    if layer == 0 && anim.count() > 1 {
-                        (p.frame.max(0) as usize).min(anim.count() - 1)
+                37 => {
+                    // Hedge Trimmers (`src/behavior/type37.c:draw_37`).
+                    let fg = world.anim_start(37, 11).max(0) as usize;
+                    let cur = p.frame.max(0) as usize;
+                    if layer == 0 {
+                        if cur < fg {
+                            fg.min(anim.count() - 1)
+                        } else {
+                            return;
+                        }
                     } else {
-                        (p.frame.max(0) as usize).min(anim.count() - 1)
+                        cur.min(anim.count() - 1)
+                    }
+                }
+                77 => {
+                    // Tin Snips (`src/behavior/type37.c:draw_77`).
+                    let fg = world.anim_start(77, 5).max(0) as usize;
+                    let cur = p.frame.max(0) as usize;
+                    if layer == 0 {
+                        if p.frame == 0 {
+                            fg.min(anim.count() - 1)
+                        } else {
+                            return;
+                        }
+                    } else {
+                        cur.min(anim.count() - 1)
                     }
                 }
                 _ => (p.frame.max(0) as usize).min(anim.count() - 1),

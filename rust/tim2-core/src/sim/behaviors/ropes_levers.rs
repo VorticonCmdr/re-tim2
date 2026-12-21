@@ -153,11 +153,29 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
                 p.anchors[0] = (18, 1);
             }
         }
-        // Leaky Bucket (`108` — `src/behavior/type108.c:55-56`).
+        // Leaky Bucket (`108` — `src/behavior/type108.c:reset_108`).
         108 => {
+            const THRESHOLDS_108: [i32; 6] = [0, 99, 199, 299, 499, 800];
+            const TAGS_108: [i32; 6] = [4, 5, 6, 7, 8, 9];
+            let starts: [i32; 6] = TAGS_108.map(|t| world.anim_start(108, t));
             if let Some(p) = world.part_mut(id) {
+                if p.frame == 0 {
+                    p.frame = 1;
+                    p.saved_frame = 1;
+                }
+                let mut matched = false;
+                for i in 0..6 {
+                    if p.frame == starts[i] {
+                        p.span_b[0] = THRESHOLDS_108[i];
+                        matched = true;
+                    }
+                }
+                if !matched && p.span_b[0] == 0 && p.frame != starts[0] {
+                    p.span_b[0] = 800;
+                }
                 p.anchors[0] = (16, 1);
             }
+            world.set_part_outline(id, 0);
         }
         // Boat Cleat (`23` — `src/behavior/type23.c:8-10`).
         23 => {
@@ -177,11 +195,24 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
                 p.anchors[0] = ANCHORS_72[fi + off];
             }
         }
-        // Hedge Trimmers (`37`) / Tin Snips (`77`).
+        // Hedge Trimmers (`37`) / Tin Snips (`77`) — `src/behavior/type37.c:reset_37`.
         37 | 77 => {
-            if let Some(p) = world.part_mut(id) {
-                p.frame = 0;
-            }
+            let idle_end = if ptype == 37 {
+                world.anim_start(37, 11)
+            } else {
+                0
+            };
+            let is_closed = match world.part(id) {
+                Some(p) => {
+                    if ptype == 37 {
+                        p.frame > idle_end
+                    } else {
+                        p.frame != 0
+                    }
+                }
+                None => return,
+            };
+            world.set_part_outline(id, usize::from(is_closed));
         }
         _ => {}
     }
@@ -241,18 +272,45 @@ pub fn on_collide(
             }
             true
         }
-        // Hedge Trimmers (`37`) / Tin Snips (`77`): handle bump closes blades & pops balloons at tips.
+        // Hedge Trimmers (`37`) / Tin Snips (`77`) — `src/behavior/type37.c:collide_37`.
         37 | 77 => {
-            let mtype = world.part(mover_id).map(|p| p.part_type).unwrap_or(0);
-            if matches!(mtype, 4 | 109) {
-                if let Some(mp) = world.part_mut(mover_id) {
-                    mp.state = 1;
-                }
+            let idle_end = if target_type == 37 {
+                world.anim_start(37, 11)
+            } else {
+                0
+            };
+            let (tframe, flipped, vc) = match world.part(target_id) {
+                Some(tp) => (tp.frame, (tp.flags2 & 0x10) != 0, tp.vertices.len().max(7) as i32),
+                None => return true,
+            };
+            let active = if target_type == 37 {
+                tframe == 0 || tframe < idle_end
+            } else {
+                tframe == 0
+            };
+            if !active {
                 return true;
             }
-            if let Some(tp) = world.part_mut(target_id) {
-                if tp.state == 0 {
+            let edge = _edge;
+            let eff_edge = if flipped {
+                ((vc - edge - 2) % vc + vc) % vc
+            } else {
+                edge
+            };
+            if matches!(eff_edge, 0 | 1 | 5 | 6) {
+                if let Some(tp) = world.part_mut(target_id) {
                     tp.state = 1;
+                }
+            } else if eff_edge == 3 {
+                let mtype = world.part(mover_id).map(|p| p.part_type).unwrap_or(0);
+                if matches!(mtype, 4 | 109) {
+                    if let Some(mp) = world.part_mut(mover_id) {
+                        mp.state = 1;
+                    }
+                } else if mtype == 79 {
+                    if let Some(mp) = world.part_mut(mover_id) {
+                        mp.state = 2;
+                    }
                 }
             }
             true
@@ -332,24 +390,32 @@ pub fn on_pull_checked(
             let _ = flags2;
             world.part(target_id).map(|t| (t.flags2 & 0x200) != 0).unwrap_or(false)
         }
-        // Laundry Basket (`11`) / Bucket (`17`) / Leaky Bucket (`108`): lift upward when pulled by heavier object.
-        11 | 17 | 108 => {
-            if (direction & 2) != 0 {
+        // Laundry Basket (`11`) / Bucket (`17`) / Peg (`72`) / Leaky Bucket (`108`) —
+        // `type11.c:pull_11`, `type17.c:pull_17`, `type72.c:pull_72`, `type108.c:pull_108`.
+        11 | 17 | 72 | 108 => {
+            let dry_run = (direction & 0x8000) != 0;
+            let dir = direction & 7;
+            if dir == 1 {
+                return false;
+            }
+            let puller_type = world.part(puller_id).map(|p| p.part_type).unwrap_or(0);
+            let tforce = world.part(target_id).map(|p| p.force).unwrap_or(0);
+            let blocked = if matches!(puller_type, 3 | 139) {
+                tforce > force
+            } else {
+                tforce.saturating_mul(2) > force
+            };
+            if blocked {
+                return true;
+            }
+            if target_type == 11 && !dry_run && (direction & 0x7FFF) == 2 {
                 if let Some(t) = world.part_mut(target_id) {
-                    if force > t.force {
-                        t.vel.1 -= 0x200;
-                        t.state += 1;
-                    } else {
-                        return true;
-                    }
+                    t.pos.1 -= 20;
+                    t.state += 1;
+                    t.sync_fixed_from_pos();
                 }
             }
             false
-        }
-        // Peg (`72`): resists unless puller has strictly more force.
-        72 => {
-            let tforce = world.part(target_id).map(|t| t.force).unwrap_or(0);
-            force <= tforce
         }
         _ => false,
     }
@@ -367,6 +433,220 @@ pub fn on_pull(
     force: i32,
 ) {
     let _ = on_pull_checked(world, puller_id, target_id, target_type, slot, direction, mass, force);
+}
+
+/// Ported from `src/behavior/type37.c:helper_4a91`.
+/// Intersects `blade` (in cutter-local coordinates) against every segment of every active Rope (`10`;
+/// and Steel Cable `76` for Tin Snips `77`), splitting any intersected rope into two independent chains
+/// capped by free-hanging `type 49` rope ends.
+fn cut_ropes_with_blade(
+    world: &mut SimWorld,
+    _cutter_id: PartId,
+    cutter_type: u16,
+    cutter_pos: (i32, i32),
+    blade: &Edge,
+) {
+    let rope_ids: Vec<PartId> = world
+        .static_ids
+        .iter()
+        .copied()
+        .filter(|&rid| {
+            let Some(rp) = world.part(rid) else { return false };
+            if (rp.flags2 & 0x2000) != 0 {
+                return false;
+            }
+            if cutter_type == 77 {
+                matches!(rp.part_type, 10 | 76)
+            } else {
+                rp.part_type == 10
+            }
+        })
+        .collect();
+
+    let mut did_cut = false;
+    for rid in rope_ids {
+        let (rope_type, orig_first, orig_last, orig_fslot, orig_lslot) = match world
+            .part(rid)
+            .and_then(|rp| Some((rp.part_type, rp.ropes[0].as_ref()?)))
+        {
+            Some((rt, r)) => match (r.first, r.last) {
+                (Some(f), Some(l)) => (rt, f, l, r.first_slot, r.last_slot),
+                _ => continue,
+            },
+            None => continue,
+        };
+
+        // Walk segments along the chain: first -> optional pulleys -> last.
+        let mut a_id = orig_first;
+        let mut a_slot = orig_fslot as usize;
+        let mut cut_info: Option<(PartId, usize, PartId, usize, (i32, i32))> = None;
+        for _guard in 0..16 {
+            let b_id = match world.part(a_id).and_then(|a| a.links[a_slot.min(1)]) {
+                Some(bid) => bid,
+                None => break,
+            };
+            let (Some(a), Some(b)) = (world.part(a_id), world.part(b_id)) else {
+                break;
+            };
+            let (p1, actual_a_slot) = if a.part_type == 7 {
+                ((a.pos.0 + a.anchors[1].0, a.pos.1 + a.anchors[1].1), 0usize)
+            } else {
+                let s = orig_fslot.min(1) as usize;
+                ((a.pos.0 + a.anchors[s].0, a.pos.1 + a.anchors[s].1), s)
+            };
+            let (p2, actual_b_slot) = if b.part_type == 7 {
+                ((b.pos.0 + b.anchors[0].0, b.pos.1 + b.anchors[0].1), 1usize)
+            } else {
+                let s = orig_lslot.min(1) as usize;
+                ((b.pos.0 + b.anchors[s].0, b.pos.1 + b.anchors[s].1), s)
+            };
+            let local_seg = Edge {
+                x1: p1.0 - cutter_pos.0,
+                y1: p1.1 - cutter_pos.1,
+                x2: p2.0 - cutter_pos.0,
+                y2: p2.1 - cutter_pos.1,
+            };
+            if let Some(hit) = intersect_edges(blade, &local_seg) {
+                cut_info = Some((a_id, actual_a_slot, b_id, actual_b_slot, hit));
+                break;
+            }
+            if b.part_type != 7 || b_id == orig_last {
+                break;
+            }
+            a_id = b_id;
+            a_slot = 0;
+        }
+
+        let Some((seg_a, seg_a_slot, seg_b, seg_b_slot, (hx, hy))) = cut_info else {
+            continue;
+        };
+        let wx = cutter_pos.0 + hx;
+        let wy = cutter_pos.1 + hy;
+
+        let end1 = world.spawn_created_part(49, wx, wy, Some(false));
+        let end2 = world.spawn_created_part(49, wx, wy, Some(false));
+        let rid2 = world.spawn_created_part(rope_type, -1, -1, Some(true));
+
+        let r1_state = crate::sim::part::RopeState {
+            owner: rid,
+            first: Some(orig_first),
+            last: Some(end1),
+            saved_first: Some(orig_first),
+            saved_last: Some(end1),
+            first_slot: orig_fslot,
+            last_slot: 0,
+            length: 0,
+            slack: 0,
+            ends: [(0, 0); 2],
+        };
+        let r2_state = crate::sim::part::RopeState {
+            owner: rid2,
+            first: Some(end2),
+            last: Some(orig_last),
+            saved_first: Some(end2),
+            saved_last: Some(orig_last),
+            first_slot: 0,
+            last_slot: orig_lslot,
+            length: 0,
+            slack: 0,
+            ends: [(0, 0); 2],
+        };
+
+        if let Some(rp) = world.part_mut(rid) {
+            rp.ropes[0] = Some(r1_state.clone());
+            rp.span_a[0] = 0;
+            rp.span_b[0] = 0;
+        }
+        if let Some(rp2) = world.part_mut(rid2) {
+            rp2.flags &= !0x0010;
+            rp2.ropes[0] = Some(r2_state.clone());
+        }
+        if let Some(e1) = world.part_mut(end1) {
+            e1.flags |= 0x10;
+            e1.pos = (wx, wy);
+            e1.prev_pos = (wx, wy);
+            e1.old_pos = (wx, wy);
+            e1.links[0] = Some(seg_a);
+            e1.ropes[0] = Some(r1_state.clone());
+            e1.sync_fixed_from_pos();
+        }
+        if let Some(e2) = world.part_mut(end2) {
+            e2.flags |= 0x10;
+            e2.pos = (wx, wy);
+            e2.prev_pos = (wx, wy);
+            e2.old_pos = (wx, wy);
+            e2.links[0] = Some(seg_b);
+            e2.ropes[0] = Some(r2_state.clone());
+            e2.sync_fixed_from_pos();
+        }
+
+        // Re-wire seg_a -> end1 and update rope references along the first half.
+        if let Some(ap) = world.part_mut(seg_a) {
+            ap.links[seg_a_slot.min(1)] = Some(end1);
+            if ap.part_type == 7 {
+                ap.ropes[1] = Some(r1_state.clone());
+            } else {
+                ap.ropes[seg_a_slot.min(1)] = Some(r1_state.clone());
+            }
+        }
+        let mut walk1 = Some(orig_first);
+        let mut walk1_slot = orig_fslot.min(1) as usize;
+        for _ in 0..16 {
+            let Some(wid) = walk1 else { break };
+            if wid == end1 {
+                break;
+            }
+            let next = if let Some(wp) = world.part_mut(wid) {
+                if wp.part_type == 7 {
+                    wp.ropes[1] = Some(r1_state.clone());
+                    wp.links[0]
+                } else {
+                    wp.ropes[walk1_slot] = Some(r1_state.clone());
+                    wp.links[walk1_slot]
+                }
+            } else {
+                break;
+            };
+            walk1 = next;
+            walk1_slot = 0;
+        }
+
+        // Re-wire seg_b -> end2 and update rope references along the second half.
+        if let Some(bp) = world.part_mut(seg_b) {
+            bp.links[seg_b_slot.min(1)] = Some(end2);
+            if bp.part_type == 7 {
+                bp.ropes[1] = Some(r2_state.clone());
+            } else {
+                bp.ropes[seg_b_slot.min(1)] = Some(r2_state.clone());
+            }
+        }
+        let mut walk2 = Some(seg_b);
+        for _ in 0..16 {
+            let Some(wid) = walk2 else { break };
+            let next = if let Some(wp) = world.part_mut(wid) {
+                if wp.part_type == 7 {
+                    wp.ropes[1] = Some(r2_state.clone());
+                    wp.links[0]
+                } else {
+                    wp.ropes[orig_lslot.min(1) as usize] = Some(r2_state.clone());
+                    None
+                }
+            } else {
+                break;
+            };
+            if wid == orig_last {
+                break;
+            }
+            walk2 = next;
+        }
+
+        did_cut = true;
+    }
+
+    if did_cut {
+        update_all_belts_and_ropes(world);
+        world.sound_queue.push(SoundEvent::PlaySfx(3063));
+    }
 }
 
 pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
@@ -468,69 +748,139 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 p.force = 0;
             }
         }
-        // Hedge Trimmers (`37`) / Tin Snips (`77`): close blades & cut overlapping ropes (`10`; `77` also cuts `76`).
-        37 | 77 => {
-            let (state, frame, pos, size) = match world.part(id) {
-                Some(p) => (p.state, p.frame, p.pos, p.size),
+        // Boat Cleat (`23` — `src/behavior/type23.c:update_23`).
+        23 => {
+            let rf = world.run_frames as i32;
+            let (frame, timer) = match world.part(id) {
+                Some(p) => (p.frame, p.timer),
                 None => return,
             };
-            let count = world.anim_count(ptype).max(2) as i32;
-            if state != 0 && frame < count - 1 {
+            if frame == 0 {
+                let mut t = if timer <= 0 { 120 } else { timer };
+                t -= 1;
                 if let Some(p) = world.part_mut(id) {
-                    p.frame += 1;
+                    if t <= 0 {
+                        p.timer = 20 + ((rf * 31 + id as i32 * 17) % 100);
+                        p.frame = 1;
+                    } else {
+                        p.timer = t;
+                    }
                 }
-                // Check for ropes passing through the blade area and cut them!
-                let bx0 = pos.0 - 10;
-                let by0 = pos.1 - 10;
-                let bx1 = pos.0 + size.0.max(40) + 10;
-                let by1 = pos.1 + size.1.max(24) + 10;
-                let cut_types: &[u16] = if ptype == 77 { &[10, 76] } else { &[10] };
-                let ropes_to_cut: Vec<PartId> = world
-                    .static_ids
-                    .iter()
-                    .copied()
-                    .filter(|&rid| {
-                        let Some(rp) = world.part(rid) else { return false };
-                        if !cut_types.contains(&rp.part_type) || (rp.flags2 & 0x2000) != 0 {
-                            return false;
-                        }
-                        if let Some(r) = &rp.ropes[0] {
-                            let mx = (r.ends[0].0 + r.ends[1].0) / 2;
-                            let my = (r.ends[0].1 + r.ends[1].1) / 2;
-                            let seg_hit = (r.ends[0].0 >= bx0 && r.ends[0].0 <= bx1 && r.ends[0].1 >= by0 && r.ends[0].1 <= by1)
-                                || (r.ends[1].0 >= bx0 && r.ends[1].0 <= bx1 && r.ends[1].1 >= by0 && r.ends[1].1 <= by1)
-                                || (mx >= bx0 && mx <= bx1 && my >= by0 && my <= by1);
-                            seg_hit
-                        } else {
-                            false
-                        }
-                    })
-                    .collect();
-                for rid in ropes_to_cut {
-                    if let Some(rp) = world.part_mut(rid) {
-                        rp.flags2 |= 0x2000;
-                        rp.ropes[0] = None;
-                    }
-                    // Clear references from endpoints.
-                    for p in &mut world.parts {
-                        for r in p.ropes.iter_mut() {
-                            if r.as_ref().map(|x| x.owner == rid).unwrap_or(false) {
-                                *r = None;
-                            }
-                        }
-                    }
-                    world.sound_queue.push(SoundEvent::PlaySfx(3063));
+            } else {
+                let nf = frame + 1;
+                let end = world.frame_end(23, nf) == -1;
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = if end { 0 } else { nf };
                 }
             }
         }
-        // Leaky Bucket (`108`): slowly drains water, reducing its mass.
-        108 => {
-            if let Some(p) = world.part_mut(id) {
-                p.span_a[0] += 1;
-                if p.span_a[0] >= 12 && p.mass > 40 {
-                    p.span_a[0] = 0;
-                    p.mass = (p.mass - 8).max(40);
+        // Hedge Trimmers (`37`) / Tin Snips (`77`) — `src/behavior/type37.c:update_37` & `helper_4a91`.
+        37 | 77 => {
+            let (cut_start, rest_closed, idle_end) = if ptype == 37 {
+                (
+                    world.anim_start(37, 3).max(1),
+                    world.anim_start(37, 4).max(1),
+                    world.anim_start(37, 11).max(1),
+                )
+            } else {
+                (
+                    world.anim_start(77, 6).max(1),
+                    world.anim_start(77, 3).max(1),
+                    0,
+                )
+            };
+            let (state, frame, pos, flipped, timer) = match world.part(id) {
+                Some(p) => (p.state, p.frame, p.pos, (p.flags2 & 0x10) != 0, p.timer),
+                None => return,
+            };
+            if state != 0 {
+                if frame < cut_start {
+                    let blade = match (ptype, flipped) {
+                        (77, false) => Edge { x1: 49, y1: 15, x2: 57, y2: 15 },
+                        (77, true) => Edge { x1: -2, y1: 15, x2: 6, y2: 15 },
+                        (_, false) => Edge { x1: 32, y1: 17, x2: 57, y2: 17 },
+                        (_, true) => Edge { x1: -2, y1: 17, x2: 23, y2: 17 },
+                    };
+                    cut_ropes_with_blade(world, id, ptype, pos, &blade);
+                    if let Some(p) = world.part_mut(id) {
+                        p.frame = cut_start;
+                    }
+                    reset(world, id, ptype);
+                } else if frame != rest_closed {
+                    let nf = frame + 1;
+                    let ended = world.frame_end(ptype, nf) != 0;
+                    if let Some(p) = world.part_mut(id) {
+                        p.frame = if ended { rest_closed } else { nf };
+                    }
                 }
+            } else if ptype == 37 {
+                if frame > 0 {
+                    let nf = frame + 1;
+                    if let Some(p) = world.part_mut(id) {
+                        p.frame = if nf >= idle_end { 0 } else { nf };
+                    }
+                } else if timer <= 1 {
+                    let rf = world.run_frames as i32;
+                    if let Some(p) = world.part_mut(id) {
+                        p.frame = 1;
+                        p.timer = 40 + ((rf * 37 + id as i32 * 13) % 200);
+                    }
+                } else if let Some(p) = world.part_mut(id) {
+                    p.timer -= 1;
+                }
+            }
+        }
+        // Peg / Pin (`72` — `src/behavior/type72.c:update_72`).
+        72 => {
+            let mut last_f = 2i32;
+            let max_scan = world.anim_count(72) as i32;
+            while last_f < max_scan && world.frame_end(72, last_f) == 0 {
+                last_f += 1;
+            }
+            let target_f = (last_f - 1).max(0);
+            let advanced = if let Some(p) = world.part_mut(id) {
+                if p.frame < target_f {
+                    p.frame += 1;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if advanced {
+                reset(world, id, 72);
+            }
+        }
+        // Leaky Bucket (`108` — `src/behavior/type108.c:update_108`).
+        108 => {
+            const TAGS_108: [i32; 6] = [4, 5, 6, 7, 8, 9];
+            let starts: [i32; 6] = TAGS_108.map(|t| world.anim_start(108, t));
+            let (frame, span_b) = match world.part(id) {
+                Some(p) => (p.frame, p.span_b[0]),
+                None => return,
+            };
+            if frame == starts[0] {
+                return;
+            }
+            let si = if span_b == 0 {
+                0
+            } else if span_b < 100 {
+                1
+            } else if span_b < 200 {
+                2
+            } else if span_b < 300 {
+                3
+            } else if span_b < 500 {
+                4
+            } else {
+                5
+            };
+            let nf = frame + 1;
+            let ended = world.frame_end(108, nf) != 0;
+            if let Some(p) = world.part_mut(id) {
+                p.frame = if ended { starts[si] } else { nf };
+                p.span_b[0] = (p.span_b[0] - 1).max(0);
             }
         }
         _ => {}

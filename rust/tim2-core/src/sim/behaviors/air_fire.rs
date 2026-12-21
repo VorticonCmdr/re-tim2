@@ -150,10 +150,11 @@ pub fn on_collide(
     impact_angle: i32,
 ) -> bool {
     match target_type {
-        // Balloon (`4`): pops on sharp parts / projectiles / flames.
+        // Balloon (`4` — `src/behavior/type4.c:collide_4`): only Phazer pulse (`20`) triggers here.
+        // Sharp tools (`37`/`77`/`53`) and flames enforce their own directional checks.
         4 => {
             let mtype = world.part(mover_id).map(|p| p.part_type).unwrap_or(0);
-            if matches!(mtype, 20 | 33 | 37 | 45 | 53 | 75 | 77 | 78 | 80 | 138) {
+            if mtype == 20 {
                 if let Some(tp) = world.part_mut(target_id) {
                     tp.state = 1;
                 }
@@ -269,6 +270,35 @@ pub fn on_collide(
     }
 }
 
+pub fn on_pull_checked(
+    world: &mut SimWorld,
+    puller_id: PartId,
+    target_id: PartId,
+    target_type: u16,
+    direction: i32,
+    force: i32,
+) -> bool {
+    match target_type {
+        // Balloon (`4` — `src/behavior/type4.c:pull_4`).
+        4 => {
+            if (direction & 7) == 1 {
+                return false;
+            }
+            let puller_type = world.part(puller_id).map(|p| p.part_type).unwrap_or(0);
+            let tforce = world.part(target_id).map(|p| p.force).unwrap_or(0);
+            if matches!(puller_type, 3 | 139) {
+                tforce > force
+            } else {
+                tforce.saturating_mul(2) > force
+            }
+        }
+        _ => {
+            on_pull(world, puller_id, target_id, target_type, direction);
+            false
+        }
+    }
+}
+
 pub fn on_pull(world: &mut SimWorld, _puller_id: PartId, target_id: PartId, target_type: u16, direction: i32) {
     match target_type {
         // Remote Control (`22`): pulling button down detonates linked explosives!
@@ -299,20 +329,92 @@ pub fn on_pull(world: &mut SimWorld, _puller_id: PartId, target_id: PartId, targ
 
 pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
     match ptype {
-        // Balloon (`4`): floats gently upward; pops with animation & SFX `3004` when `state != 0`.
+        // Balloon (`4` — `src/behavior/type4.c:update_4`): pops within color sub-sequence & detaches rope into type `49`.
         4 => {
-            let (state, frame, count) = match world.part(id) {
-                Some(p) => (p.state, p.frame, world.anim_count(4) as i32),
+            let (state, frame, saved_frame, flags2, rope_opt, link0) = match world.part(id) {
+                Some(p) => (
+                    p.state,
+                    p.frame,
+                    p.saved_frame,
+                    p.flags2,
+                    p.ropes[0].clone(),
+                    p.links[0],
+                ),
                 None => return,
             };
-            if state != 0 {
-                if frame == 0 {
-                    world.sound_queue.push(SoundEvent::PlaySfx(3004));
+            if state == 0 {
+                return;
+            }
+            let mut new_flags2 = flags2 | 0x40;
+            let new_frame = if frame == saved_frame {
+                world.sound_queue.push(SoundEvent::PlaySfx(3004));
+                frame + 1
+            } else {
+                let nf = frame + 1;
+                if world.frame_end(4, nf) != 0 {
+                    new_flags2 |= 0x2000;
+                    nf - 1
+                } else {
+                    nf
                 }
-                if let Some(p) = world.part_mut(id) {
-                    p.frame += 1;
-                    if p.frame >= count.max(2) {
-                        p.flags2 |= 0x2000;
+            };
+            if let Some(p) = world.part_mut(id) {
+                p.flags2 = new_flags2;
+                p.frame = new_frame;
+            }
+            if (new_flags2 & 0x2000) == 0 && state == 1 {
+                if let Some(rope_ref) = rope_opt {
+                    let owner_id = rope_ref.owner;
+                    let (ex, ey, is_first) = if let Some(r) = world.part(owner_id).and_then(|o| o.ropes[0].as_ref()) {
+                        if r.first == Some(id) {
+                            (r.ends[0].0, r.ends[0].1, true)
+                        } else {
+                            (r.ends[1].0, r.ends[1].1, false)
+                        }
+                    } else {
+                        return;
+                    };
+                    let end_id = world.spawn_created_part(49, ex, ey, Some(false));
+                    let mut updated_rope = rope_ref.clone();
+                    if is_first {
+                        updated_rope.first = Some(end_id);
+                    } else {
+                        updated_rope.last = Some(end_id);
+                    }
+                    if let Some(ep) = world.part_mut(end_id) {
+                        ep.flags |= 0x10;
+                        ep.links[0] = link0;
+                        ep.ropes[0] = Some(updated_rope.clone());
+                        ep.pos = (ex, ey);
+                        ep.prev_pos = (ex, ey);
+                        ep.old_pos = (ex, ey);
+                        ep.sync_fixed_from_pos();
+                    }
+                    if let Some(nid) = link0 {
+                        let slot = super::super::belts_ropes::link_slot(world, id, nid);
+                        if slot >= 0 {
+                            if let Some(np) = world.part_mut(nid) {
+                                np.links[slot as usize] = Some(end_id);
+                                if np.part_type == 7 {
+                                    np.ropes[1] = Some(updated_rope.clone());
+                                } else {
+                                    np.ropes[slot as usize] = Some(updated_rope.clone());
+                                }
+                            }
+                        }
+                    }
+                    if let Some(op) = world.part_mut(owner_id) {
+                        if let Some(r) = op.ropes[0].as_mut() {
+                            if is_first {
+                                r.first = Some(end_id);
+                            } else {
+                                r.last = Some(end_id);
+                            }
+                        }
+                    }
+                    if let Some(p) = world.part_mut(id) {
+                        p.ropes[0] = None;
+                        p.links[0] = None;
                     }
                 }
             }

@@ -385,7 +385,8 @@ pub fn on_pull_checked(
         3 | 11 | 17 | 72 | 108 | 139 => {
             ropes_levers::on_pull_checked(world, puller_id, target_id, target_type, slot, direction, mass, force)
         }
-        4 | 75 | 79 => {
+        4 => air_fire::on_pull_checked(world, puller_id, target_id, target_type, direction, force),
+        75 | 79 => {
             air_fire::on_pull(world, puller_id, target_id, target_type, direction);
             false
         }

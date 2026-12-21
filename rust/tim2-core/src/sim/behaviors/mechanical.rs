@@ -1,20 +1,79 @@
 use super::super::part::PartId;
+use super::super::physics;
+use super::super::trig::{trig_x, trig_y};
 use super::super::world::SimWorld;
 use crate::gfx::framebuffer::SoundEvent;
 
+fn speed_for_mass_35(mass: i32) -> i32 {
+    if mass < 6 {
+        0x1A00
+    } else if mass < 10 {
+        0x1800
+    } else if mass < 21 {
+        0x1600
+    } else if mass < 121 {
+        0x1400
+    } else if mass < 151 {
+        0x1200
+    } else if mass < 201 {
+        0x1000
+    } else if mass < 1801 {
+        0x0E00
+    } else {
+        0x0C00
+    }
+}
+
+fn max_frame_35(world: &SimWorld) -> i32 {
+    let count = world.anim_count(35) as i32;
+    let mut f = 3;
+    while f < count && world.frame_end(35, f) == 0 {
+        f += 1;
+    }
+    if f < count {
+        f
+    } else {
+        (count - 1).max(0)
+    }
+}
+
+fn orientation_53(world: &SimWorld, frame: i32) -> usize {
+    let s1 = world.anim_start(53, 8);
+    let s2 = world.anim_start(53, 11);
+    let s3 = world.anim_start(53, 13);
+    if frame < s1 {
+        0
+    } else if frame < s2 {
+        1
+    } else if frame < s3 {
+        2
+    } else {
+        3
+    }
+}
+
 pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
     match ptype {
-        // Boxing Glove (`35`).
+        // Boxing Glove (`35` — `src/behavior/type35.c:reset_35`).
         35 => {
-            if let Some(p) = world.part_mut(id) {
-                p.frame = 0;
-            }
+            let max_f = max_frame_35(world);
+            let extended = world.part(id).map(|p| p.frame == max_f).unwrap_or(false);
+            world.set_part_outline(id, usize::from(extended));
         }
-        // Springboard (`39`).
+        // Springboard (`39` — `src/behavior/type39.c:reset_39`).
         39 => {
-            if let Some(p) = world.part_mut(id) {
-                p.frame = 0;
-            }
+            world.set_part_outline(id, 0);
+        }
+        // Thumb Tack (`53` — `src/behavior/type53.c:reset_53`).
+        53 => {
+            let frame = world.part(id).map(|p| p.frame).unwrap_or(0);
+            let orient = orientation_53(world, frame);
+            world.set_part_outline(id, orient);
+        }
+        // Trap Door (`73` — `src/behavior/type73.c:reset_73`).
+        73 => {
+            let open = world.part(id).map(|p| p.frame != 0).unwrap_or(false);
+            world.set_part_outline(id, usize::from(open));
         }
         // Large Curved Pipe (`57`), Accelerator Tube (`88`), Large Pipes (`97`), T-Connector (`98`).
         57 | 88 | 97 | 98 => {}
@@ -31,66 +90,78 @@ pub fn on_collide(
     impact_angle: i32,
 ) -> bool {
     match target_type {
-        // Boxing Glove (`35` — `src/behavior/type35.c:collide_35`): hitting back button triggers punch!
+        // Boxing Glove (`35` — `src/behavior/type35.c:collide_35`): hitting back button ONLY triggers punch!
         35 => {
             let flipped = world.part(target_id).map(|p| (p.flags2 & 0x10) != 0).unwrap_or(false);
-            let trigger_angle = if flipped { 0x4000 } else { 0xC000 };
-            if impact_angle == trigger_angle || edge == (if flipped { 6 } else { 2 }) || edge == 0 {
+            let trigger_angle = if flipped { 0x4000u16 } else { 0xC000u16 };
+            if (impact_angle as u16) == trigger_angle {
                 if let Some(tp) = world.part_mut(target_id) {
-                    if tp.state == 0 {
-                        tp.state = 1;
-                    }
+                    tp.state = 1;
                 }
             }
             true
         }
         // Springboard (`39` — `src/behavior/type39.c:collide_39`): big upward launch on top hit!
         39 => {
-            if edge == 0 {
+            let (mtype, mflags2) = match world.part(mover_id) {
+                Some(m) => (m.part_type, m.flags2),
+                None => return true,
+            };
+            if edge == 0 && (mflags2 & 0x1000) == 0 {
                 if let Some(tp) = world.part_mut(target_id) {
                     tp.state = 1;
                     tp.frame = 0;
                 }
+                let tv = physics::part_term_vel(world, mtype);
                 if let Some(mp) = world.part_mut(mover_id) {
+                    mp.contact_part = None;
                     mp.flags &= !1;
-                    mp.vel.1 = (-mp.vel.1.abs() - 0x800).max(-0x2600);
-                    mp.sync_fixed_from_pos();
+                    mp.fixed_y = mp.pos.1 << 9;
+                    mp.vel.1 = -mp.vel.1.abs() - 0x800;
+                    physics::limit_velocity(tv, mp);
                 }
                 world.sound_queue.push(SoundEvent::PlaySfx(3021));
                 return false;
             }
             true
         }
-        // Thumb Tack (`53`): pops Balloons (`4`), Blimps (`109`), Hot Air Balloons (`79`).
+        // Thumb Tack (`53` — `src/behavior/type53.c:collide_53`): sharp point ONLY pops Balloons/Blimps/HAB.
         53 => {
-            let mtype = world.part(mover_id).map(|p| p.part_type).unwrap_or(0);
-            if matches!(mtype, 4 | 109) {
+            const ANGLES_53: [u16; 4] = [0x4000, 0xC000, 0x0000, 0x8000];
+            let (mtype, mflags2) = match world.part(mover_id) {
+                Some(m) => (m.part_type, m.flags2),
+                None => return true,
+            };
+            if !matches!(mtype, 4 | 79 | 109) {
+                return true;
+            }
+            let tframe = world.part(target_id).map(|t| t.frame).unwrap_or(0);
+            let orient = orientation_53(world, tframe);
+            let sum = (impact_angle as u16).wrapping_add(ANGLES_53[orient]);
+            if (sum & 0x8000) == 0 && edge == 2 && (mflags2 & 0x1000) != 0 {
                 if let Some(mp) = world.part_mut(mover_id) {
-                    mp.state = 1;
-                }
-            } else if mtype == 79 {
-                if let Some(mp) = world.part_mut(mover_id) {
-                    mp.state = 2;
+                    mp.state = if mtype == 79 { 2 } else { 1 };
                 }
             }
             true
         }
-        // Pinball Bumper (`64`): radial bounce boost + flash.
+        // Pinball Bumper (`64` — `src/behavior/type64.c:collide_64`): radial launch at `0x1C00`.
         64 => {
-            let (mpos, tpos) = match (world.part(mover_id), world.part(target_id)) {
-                (Some(m), Some(t)) => (m.center(), t.center()),
+            let ang = match (world.part(target_id), world.part(mover_id)) {
+                (Some(t), Some(m)) => physics::part_angle(t, m),
                 _ => return true,
             };
-            let dx = (mpos.0 - tpos.0) as f32;
-            let dy = (mpos.1 - tpos.1) as f32;
-            let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+            let vx = ((0x1C00i64 * trig_x(ang as i32) as i64) >> 14) as i32;
+            let vy = ((0x1C00i64 * trig_y(ang as i32) as i64) >> 14) as i32;
+            let wake_54 = world.anim_start(54, 8);
             if let Some(mp) = world.part_mut(mover_id) {
-                mp.vel.0 = ((dx / dist) * 0x1800 as f32) as i32;
-                mp.vel.1 = ((dy / dist) * 0x1800 as f32) as i32;
+                mp.vel = (vx, vy);
+                if mp.part_type == 54 && mp.frame < wake_54 {
+                    mp.frame = wake_54;
+                }
             }
             if let Some(tp) = world.part_mut(target_id) {
                 tp.state = 1;
-                tp.frame = 1;
             }
             world.sound_queue.push(SoundEvent::PlaySfx(3021));
             false
@@ -128,21 +199,25 @@ pub fn on_collide(
             world.sound_queue.push(SoundEvent::PlaySfx(3063));
             false
         }
-        // Trap Door (`73`): heavy object landing on top drops the door open.
+        // Trap Door (`73` — `src/behavior/type73.c:collide_73`): heavy object (> 100) landing on top drops door.
         73 => {
-            let (is_open, mass) = (
-                world.part(target_id).map(|p| p.state != 0).unwrap_or(false),
-                world.part(mover_id).map(|p| p.mass).unwrap_or(0),
-            );
-            if is_open {
-                return false;
-            }
-            if edge == 0 && mass >= 80 {
-                if let Some(tp) = world.part_mut(target_id) {
-                    tp.state = 1;
+            let (frame, flipped, vc) = match world.part(target_id) {
+                Some(t) => (t.frame, (t.flags2 & 0x10) != 0, t.vertices.len().max(4) as i32),
+                None => return true,
+            };
+            if frame == 0 {
+                let eff_edge = if flipped {
+                    ((vc - edge - 2) % vc + vc) % vc
+                } else {
+                    edge
+                };
+                let mass = world.part(mover_id).map(|p| p.mass).unwrap_or(0);
+                if eff_edge == 0 && mass > 100 {
+                    if let Some(tp) = world.part_mut(target_id) {
+                        tp.state = 1;
+                    }
+                    world.sound_queue.push(SoundEvent::PlaySfx(3063));
                 }
-                world.sound_queue.push(SoundEvent::PlaySfx(3063));
-                return false;
             }
             true
         }
@@ -384,38 +459,51 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
     match ptype {
         // Boxing Glove (`35` — `src/behavior/type35.c:update_35`).
         35 => {
-            let (state, frame, pos, flipped) = match world.part(id) {
+            let (state, mut frame, pos, flipped) = match world.part(id) {
                 Some(p) => (p.state, p.frame, p.pos, (p.flags2 & 0x10) != 0),
                 None => return,
             };
-            let max_f = world.anim_count(35).max(6) as i32 - 1;
-            if state != 0 && frame < max_f {
+            let max_f = max_frame_35(world);
+            if state != 0 && frame != max_f {
+                frame += 1;
                 if let Some(p) = world.part_mut(id) {
-                    p.frame += 1;
+                    p.frame = frame;
                 }
+                reset(world, id, 35);
             }
-            if matches!(frame, 4 | 5) {
+            if frame == 4 || frame == 5 {
+                let idx = (frame - 4) as usize;
+                const OFF_UNFLIPPED: [i32; 2] = [-32, -82];
+                const OFF_FLIPPED: [i32; 2] = [80, 130];
                 let (x0, x1) = if flipped {
-                    (pos.0 + 48, pos.0 + 130)
+                    (pos.0 + 48, pos.0 + OFF_FLIPPED[idx])
                 } else {
-                    (pos.0 - 82, pos.0)
+                    (pos.0 + OFF_UNFLIPPED[idx], pos.0)
                 };
                 let targets = world.find_in_box(Some(id), 0x3000, x0, pos.1, x1, pos.1 + 31);
                 let punch_dir = if flipped { 1 } else { -1 };
+                let wake_54 = world.anim_start(54, 8);
                 for tid in targets {
-                    let (tflags, ttype) = match world.part(tid) {
-                        Some(t) => (t.flags, t.part_type),
+                    let (tflags, ttype, tmass) = match world.part(tid) {
+                        Some(t) => (t.flags, t.part_type, t.mass),
                         None => continue,
                     };
                     if (tflags & 0x4000) == 0 {
+                        let spd = speed_for_mass_35(tmass);
                         if let Some(tp) = world.part_mut(tid) {
-                            tp.vel.0 = punch_dir * 0x1800;
-                            tp.vel.1 -= 0x300;
+                            tp.vel.0 = punch_dir * spd;
+                            if ttype == 54 && tp.frame < wake_54 {
+                                tp.frame = wake_54;
+                            }
                         }
                     } else if ttype == 6 {
                         super::motors::activate_6(world, tid);
                     } else if ttype == 15 {
                         super::creatures::activate_15(world, tid);
+                    } else if ttype == 78 {
+                        if let Some(tp) = world.part_mut(tid) {
+                            tp.state = 1;
+                        }
                     }
                 }
                 if frame == 4 {
@@ -425,25 +513,66 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         // Springboard (`39` — `src/behavior/type39.c:update_39`).
         39 => {
-            let max_f = world.anim_count(39).max(4) as i32;
+            let end_f = world.anim_start(39, 4).max(1);
             if let Some(p) = world.part_mut(id) {
-                if p.state != 0 {
+                if p.state != 0 && p.frame != end_f {
                     p.frame += 1;
-                    if p.frame >= max_f - 1 {
-                        p.frame = 0;
+                    if p.frame == end_f {
                         p.state = 0;
                     }
                 }
             }
         }
-        // Pinball Bumper (`64`).
+        // Pinball Bumper (`64` — `src/behavior/type64.c:update_64`).
         64 => {
             if let Some(p) = world.part_mut(id) {
                 if p.state != 0 {
-                    p.state -= 1;
-                    if p.state == 0 {
-                        p.frame = 0;
+                    p.frame = 1;
+                    p.state = 0;
+                } else if p.frame != 0 {
+                    p.frame = 0;
+                }
+            }
+        }
+        // Trap Door (`73` — `src/behavior/type73.c:update_73`).
+        73 => {
+            let end_f = world.anim_start(73, 4).max(3);
+            let (state, frame, pos, size) = match world.part_mut(id) {
+                Some(p) => {
+                    p.flags2 |= 0x40;
+                    (p.state, p.frame, p.pos, p.size)
+                }
+                None => return,
+            };
+            if state != 0 && frame != end_f {
+                let nf = frame + 1;
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = nf;
+                }
+                if nf == 2 {
+                    let targets = world.find_in_box(
+                        Some(id),
+                        0x1000,
+                        pos.0,
+                        pos.1,
+                        pos.0 + size.0.max(48),
+                        pos.1 + size.1.max(16) + 48,
+                    );
+                    for qid in targets {
+                        let qtype = match world.part(qid) {
+                            Some(q) => q.part_type,
+                            None => continue,
+                        };
+                        let tv = physics::part_term_vel(world, qtype);
+                        if let Some(q) = world.part_mut(qid) {
+                            q.vel.1 += 0x800;
+                            physics::limit_velocity(tv, q);
+                            if q.part_type == 54 {
+                                q.span_a[0] = 1;
+                            }
+                        }
                     }
+                    reset(world, id, 73);
                 }
             }
         }
