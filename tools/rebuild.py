@@ -10,7 +10,7 @@ from bc40.runtime import extract_members, segments
 from bc40.toolchain import extract, install_compiler, run_batch
 from layout import (CM_CODE, generate, overlay_objects, OVERLAY_MEMBERS, OVERLAYS,
                     segment_name, SOURCES, UNITS)
-from overlays import order_overlay_object
+from overlays import order_overlay_object, order_video_object
 from tim2 import (DGROUP_PARTS, GROUP_PARTS, Image, OVRINFO_PARTS, ROOT,
                   fbov_directory, word, relocation_records, relocations)
 import trigtab
@@ -32,10 +32,13 @@ def prepare(work, image, tasm):
     dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',tim,partial\n')
     for header in (ROOT / 'src').glob('*.h'):
         dos_text(work / header.name.upper(), header.read_text())
+    for file in ('gfxdata.asm', 'inputdat.asm', 'video/video.inc'):
+        source = ROOT / 'src' / file
+        dos_text(work / source.name.upper(), source.read_text())
     # Disk 21's startup source has the 1993 copyright string used in TIM2.
-    dos_text(work / 'GFXDATA.ASM', (ROOT / 'src/gfxdata.asm').read_text())
     commands = ['@echo off', 'tasm /m /mx /q /d__MEDIUM__ c0,c0m > c0.log',
                 'if errorlevel 1 goto done', 'tasm /m2 gfxdata.asm > gfxdata.log',
+                'if errorlevel 1 goto done', 'tasm /m2 inputdat.asm > inputdat.log',
                 'if errorlevel 1 goto done']
     for name in OVERLAYS.values():
         # -Y directs function pointers through the resident overlay stub.
@@ -66,7 +69,8 @@ def prepare(work, image, tasm):
         for obj, _, _ in units:
             if obj == 'c0m' or obj.upper() in OVERLAY_MEMBERS or obj.upper() in CM_STRINGS.values():
                 continue
-            assembly = ROOT / 'src' / (obj + '.asm')
+            directory = ROOT / 'src' / 'video' if index == 4 else ROOT / 'src'
+            assembly = directory / (obj + '.asm')
             if assembly.is_file():
                 dos_text(work / (obj.upper() + '.ASM'), assembly.read_text())
                 commands.extend([f'tasm /m2 {obj}.asm > {obj}.log',
@@ -113,6 +117,11 @@ def link(work, emulator):
         assembly = work / f'{obj}.ASM'
         if assembly.exists():
             order_overlay_object(work / f'{obj}.OBJ', assembly.read_text())
+    # Compiler-generated parts of the graphics library use BCC fixup
+    # order. Leave native assembly (including interrupt vectors) alone.
+    for obj in ('packio', 'lzw', 'packfile', 'lzh', 'palette', 'tileplan',
+                'bankio', 'fontfile', 'vidload', 'framebuf', 'scrfile', 'bmpfile'):
+        order_video_object(work / (obj.upper() + '.OBJ'))
     # TLINK embeds the output name and the DOS date in _EXEINFO_.
     # Set only the temporary guest clock, then rename the comparison file.
     commands = ['@echo off', 'date 11/08/1994 > date.log', 'tlink /m @link.rsp > link.log',
@@ -320,7 +329,7 @@ def check(work, image):
     check_relocation_order(image, linked)
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    for index in (0, 1, 2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+    for index in (0, 1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
                   29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, *OVRINFO_PARTS, 83,
                   *DGROUP_PARTS, 93):
         size, records = check_segment(image, linked, index)

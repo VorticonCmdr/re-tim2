@@ -14,8 +14,8 @@ int video_rows = 80;
 static int in_mouse_callback = 0;
 
 void start_mouse(void);
-int video_3f2d(int);
-int video_48f6(int);
+int start_timer(int);
+int start_keyboard(int);
 unsigned long pixel_bytes(int, int);
 void far *allocate(unsigned long, int, int);
 void deallocate(void far *);
@@ -33,8 +33,8 @@ int init_mouse(int flags, unsigned bytes)
     int i;
     close_mouse();
     if (!mouse_ready) start_mouse();
-    if (!timer_ready && !video_3f2d(13)) return 0;
-    if ((flags & KEYBOARD_MOUSE) && !keyboard_ready && !video_48f6(0)) return 0;
+    if (!timer_ready && !start_timer(13)) return 0;
+    if ((flags & KEYBOARD_MOUSE) && !keyboard_ready && !start_keyboard(0)) return 0;
     if (!bytes) bytes = ms_capacity = pixel_bytes(64, 64);
     for (i = 0; i < 2; i++) {
         ms_page[i].background = allocate(bytes, 0, 0);

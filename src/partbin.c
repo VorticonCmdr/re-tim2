@@ -42,8 +42,8 @@ int load_bitmap(char *, int);
 int free_bitmap(int);
 unsigned bitmap_count(int);
 int sprintf(char *, const char *, ...);
-int video_4e8d(char *);
-void video_5196(char *, int, int);
+int measure_near_text(char *);
+void draw_near_text(char *, int, int);
 int toupper(int);
 void show_puzzle_solved(void);
 
@@ -542,10 +542,10 @@ void draw_bin(WidgetPtr w)
             blit_bitmap(bmp, slot->bounds.x, slot->bounds.y, 0);
         if (mode != 1 && mode != 6) {
             sprintf(label, "%d", slot->count);
-            x = (slot->bounds.w - video_4e8d(label)) / 2 + slot->bounds.x;
+            x = (slot->bounds.w - measure_near_text(label)) / 2 + slot->bounds.x;
             y = slot->bounds.y + slot->bounds.h + 4;
-            video_5196(label, x, y);
-            video_5196(label, x + 1, y);
+            draw_near_text(label, x, y);
+            draw_near_text(label, x + 1, y);
         }
     }
     select_font(-1);

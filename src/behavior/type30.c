@@ -316,7 +316,7 @@ void draw_30(PartPtr p, int pass)
         y[1] = other->position.y + other->contact.y - origin_y;
         y[2] = p->position.y + 16 - origin_y;
         x[0] = x[2] = ((p->flags2 & 0x10) ? p->position.x - 1 : p->position.x + 18) - origin_x;
-        video_25b7(3, x, y);
+        draw_polygon(3, x, y);
         if (x[0] < x[1]) {
             pos.x = x[0];
             size.x = x[1] - x[0] + 1;

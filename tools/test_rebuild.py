@@ -41,6 +41,7 @@ class LayoutTests(unittest.TestCase):
             (1, (0x0a1f, 6, 0x641), (1595, 82)),
             (2, (0x0a83, 1, 0x2f5), (756, 10)),
             (3, (0x0ab2, 5, 0x2b6), (689, 0)),
+            (4, (0x0add, 6, 0x8404), (33790, 118)),
             (7, (0x1426, 10, 0x106), (252, 1)),
             (8, (0x1436, 6, 0x12c2), (4796, 182)),
             (9, (0x1562, 2, 0x4cf7), (19701, 181)),
@@ -198,6 +199,57 @@ class LayoutTests(unittest.TestCase):
                    if para == 0x0a83 and word(linked, base+16*para+off) == 0x0ab2]
         self.assertEqual(targets, [0x1ab, 0x1ab, 0x190, 0x10f, 0x3a, 0x190, 0x3a])
         self.assertEqual(linked[driver+0x29b:driver+0x2a0], bytes.fromhex('b81015 cd2f'))
+
+    def test_stream_methods(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(self.map_entries(83)[0x218], 'STREAM_METHODS')
+        # These are near offsets in VIDEO_TEXT even though the descriptors
+        # themselves reside in DGROUP. Only method zero has a write callback.
+        entries = self.map_entries(4)
+        for index, (workspace, decode, encode, init) in enumerate([
+            (0, 'COPY_STREAM_BYTES', 'FLUSH_RAW', None),
+            (0, 'UNPACK_RUNS', None, None),
+            (0x3ab3, 'DECODE_LZW', None, 'INIT_LZW'),
+            (0x2163, 'DECOMPRESS_LZH', None, 'INIT_LZH_READER'),
+        ]):
+            row = unpack_from('<7H', linked, ds+0x218+14*index)
+            self.assertEqual(row[:3], (128, workspace, 0))
+            self.assertEqual([entries[off] if off else None for off in row[3:]],
+                             [decode, encode, None, init])
+        self.assertEqual([entries[off] for off in (0xc43, 0xea5, 0xf77, 0x1073, 0x1097)],
+                         ['OPEN_SOUND_STREAM', 'CLOSE_SOUND_STREAM', 'READ_SOUND_STREAM',
+                          'SOUND_STREAM_SIZE', 'SEEK_SOUND_STREAM'])
+
+    def test_video_dispatch(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        base = word(linked, 8) * 16
+        cs = base + self.image.segments[4].base
+        ds = base + self.image.segments[83].base
+        entries = self.map_entries(4)
+        self.assertEqual(entries[0x2136], 'VIDEO_NOOP')
+        self.assertEqual(linked[ds+0x5006:ds+0x50d2], pack('<HH', 0x2136, 0x0add)*51)
+        self.assertEqual(unpack_from('<HH', linked, ds+0x51ae), (0x395e, 0x0add))
+        self.assertEqual(entries[0x395e], 'DRAW_PACKED_RUNS')
+        self.assertEqual(unpack_from('<13H', linked, cs+0x749c),
+                         (0x7361,) + (0x737c,)*7 + (0x7340, 0x734b, 0x7356, 0x736a, 0x7373))
+        # The scan converter jumps backwards from the return address by
+        # seven bytes per row. Check both the base operand and all 400 steps.
+        self.assertEqual(word(linked, cs+0x2d50), 0x384d)
+        self.assertEqual(linked[cs+0x2d5d:cs+0x384d], bytes.fromhex('ab 03f9 03eb 13c6')*400)
+        self.assertEqual(linked[cs+0x384d], 0xc3)
+
+    def test_driver_interrupts(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        cs = word(linked, 8) * 16 + self.image.segments[4].base
+        # Handler offsets in the timer, keyboard, BIOS tick and mouse setup.
+        for site, handler in [(0x3f88, 0x3fd3), (0x4925, 0x49f9),
+                              (0x4939, 0x4c03), (0x585e, 0x58d3)]:
+            self.assertEqual(unpack_from('<BH', linked, cs+site), (0xba, handler))
+        self.assertEqual([(off, word(linked, cs+off)) for off, para in relocation_records(linked)
+                          if para == 0x0add and word(linked, cs+off)], [
+            (0x3fdd, 0x45d5), (0x4929, 0x0add), (0x493d, 0x0add), (0x4a06, 0x45d5),
+            (0x4bf1, 0x1436), (0x4c0d, 0x45d5), (0x4ffe, 0x0add), (0x58dd, 0x45d5)])
 
     def test_field_functions(self):
         entries = self.check_function_map(9, 74)
@@ -3317,7 +3369,7 @@ class LayoutTests(unittest.TestCase):
     def test_reordered_relocations(self):
         original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         table = word(original, 24)
-        for index, paragraph in [(0, 0), (1, 0x0a1f), (2, 0x0a83), (8, 0x1436),
+        for index, paragraph in [(0, 0), (1, 0x0a1f), (2, 0x0a83), (4, 0x0add), (8, 0x1436),
                                  (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
@@ -3342,6 +3394,7 @@ class LayoutTests(unittest.TestCase):
             (1, '0A1F', 0xf5f6, 0xfc30),
             (2, '0A83', 0xfc31, 0xff24),
             (3, '0AB2', 0xff25, 0x101d5),
+            (4, '0ADD', 0x101d6, 0x185d3),
             (7, '1426', 0x1966a, 0x19765),
             (9, '1562', 0x1aa22, 0x1f716),
             (10, '1A31', 0x1f717, 0x24ed5),

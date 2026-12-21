@@ -44,7 +44,7 @@ renames the output to `PARTIAL.EXE` inside the temporary directory.
 The verifier compares code and data against the target at load-relative offsets,
 accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
-and order of each relocation record across twenty-five complete code
+and order of each relocation record across twenty-six complete code
 segments, nine far data segments, the overlay information in 44D7
 and all of DGROUP in 45D5. For all 34 overlays (49 through 82) it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
@@ -67,6 +67,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/language.c | 0F5F6–0FC30 | 4 | 1,595 |
 | src/cdaudio.c | 0FC31–0FF24 | 8 | 756 |
 | src/mscdex.asm | 0FF25–101D5 | 10 | 689 |
+| [src/video](src/video) driver and stream routines | 101D6–185D3 | 185 | 33,790 |
 | src/toggle.c | 1966A–19765 | 2 | 252 |
 | src/main.c | 19766–1980E | 1 | 169 |
 | src/init.c | 1980F–19BE4 | 2 | 982 |
@@ -207,13 +208,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/ignite.c (overlay 82) | 6E20C–6E334 | 1 | 297 |
 | src/gears.c (overlay 82) | 6E335–6E9AD | 9 | 1,657 |
 | src/lasers.c (overlay 82) | 6E9AE–6F921 | 16 | 3,956 |
-| **Game code segments, including tables** | | **1,296** | **294,078** |
+| **Game code segments, including tables** | | **1,481** | **327,868** |
 | Borland C0.ASM code | 05400–056A2 | | 675 |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB resident runtime | 067F1–0F5F5 | | 36,357 |
-| **Code segments including overlay and Borland runtimes** | | | **338,587** |
+| **Code segments including overlay and Borland runtimes** | | | **372,377** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -379,7 +380,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | Recording, replay and keymap file modes, stream buffer pointer and name | 4F3AE–4F3CA | | 29 |
 | Interface chunk tag and default edit text | 4F3CC–4F3D7 | | 12 |
 | Drive, directory and wildcard strings | 4F3D8–4F3EF | | 24 |
-| src/gfxdata.asm codec, graphics and input tables | 4F3F0–50A47 | | 5,720 |
+| src/gfxdata.asm codec, graphics and palette tables | 4F3F0–502FD | | 3,854 |
+| src/inputdat.asm packed drawing vector, input and image tables | 502FE–50A47 | | 1,866 |
 | VQT callbacks, bitmap and screen chunk names, and padding | 50A48–50A92 | | 75 |
 | Audio driver tags, defaults and volume curve | 50A94–50B80 | | 237 |
 | Overlay size | 50B82–50B85 | | 4 |
@@ -394,7 +396,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Application and runtime BSS | 51332–541BB | | 11,914 |
 | Stack alignment and initial stack | 541BC–5423F | | 132 |
 
-All 4,028 MZ relocation records and all 3,070 overlay fixups in the
+All 4,146 MZ relocation records and all 3,070 overlay fixups in the
 partial link match. After checking the set of sites, the verifier compares
 the entire MZ sequence with the corresponding records from the original
 4,206, including their order across segments. See the
@@ -425,8 +427,8 @@ then the code references resume. [The link order](tools/layout.py)
 preserves these boundaries while the initial segment declarations
 keep the load addresses fixed.
 
-The remaining code segments are 0ADD, 131D and 1358. Together
-they account for 38,036 bytes and 178 MZ relocations.
+The two remaining code segments, 131D and 1358, account for 4,246 bytes
+and 60 MZ relocations.
 
 ### Segment 0000 is complete
 
@@ -532,6 +534,66 @@ length from consecutive start times in 75 Hz frames. The play request
 subtracts the 150-frame lead-in and reuses the IOCTL transfer fields
 for the start sector and length. The position check detects a head
 that has moved backwards or passed the next track boundary.
+
+### Segment 0ADD is complete
+
+FBOV entry 4 spans 0ADD:0006–8403. TASM assembles 25 modules in
+[VIDEO_TEXT](src/video). All 33,790 bytes and 118 ordered MZ relocations
+match. The segment SHA-256 is
+`0b01b9ee1ed983d4ac923c88e87b49c704b3fc963c74a1d3f0b68cf8001df7d3`.
+
+The count of 185 inferred routines includes interrupt handlers and short
+driver jumps. The code at 086A resets the LZW decoder, 384D terminates
+the unrolled span loop and 5AC1 is part of backward address normalization.
+
+| Offset | Module | Routines | Purpose |
+| --- | --- | ---: | --- |
+| 0006–0797 | [packio.asm](src/video/packio.asm) | 18 | Buffered input and output for four compressed streams |
+| 0798–0C42 | [lzw.asm](src/video/lzw.asm) | 6 | Variable-width LZW dictionary and bit reader |
+| 0C43–12AD | [packfile.asm](src/video/packfile.asm) | 8 | Open, close, read and seek compressed streams |
+| 12AE–210B | [lzh.asm](src/video/lzh.asm) | 18 | Adaptive Huffman coding with a 4096-byte sliding window |
+| 210C–25B6 | [palette.asm](src/video/palette.asm) | 15 | Video entry vectors, planar registers and palette resources |
+| 25B7–384D | [spans.asm](src/video/spans.asm) | 7 | Edge stepping and scan conversion |
+| 384E–3959 | [boxes.asm](src/video/boxes.asm) | 1 | Rectangle fill and border clipping |
+| 395A–3EBF | [packdraw.asm](src/video/packdraw.asm) | 2 | Packed bitmap commands and clipped runs |
+| 3EC0–40A4 | [tickirq.asm](src/video/tickirq.asm) | 5 | INT 08h chaining, PIT rate and callback slots |
+| 40A5–4436 | [tileplan.asm](src/video/tileplan.asm) | 5 | Video page vectors and planar tiles |
+| 4437–48E9 | [vgaclip.asm](src/video/vgaclip.asm) | 2 | Display hardware checks and viewport clipping |
+| 48EA–4D1A | [keyirq.asm](src/video/keyirq.asm) | 9 | INT 09h and INT 1Ch installation, scan translation and key queue |
+| 4D1B–538D | [fontdraw.asm](src/video/fontdraw.asm) | 13 | Font selection, glyph measurement and text drawing |
+| 538E–5425 | [pixmem.asm](src/video/pixmem.asm) | 4 | Framebuffer allocation and release |
+| 5426–5808 | [joyport.asm](src/video/joyport.asm) | 8 | Joystick timing, calibration and line drawing |
+| 5809–5A9E | [mouseirq.asm](src/video/mouseirq.asm) | 10 | INT 33h mouse driver and callback |
+| 5A9F–5CD1 | [farmem.asm](src/video/farmem.asm) | 11 | Normalized far addresses, overlap-safe copies and fills |
+| 5CD2–60E9 | [vidmode.asm](src/video/vidmode.asm) | 14 | Divide exception vector, pixel entry points and display setup |
+| 60EA–687F | [tilepack.asm](src/video/tilepack.asm) | 2 | Scaled row lookup and packed tiles |
+| 6880–6EBA | [bankio.asm](src/video/bankio.asm) | 11 | Tagged resource banks and nested chunk search |
+| 6EBB–731E | [fontfile.asm](src/video/fontfile.asm) | 2 | Font resource loader and storage release |
+| 731F–74B5 | [vidload.asm](src/video/vidload.asm) | 1 | Select the display format and load the video overlay |
+| 74B6–7ABD | [framebuf.asm](src/video/framebuf.asm) | 6 | Frame flags, buffer layout and planar conversion |
+| 7ABE–7D93 | [scrfile.asm](src/video/scrfile.asm) | 1 | Decode legacy screen resources |
+| 7D94–8403 | [bmpfile.asm](src/video/bmpfile.asm) | 6 | Bitmap headers, frame data and packed nibble expansion |
+
+[resdata.c](src/resdata.c) defines the four 14-byte stream descriptors
+at DS:0218. Their seven nonzero callbacks are near offsets in VIDEO_TEXT.
+[video.inc](src/video/video.inc) names the shared data offsets. The
+driver table initially contains 51 pointers to the far return at 2136.
+The mode loader installs the selected video driver. The scan converter
+indexes a sequence of 400 seven-byte steps by jumping backwards from
+the return instruction at 384D.
+
+The recovered sources use symbolic calls and branches. Eighteen
+two-byte register instructions use explicit encodings with their
+mnemonics alongside them because TASM selects a different equivalent
+form. The [object ordering code](tools/overlays.py) reproduces BCC's
+reverse fixup order within 1 KiB records for twelve modules while
+preserving self-relative near calls and the original frame and target
+fields. The native interrupt routines keep TASM order.
+
+An isolated 16-bit CPU test exercised raw, run-length, LZW and adaptive
+Huffman streams with synthetic inputs. It also decoded the BIN chunks
+of SIERRA.SCR and TITLE.SCR in reads of up to 4,093 bytes. The 153,600
+and 120,640 output bytes matched an independent LZW decoder.
 
 ### Segment 1426 is complete
 
@@ -1100,7 +1162,7 @@ preserves this behavior. The installed `RESOURCE.001` contains 467 BMP
 chunks with 3,054 frames using SCN and OFF. Standalone DOS tests used
 the eight frames in `PART0.BMP` for the offset path and synthetic VQT
 input for the recursive decoder, transparency, flips and expansion.
-The underlying bank and video driver routines in 0ADD remain external.
+The bank and video driver routines now link to segment 0ADD.
 
 ### Segment 3C60 is complete
 
@@ -1148,7 +1210,7 @@ A standalone DOS test used simulated music and sample drivers to check
 dispatch, volume clamping, timer ticks and both DAC entry points. A
 synthetic score with out-of-order tracks exercised device selection,
 sorting, copying, cleanup and rejection of unsupported devices. The
-timer and stream services in 0ADD remain external.
+timer and stream services link to segment 0ADD.
 The partial executable is still for comparison only.
 
 ### Segment 405A is complete
@@ -1454,7 +1516,7 @@ Two relocations adjust the handler at 405A:04F1 and the default hook at
 0000:13F0. The remaining 94 adjust the first word of each directory row.
 TLINK encodes those sites relative to 44F1 in ascending order. The
 [verifier](tools/rebuild.py) also follows the FBOV trailer's file pointer.
-The directory starts at file offset 4A310 in TIM2.EXE and 49D10 in the
+The directory starts at file offset 4A310 in TIM2.EXE and 4A110 in the
 current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
@@ -3045,9 +3107,11 @@ callback slots, 93 point at the resident stubs for overlay 82. The level
 number follows the last descriptor at DS:30D4.
 
 [gfxdata.asm](src/gfxdata.asm) generates position prefix codes and
-their inverse lookup tables. It also supplies the video, resource and
-timer callbacks, palette and image tags, and keyboard translation tables.
-TASM emits the 71 far pointer fixups in ascending order.
+their inverse lookup tables, the video and resource callbacks and
+palette tags. [inputdat.asm](src/inputdat.asm) supplies the packed drawing
+vector, timer state, keyboard translation tables and image tags. The two
+palette code relocations in 0ADD fall between the first 70 far pointer
+fixups and the last one.
 
 Of the 144 medium-model library members, 35 supply runtime data before
 the three C++ string modules. TLINK resolves their local pointers into

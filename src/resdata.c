@@ -13,11 +13,27 @@ CDTrack cd_tracks[] = {
 
 int cd_mode = 1;
 unsigned char far *frame_scratch = 0;
-unsigned resource_0218[][7] = {
-    {128,     0, 0,    6, 125, 0,    0},
-    {128,     0, 0,   45,   0, 0,    0},
-    {128, 15027, 0, 2182,   0, 0, 1944},
-    {128,  8547, 0, 8085,   0, 0, 4904}
+/* DS:0218. Each compression method uses a 14-byte descriptor.
+   The callbacks are near offsets within VIDEO_TEXT. */
+typedef int (near *StreamProc)();
+typedef struct {
+    unsigned buffer, read_workspace, write_workspace;
+    StreamProc decode, encode, init_write, init_read;
+} StreamMethod;
+
+int near copy_stream_bytes(void);
+int near unpack_runs(void);
+int near flush_raw(void);
+int near decode_lzw(void);
+int near init_lzw(void);
+int near decompress_lzh(void);
+int near init_lzh_reader(void);
+
+StreamMethod stream_methods[] = {
+    {128,      0, 0, copy_stream_bytes, flush_raw, 0, 0},
+    {128,      0, 0, unpack_runs,       0,         0, 0},
+    {128, 0x3ab3, 0, decode_lzw,        0,         0, init_lzw},
+    {128, 0x2163, 0, decompress_lzh,    0,         0, init_lzh_reader}
 };
 char install_strings[] = "INSTALL.EXE\0rb\0INSTALL.EXE\0rb\0INSTALL.EXE";
 unsigned char key_indices[] = {0, 1, 6, 7};

@@ -107,7 +107,7 @@ void stop_dac(void);
 void bind_audio(Block);
 int install_tick(void (*)(void), int);
 void remove_tick(int);
-void video_3f2d(int);
+int start_timer(int);
 void stop_timer(void);
 void pump_stream(void);
 void music_tick(void);

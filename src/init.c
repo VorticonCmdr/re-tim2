@@ -26,9 +26,9 @@ void init_text_styles(void);
 int grow_pool(int);
 int open_video(int, int, char *);
 void exit(int);
-void video_48f6(int);
-void video_5cd2(void);
-void video_3f2d(int);
+int start_keyboard(int);
+void install_divide_handler(void);
+int start_timer(int);
 void timer_tick(void);
 int install_tick(void (*callback)(void), int rate);
 int far_number(char far *);
@@ -73,9 +73,9 @@ void init_game(void)
     logo_palette = load_palette("dynamix.pal");
     black_palette = load_palette("black.pal");
     set_palette(game_palette);
-    video_48f6(0);
-    video_5cd2();
-    video_3f2d(13);
+    start_keyboard(0);
+    install_divide_handler();
+    start_timer(13);
     install_tick(timer_tick, 4);
 
     string_table(50000U, "CURSOR.RES", 0);

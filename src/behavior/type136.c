@@ -72,12 +72,12 @@ void draw_136(PartPtr p, int pass)
     CALL(select_font);
     asm add sp,0x2
     asm push 0x0
-    CALL(video_4e33);
+    CALL(font_slot_height);
     asm add sp,0x2
     asm mov word ptr local[0],ax
     asm lea ax,local[4]
     asm push ax
-    CALL(video_4e8d);
+    CALL(measure_near_text);
     asm add sp,0x2
     asm mov word ptr local[2],ax
     asm les bx,dword ptr p
@@ -103,7 +103,7 @@ void draw_136(PartPtr p, int pass)
     asm push dx
     asm lea ax,local[4]
     asm push ax
-    CALL(video_5196);
+    CALL(draw_near_text);
     asm push -0x1
     CALL(select_font);
     asm add sp,0x8

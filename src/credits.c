@@ -17,7 +17,7 @@ extern unsigned char text_color, text_background, text_mode;
 void run_dialog(int *, void (*)(unsigned), int);
 void close_dialog(int, int, WidgetPtr);
 void select_default_cursor(void);
-int video_4e33(int);
+int font_slot_height(int);
 int measure_text(Text);
 void draw_text(Text, int, int);
 void video_line(int, int, int, int);
@@ -98,7 +98,7 @@ void draw_credits(WidgetPtr w)
     center = w->bounds.x + w->bounds.w / 2;
     y = w->bounds.y + w->bounds.h - credits_scroll;
     select_font(system_font);
-    height = video_4e33(0) + 2;
+    height = font_slot_height(0) + 2;
     text_color = 15;
     text_background = 9;
     text_mode = 0;

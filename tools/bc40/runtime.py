@@ -62,9 +62,11 @@ def index(data, i):
     return ((data[i] & 127) << 8) | data[i+1], i + 2
 
 
-def fixups(data):
+def fixup_spans(data):
+    """Include the original frame and target encoding when moving OMF fixups."""
     i = 0
     while i < len(data):
+        start = i
         high, low, method = data[i:i+3]
         i += 3
         if not high & 128 or method & 0x88:
@@ -74,6 +76,12 @@ def fixups(data):
         target, i = index(data, i)
         if not method & 4:
             i += 2
+        yield start, i, target
+
+
+def fixups(data):
+    for start, _, target in fixup_spans(data):
+        high, low, method = data[start:start+3]
         yield ((high & 3) << 8) + low, (high >> 2) & 15, method, target
 
 

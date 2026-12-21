@@ -16,7 +16,7 @@ int start_drivers(int music, int sample, int rate, char *bank)
     }
     if (load_drivers(_DI, sample, rate, (int)bank)) {
         if (_SI && !(_AX = (int)timer_ready)) {
-            video_3f2d(13);
+            start_timer(13);
             timer_owned = 1;
         }
         if (_SI && music_driver)

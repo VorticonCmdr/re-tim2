@@ -11,7 +11,7 @@ int close_output(int);
 int read_font(char *);
 void use_font(int);
 void discard_font(int);
-int video_4e33(int);
+int font_slot_height(int);
 int evict_font(int);
 
 int load_font(register char *name)
@@ -83,7 +83,7 @@ int font_height(register int handle)
 {
     int old = active_font, height;
     select_font(handle);
-    height = video_4e33(resource_index(handle));
+    height = font_slot_height(resource_index(handle));
     select_font(old);
     return height;
 }

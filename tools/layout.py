@@ -47,6 +47,33 @@ UNITS = {
     1: ('LANGUAGE', [('language', 0xf5f6, 0xfc31)]),
     2: ('CDAUDIO', [('cdaudio', 0xfc31, 0xff25)]),
     3: ('MSCDEX', [('mscdex', 0xff25, 0x101d6)]),
+    4: ('VIDEO', [
+        ('packio', 0x101d6, 0x10968),
+        ('lzw', 0x10968, 0x10e13),
+        ('packfile', 0x10e13, 0x1147e),
+        ('lzh', 0x1147e, 0x122dc),
+        ('palette', 0x122dc, 0x12787),
+        ('spans', 0x12787, 0x13a1e),
+        ('boxes', 0x13a1e, 0x13b2a),
+        ('packdraw', 0x13b2a, 0x14090),
+        ('tickirq', 0x14090, 0x14275),
+        ('tileplan', 0x14275, 0x14607),
+        ('vgaclip', 0x14607, 0x14aba),
+        ('keyirq', 0x14aba, 0x14eeb),
+        ('fontdraw', 0x14eeb, 0x1555e),
+        ('pixmem', 0x1555e, 0x155f6),
+        ('joyport', 0x155f6, 0x159d9),
+        ('mouseirq', 0x159d9, 0x15c6f),
+        ('farmem', 0x15c6f, 0x15ea2),
+        ('vidmode', 0x15ea2, 0x162ba),
+        ('tilepack', 0x162ba, 0x16a50),
+        ('bankio', 0x16a50, 0x1708b),
+        ('fontfile', 0x1708b, 0x174ef),
+        ('vidload', 0x174ef, 0x17686),
+        ('framebuf', 0x17686, 0x17c8e),
+        ('scrfile', 0x17c8e, 0x17f64),
+        ('bmpfile', 0x17f64, 0x185d4),
+    ]),
     7: ('TOGGLE', [('toggle', 0x1966a, 0x19766)]),
     8: ('MAIN', [
         ('main', 0x19766, 0x1a00b),
@@ -308,30 +335,6 @@ def overlay_objects(name):
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
-    4: {'_video_noop': 0x2136, '_video_395e': 0x395e,
-        '_open_sound_stream': 0xc43, '_close_sound_stream': 0xea5, '_read_sound_stream': 0xf77,
-        '_sound_stream_size': 0x1073, '_seek_sound_stream': 0x1097, '_stop_timer': 0x3f9a,
-        '_setup_vga': 0x211c, '_capture_box': 0x538e, '_restore_box': 0x5dbe,
-        '_copy_box': 0x48ea, '_present_page': 0x4d23, '_get_pixel': 0x5d5a,
-        '_start_mouse': 0x5809, '_install_mouse': 0x58c2, '_poll_mouse': 0x5a10,
-        '_move_mouse': 0x5a3a, '_mouse_button': 0x5a7c, '_read_key': 0x4cb1,
-        '_key_pressed': 0x4cfa,
-        '_load_palette': 0x2137, '_set_palette': 0x233c, '_free_palette': 0x23a8,
-        '_video_25b7': 0x25b7, '_fill_box': 0x384e, '_install_tick': 0x3ec0,
-        '_remove_tick': 0x3f0a, '_video_3f2d': 0x3f2d, '_video_48f6': 0x48f6, '_video_4e33': 0x4e33,
-        '_video_4e8d': 0x4e8d, '_video_5196': 0x5196, '_draw_text': 0x51ad,
-        '_pixel_bytes': 0x5392, '_alloc_pixels': 0x5396, '_free_pixels': 0x540f,
-        '_video_line': 0x571c, '_far_fill': 0x5c3e, '_video_5cd2': 0x5cd2,
-        '_open_video': 0x5dc2, '_stop_video': 0x5ef7, '_restore_video': 0x5f0c,
-        '_use_font': 0x4d27, '_measure_text': 0x4e9e, '_measure_char': 0x531a,
-        '_read_font': 0x6ebb, '_discard_font': 0x723a,
-        '_put_pixel': 0x5d8c, '_save_bank': 0x6938, '_restore_bank': 0x6982,
-        '_bank_size': 0x6e37, '_is_bank': 0x6ea1, '_read_headers': 0x7d94,
-        '_read_legacy_frames': 0x7f52, '_set_frame_flag': 0x7553,
-        '_release_frames': 0x8315, '_draw_packed': 0x395a, '_draw_scaled': 0x2114,
-        '_draw_planar': 0x2110, '_tile_packed': 0x6106, '_tile_planar': 0x4164,
-        '_read_legacy_screen': 0x7abe,
-        '_open_bank': 0x69e3, '_find_chunk': 0x6a7f, '_close_bank': 0x6e6d},
     5: {'_init_memory': 0x4, '_allocate': 0x137, '_deallocate': 0x29c},
     6: {'_init_1358': 0x4, '_close_1358': 0x121,
         '_add_resource': 0x224, '_remove_resource': 0x450, '_find_resource': 0x598,
@@ -608,8 +611,6 @@ def generate(work, image):
                 # library module. TLINK appends _EXEINFO_ with the directory.
                 for part in ('_OVRDATA_', '_STUB_', '_EXTSEG_', '_EMSSEG_', '_VDISKSEG_'):
                     specs.append((part, 'OVRINFO', 0, {}))
-            if obj == 'vqt':
-                objects.append('GFXDATA')
             if obj == 'vqtfile':
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
@@ -650,7 +651,12 @@ def generate(work, image):
         flush()
     # TLINK emits MZ records in object order, interleaving different
     # segments. ORDER already fixes the segment layout independently.
+    # The stream buffer code precedes the memory manager. The remaining
+    # VIDEO modules follow directory I/O, with the palette routines
+    # between the driver callback table and the packed drawing vector.
+    video = [name.upper() for name, _, _ in UNITS[4][1] if name != 'packio']
     for before, group in [
+        ('VQT', video),
         ('TOGGLE', ['RESFILE', 'AUDIOAPI']),
         ('TEXTFX', ['CURSORS', 'CLASSES']),
         ('SOUND', ['FXSTYLE']),
@@ -661,4 +667,6 @@ def generate(work, image):
             objects.remove(obj)
         position = objects.index(before)
         objects[position:position] = group
+    objects.insert(objects.index('PALETTE'), 'GFXDATA')
+    objects.insert(objects.index('PALETTE') + 1, 'INPUTDAT')
     return objects
