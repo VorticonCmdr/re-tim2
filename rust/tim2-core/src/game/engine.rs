@@ -23,6 +23,14 @@ pub const FIELD_RIGHT: i32 = 559;
 pub const FIELD_TOP: i32 = 0;
 pub const FIELD_BOTTOM: i32 = 376;
 
+/// Exact 44-color palette for Color Block (`127`) from `src/progpart.c:59-64`.
+pub const CHOICE_COLORS: [u8; 44] = [
+    0x1c, 0x41, 0x01, 0x90, 0x19, 0x09, 0x39, 0x83, 0x03, 0x37, 0xb3,
+    0xb7, 0x0b, 0xbf, 0x23, 0xab, 0xa3, 0x72, 0x02, 0x2a, 0x0a, 0xaf,
+    0xa7, 0x28, 0x62, 0x6a, 0xae, 0xbe, 0xef, 0x0e, 0x6e, 0x76, 0x06,
+    0x0c, 0x4c, 0x04, 0x0d, 0x40, 0x05, 0x08, 0x63, 0x07, 0x7f, 0x0f,
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScreenMode {
     IntroSierra,
@@ -464,6 +472,18 @@ impl Tim2Engine {
                                     ex.links[1] = Some(id);
                                     ex.links[3] = Some(id);
                                 }
+                            } else if pt == 127 {
+                                if let Some(p) = self.world.part_mut(id) {
+                                    if p.span_a[0] == 0 {
+                                        p.span_a[0] = 5;
+                                    }
+                                }
+                            } else if pt == 136 {
+                                if let Some(p) = self.world.part_mut(id) {
+                                    if p.span_a[0] == 0 {
+                                        p.span_a[0] = b'A' as i32;
+                                    }
+                                }
                             }
                             self.selected = Some(id);
                             self.sound_queue.push(SoundEvent::PlaySfx(3611));
@@ -821,24 +841,66 @@ impl Tim2Engine {
             }
         }
 
-        // Gravity dialog clicks.
+        // Gravity / Air Density / Background Color dialog clicks (`src/gravity.c:98-105`).
         if self.show_gravity {
-            if x >= 190 && x <= 450 && y >= 110 && y <= 270 {
-                if y >= 150 && y <= 180 {
-                    if x < 310 {
-                        self.world.gravity = (self.world.gravity - 40).max(0);
-                    } else {
-                        self.world.gravity = (self.world.gravity + 40).min(600);
+            if x >= 175 && x <= 465 && y >= 95 && y <= 315 {
+                // Gravity row (`y = 148..176`, 0..=512).
+                if y >= 148 && y <= 176 {
+                    if !self.world.workshop_mode {
+                        self.status_message = "Gravity is locked in Puzzle Mode (editable in Workshop)".into();
+                        self.sound_queue.push(SoundEvent::PlaySfx(3620));
+                    } else if x >= 340 && x <= 372 {
+                        self.world.gravity = (self.world.gravity - 32).max(0);
+                        crate::sim::physics::update_part_forces(&mut self.world);
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                    } else if x >= 380 && x <= 412 {
+                        self.world.gravity = (self.world.gravity + 32).min(512);
+                        crate::sim::physics::update_part_forces(&mut self.world);
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                    } else if x >= 245 && x <= 334 {
+                        let frac = (x - 245) as f32 / 89.0;
+                        self.world.gravity = ((frac * 512.0).round() as i32).clamp(0, 512);
+                        crate::sim::physics::update_part_forces(&mut self.world);
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
                     }
-                    crate::sim::physics::update_part_forces(&mut self.world);
-                } else if y >= 195 && y <= 225 {
-                    if x < 310 {
-                        self.world.air_density = (self.world.air_density - 15).max(0);
-                    } else {
-                        self.world.air_density = (self.world.air_density + 15).min(200);
+                // Air Density row (`y = 188..216`, 0..=128).
+                } else if y >= 188 && y <= 216 {
+                    if !self.world.workshop_mode {
+                        self.status_message = "Air density is locked in Puzzle Mode (editable in Workshop)".into();
+                        self.sound_queue.push(SoundEvent::PlaySfx(3620));
+                    } else if x >= 340 && x <= 372 {
+                        self.world.air_density = (self.world.air_density - 8).max(0);
+                        crate::sim::physics::update_part_forces(&mut self.world);
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                    } else if x >= 380 && x <= 412 {
+                        self.world.air_density = (self.world.air_density + 8).min(128);
+                        crate::sim::physics::update_part_forces(&mut self.world);
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                    } else if x >= 245 && x <= 334 {
+                        let frac = (x - 245) as f32 / 89.0;
+                        self.world.air_density = ((frac * 128.0).round() as i32).clamp(0, 128);
+                        crate::sim::physics::update_part_forces(&mut self.world);
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
                     }
-                    crate::sim::physics::update_part_forces(&mut self.world);
-                } else if y >= 235 && y <= 262 {
+                // Background Color row (`y = 228..256`, always editable 1..=15).
+                } else if y >= 228 && y <= 256 {
+                    if x >= 340 && x <= 372 {
+                        self.world.player_color = if self.world.player_color <= 1 {
+                            15
+                        } else {
+                            self.world.player_color - 1
+                        };
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                    } else if x >= 380 && x <= 412 {
+                        self.world.player_color = if self.world.player_color >= 15 {
+                            1
+                        } else {
+                            self.world.player_color + 1
+                        };
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                    }
+                // Close button.
+                } else if y >= 274 && y <= 302 && x >= 270 && x <= 370 {
                     self.show_gravity = false;
                 }
                 return;
@@ -882,18 +944,41 @@ impl Tim2Engine {
                 self.toggle_run();
                 return;
             }
-            // Scroll arrows at bottom (`y >= 332`).
-            if y >= 332 {
-                if x < 596 && self.bin_scroll > 0 {
+            // Layer toggle row (`y = 312..336`).
+            if y >= 312 && y <= 336 {
+                if self.world.workshop_mode && !self.world.running {
+                    if x < 600 {
+                        self.world.toggle_background_picker();
+                        self.bin_scroll = 0;
+                        self.selected = None;
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                        self.status_message = if self.world.pick_background {
+                            "Scenery Layer Mode — place trees, clouds, backdrops & color blocks".into()
+                        } else {
+                            "Foreground Parts Mode".into()
+                        };
+                    } else {
+                        self.world.show_background = !self.world.show_background;
+                        self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                    }
+                } else {
+                    self.world.show_background = !self.world.show_background;
+                    self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                }
+                return;
+            }
+            // Scroll arrows at bottom (`y >= 340`).
+            if y >= 340 {
+                if x < 600 && self.bin_scroll > 0 {
                     self.bin_scroll -= 1;
-                } else if x >= 596 && self.bin_scroll + 5 < self.world.bin_slots.len() {
+                } else if x >= 600 && self.bin_scroll + 5 < self.world.bin_slots.len() {
                     self.bin_scroll += 1;
                 }
                 return;
             }
-            // Start dragging from bin slot.
-            if !self.world.running && y >= 78 && y < 328 {
-                let row = ((y - 78) / 50) as usize;
+            // Start dragging from bin slot (`y = 72..307`, 5 rows of 47px).
+            if !self.world.running && y >= 72 && y < 307 {
+                let row = ((y - 72) / 47) as usize;
                 let slot_idx = self.bin_scroll + row;
                 if slot_idx < self.world.bin_slots.len() {
                     self.drag = DragMode::FromBin(slot_idx);
@@ -1043,6 +1128,23 @@ impl Tim2Engine {
                     let can_v = (p.flags2 & 0x100) != 0;
                     let can_flip = (p.flags & 0x600) != 0;
                     let can_prog = (p.flags3 & 0x400) != 0;
+                    let is_bg = (p.flags3 & 0x1000) != 0;
+
+                    // Scenery Z-order handles (`26` Bring Forward top-right, `27` Send Backward bottom-right).
+                    if is_bg {
+                        if x >= x2 && x < x2 + 36 && y >= y1 - 36 && y < y1 {
+                            self.world.bring_part_forward(sel_id);
+                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                            self.status_message = "Brought scenery forward".into();
+                            return;
+                        }
+                        if x >= x2 && x < x2 + 36 && y >= y2 && y < y2 + 36 {
+                            self.world.send_part_backward(sel_id);
+                            self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                            self.status_message = "Sent scenery backward".into();
+                            return;
+                        }
+                    }
 
                     // Top-left: Trash / return to bin.
                     if x >= x1 - 36 && x < x1 && y >= y1 - 36 && y < y1 {
@@ -1086,8 +1188,9 @@ impl Tim2Engine {
                         self.sound_queue.push(SoundEvent::PlaySfx(3608));
                         return;
                     }
-                    // Bottom-right: `?` Part Info modal.
-                    if x >= x2 && x < x2 + 36 && y >= y2 && y < y2 + 36 {
+                    // Bottom-right: `?` Part Info modal (shifted when scenery z-order handles occupy bottom-right).
+                    let (info_x, info_y) = if is_bg { (xm - 18, y2) } else { (x2, y2) };
+                    if x >= info_x && x < info_x + 36 && y >= info_y && y < info_y + 36 && !(is_bg && can_v) {
                         self.info_part = Some(p.part_type);
                         self.sound_queue.push(SoundEvent::PlaySfx(3611));
                         return;
@@ -1451,7 +1554,12 @@ impl Tim2Engine {
 
         // Playfield background (`x = 48..559, y = 0..376`).
         self.fb.set_clip(FIELD_LEFT, FIELD_TOP, FIELD_RIGHT, FIELD_BOTTOM);
-        self.fb.fill_box(FIELD_LEFT, FIELD_TOP, FIELD_RIGHT - FIELD_LEFT + 1, FIELD_BOTTOM + 1, 3);
+        let bg_color = if (1..=15).contains(&self.world.player_color) {
+            self.world.player_color
+        } else {
+            3
+        };
+        self.fb.fill_box(FIELD_LEFT, FIELD_TOP, FIELD_RIGHT - FIELD_LEFT + 1, FIELD_BOTTOM + 1, bg_color);
         let invalid_sel = self.selected.map(|id| self.world.check_overlap(id)).unwrap_or(false);
         render_world(
             &mut self.fb,
@@ -1464,6 +1572,18 @@ impl Tim2Engine {
             invalid_sel,
             self.show_hints,
         );
+        // Message Computer (`136`) screen character overlay (`src/behavior/type136.c`).
+        for &id in &self.world.static_ids {
+            if let Some(p) = self.world.part(id) {
+                if p.part_type == 136 && p.state != 0 && (p.flags2 & 0x2000) == 0 {
+                    let ch = p.span_a[0] as u8 as char;
+                    let s = ch.to_string();
+                    let tx = p.pos.0 - self.origin_x + FIELD_LEFT + 18;
+                    let ty = p.pos.1 - self.origin_y + FIELD_TOP + 6;
+                    self.fb.draw_text(&self.assets.title_font, &s, tx, ty, 15);
+                }
+            }
+        }
 
         // Draw live rubberband preview line and highlight valid targets during Belt / Rope connection.
         let wx_cur = self.mouse_x - FIELD_LEFT + self.origin_x;
@@ -1620,38 +1740,63 @@ impl Tim2Engine {
         );
 
         // Inventory slots (5 visible at a time) using original `ICONS1..10.BMP` (`src/partbin.c:576-601`).
-        self.fb.draw_bevel_box(565, 74, 70, 254, 0, 8, 15);
-        self.fb.set_clip(566, 75, 634, 327);
+        self.fb.draw_bevel_box(565, 68, 70, 240, 0, 8, 15);
+        self.fb.set_clip(566, 69, 634, 307);
         for row in 0..5 {
             let si = self.bin_scroll + row;
             if si >= self.world.bin_slots.len() {
                 break;
             }
             let slot = &self.world.bin_slots[si];
-            let sy = 78 + row as i32 * 50;
-            self.fb.draw_bevel_box(568, sy, 64, 46, 8, 7, 0);
+            let sy = 72 + row as i32 * 47;
+            self.fb.draw_bevel_box(568, sy, 64, 44, if self.world.pick_background { 1 } else { 8 }, 7, 0);
             if let Some(icon) = self.assets.part_icon(slot.part_type) {
                 let ix = 568 + (64 - icon.width as i32) / 2;
-                let iy = sy + (42 - icon.height as i32) / 2;
+                let iy = sy + (40 - icon.height as i32) / 2;
                 self.fb.blit_bitmap(icon, ix, iy, 0);
             } else if let Some(anim) = self.assets.part_anims.get(&slot.part_type) {
                 if anim.count() > 0 {
                     let b = anim.anim_bounds(0).unwrap_or((0, 0, 32, 32));
                     let ix = 568 + (64 - b.2.min(48)) / 2 - b.0;
-                    let iy = sy + (40 - b.3.min(34)) / 2 - b.1;
+                    let iy = sy + (38 - b.3.min(34)) / 2 - b.1;
                     self.fb.draw_anim(anim, &self.assets.bitmaps, 0, ix, iy, 0, false);
                 }
             }
             if !self.world.workshop_mode {
                 let cnt = format!("x{}", slot.count);
-                self.fb.draw_text_shadow(&self.assets.small_font, &cnt, 610, sy + 32, 14, 0);
+                self.fb.draw_text_shadow(&self.assets.small_font, &cnt, 610, sy + 30, 14, 0);
             }
         }
         self.fb.reset_clip();
-        self.fb.draw_bevel_box(565, 333, 33, 38, 8, 15, 0);
-        self.fb.draw_text_wrapped(&self.assets.small_font, "UP", 565, 340, 33, 24, 15, Some(0), true, true);
-        self.fb.draw_bevel_box(601, 333, 33, 38, 8, 15, 0);
-        self.fb.draw_text_wrapped(&self.assets.small_font, "DN", 601, 340, 33, 24, 15, Some(0), true, true);
+        // Layer switch (`FG`/`BG`) & Background visibility toggle (`y = 312..336`).
+        if self.world.workshop_mode {
+            let (fg_bg_label, fg_bg_col) = if self.world.pick_background {
+                ("BG", 10)
+            } else {
+                ("FG", 9)
+            };
+            self.fb.draw_bevel_box(564, 312, 34, 24, fg_bg_col, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.small_font, fg_bg_label, 564, 316, 34, 16, 15, Some(0), true, true);
+            let (vis_label, vis_col) = if self.world.show_background {
+                ("ON", 2)
+            } else {
+                ("OFF", 4)
+            };
+            self.fb.draw_bevel_box(601, 312, 35, 24, vis_col, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.small_font, vis_label, 601, 316, 35, 16, 15, Some(0), true, true);
+        } else {
+            let (vis_label, vis_col) = if self.world.show_background {
+                ("BG: ON", 2)
+            } else {
+                ("BG: OFF", 4)
+            };
+            self.fb.draw_bevel_box(564, 312, 72, 24, vis_col, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.small_font, vis_label, 564, 316, 72, 16, 15, Some(0), true, true);
+        }
+        self.fb.draw_bevel_box(564, 340, 34, 32, 8, 15, 0);
+        self.fb.draw_text_wrapped(&self.assets.small_font, "UP", 564, 346, 34, 20, 15, Some(0), true, true);
+        self.fb.draw_bevel_box(601, 340, 35, 32, 8, 15, 0);
+        self.fb.draw_text_wrapped(&self.assets.small_font, "DN", 601, 346, 35, 20, 15, Some(0), true, true);
 
         // Drag ghost from parts bin.
         if let DragMode::FromBin(si) = self.drag {
@@ -1708,18 +1853,59 @@ impl Tim2Engine {
             false,
         );
 
-        // Gravity / Air density dialog overlay.
+        // Environment dialog overlay (`src/gravity.c:98-105`).
         if self.show_gravity {
-            self.fb.draw_bevel_box(190, 110, 260, 160, 7, 15, 0);
-            self.fb.draw_text_wrapped(&self.assets.title_font, "Environment", 190, 118, 260, 24, 14, Some(0), true, true);
-            let gl = format!("Gravity: {}   [-]   [+]", self.world.gravity);
-            self.fb.draw_bevel_box(205, 152, 230, 26, 8, 15, 0);
-            self.fb.draw_text_wrapped(&self.assets.sys_font, &gl, 205, 156, 230, 18, 15, Some(0), true, true);
-            let al = format!("Air Dens: {}  [-]   [+]", self.world.air_density);
-            self.fb.draw_bevel_box(205, 196, 230, 26, 8, 15, 0);
-            self.fb.draw_text_wrapped(&self.assets.sys_font, &al, 205, 200, 230, 18, 15, Some(0), true, true);
-            self.fb.draw_bevel_box(270, 236, 100, 24, 2, 10, 0);
-            self.fb.draw_text_wrapped(&self.assets.sys_font, "CLOSE", 270, 240, 100, 16, 15, Some(0), true, true);
+            let editable = self.world.workshop_mode;
+            self.fb.draw_bevel_box(175, 95, 290, 220, 7, 15, 0);
+            self.fb.draw_bevel_box(181, 101, 278, 208, 9, 11, 0);
+            self.fb.draw_text_wrapped(&self.assets.title_font, "Environment", 185, 106, 270, 22, 14, Some(0), true, true);
+            if !editable {
+                self.fb.draw_text_wrapped(&self.assets.small_font, "(Gravity & Air locked in Puzzle Mode)", 185, 130, 270, 14, 14, Some(0), true, true);
+            } else {
+                self.fb.draw_text_wrapped(&self.assets.small_font, "Workshop: adjust Gravity, Air & Color", 185, 130, 270, 14, 10, Some(0), true, true);
+            }
+
+            // Gravity row (`0..=512`).
+            self.fb.draw_text_shadow(&self.assets.small_font, "Grav:", 190, 156, if editable { 15 } else { 7 }, 0);
+            self.fb.draw_bevel_box(245, 152, 89, 20, 0, 8, 15);
+            let gw = ((self.world.gravity.clamp(0, 512) * 85) / 512).max(0);
+            if gw > 0 {
+                self.fb.fill_box(247, 154, gw, 16, if editable { 10 } else { 8 });
+            }
+            let gval = format!("{}", self.world.gravity);
+            self.fb.draw_text_wrapped(&self.assets.small_font, &gval, 245, 156, 89, 12, 15, Some(0), true, true);
+            self.fb.draw_bevel_box(340, 149, 32, 26, if editable { 8 } else { 0 }, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "-", 340, 153, 32, 18, if editable { 15 } else { 7 }, Some(0), true, true);
+            self.fb.draw_bevel_box(380, 149, 32, 26, if editable { 8 } else { 0 }, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "+", 380, 153, 32, 18, if editable { 15 } else { 7 }, Some(0), true, true);
+
+            // Air density row (`0..=128`).
+            self.fb.draw_text_shadow(&self.assets.small_font, "Air:", 190, 196, if editable { 15 } else { 7 }, 0);
+            self.fb.draw_bevel_box(245, 192, 89, 20, 0, 8, 15);
+            let aw = ((self.world.air_density.clamp(0, 128) * 85) / 128).max(0);
+            if aw > 0 {
+                self.fb.fill_box(247, 194, aw, 16, if editable { 11 } else { 8 });
+            }
+            let aval = format!("{}", self.world.air_density);
+            self.fb.draw_text_wrapped(&self.assets.small_font, &aval, 245, 196, 89, 12, 15, Some(0), true, true);
+            self.fb.draw_bevel_box(340, 189, 32, 26, if editable { 8 } else { 0 }, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "-", 340, 193, 32, 18, if editable { 15 } else { 7 }, Some(0), true, true);
+            self.fb.draw_bevel_box(380, 189, 32, 26, if editable { 8 } else { 0 }, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "+", 380, 193, 32, 18, if editable { 15 } else { 7 }, Some(0), true, true);
+
+            // Background Color row (`1..=15`, always editable).
+            self.fb.draw_text_shadow(&self.assets.small_font, "Color:", 190, 236, 15, 0);
+            let swatch = if (1..=15).contains(&self.world.player_color) { self.world.player_color } else { 3 };
+            self.fb.draw_bevel_box(245, 232, 89, 20, swatch, 15, 0);
+            let cval = format!("#{}", swatch);
+            self.fb.draw_text_wrapped(&self.assets.small_font, &cval, 245, 236, 89, 12, 15, Some(0), true, true);
+            self.fb.draw_bevel_box(340, 229, 32, 26, 8, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "-", 340, 233, 32, 18, 15, Some(0), true, true);
+            self.fb.draw_bevel_box(380, 229, 32, 26, 8, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "+", 380, 233, 32, 18, 15, Some(0), true, true);
+
+            self.fb.draw_bevel_box(270, 274, 100, 26, 2, 10, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "CLOSE", 270, 279, 100, 16, 15, Some(0), true, true);
         }
 
         // Part Info modal overlay (`INFO.RES`).
@@ -1768,6 +1954,7 @@ impl Tim2Engine {
         let can_v = (p.flags2 & 0x100) != 0;
         let can_flip = (p.flags & 0x600) != 0;
         let can_prog = (p.flags3 & 0x400) != 0;
+        let is_bg = (p.flags3 & 0x1000) != 0;
         let handles_anm = self.assets.ui_anims.get("HANDLES.ANM");
 
         let mut draw_tag = |tag: i32, hx: i32, hy: i32, fallback: &str, color: u8| {
@@ -1784,8 +1971,17 @@ impl Tim2Engine {
 
         // Top-left: Trash (`2`).
         draw_tag(2, x1 - 36, y1 - 36, "X", 4);
-        // Bottom-right: `?` Info (`18`).
-        draw_tag(18, x2, y2, "?", 9);
+        if is_bg {
+            // Scenery Z-order handles: Bring Forward (`26`, top-right), Send Backward (`27`, bottom-right).
+            draw_tag(26, x2, y1 - 36, "F+", 10);
+            draw_tag(27, x2, y2, "B-", 6);
+            if !can_v {
+                draw_tag(18, xm, y2, "?", 9);
+            }
+        } else {
+            // Bottom-right: `?` Info (`18`).
+            draw_tag(18, x2, y2, "?", 9);
+        }
         if can_h {
             // Left (`25`) & Right (`24`) horizontal resize.
             draw_tag(25, x1 - 36, ym, "<", 2);
@@ -1838,16 +2034,32 @@ impl Tim2Engine {
             self.prog_part = None;
             return true;
         };
+        if ptype == 127 {
+            // 44-color palette grid (`src/progpart.c:choice_colors`).
+            if x >= 196 && x < 196 + 11 * 22 && y >= 150 && y < 150 + 4 * 24 {
+                let col = (x - 196) / 22;
+                let row = (y - 150) / 24;
+                let idx = (row * 11 + col) as usize;
+                if let Some(&c) = CHOICE_COLORS.get(idx) {
+                    if let Some(p) = self.world.part_mut(pid) {
+                        p.span_a[0] = c as i32;
+                    }
+                    self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                }
+            }
+            return true;
+        }
         if ptype == 27 {
             // Super Phazer shot count (`span_a[0]`).
-            if y >= 170 && y <= 205 {
+            if y >= 172 && y <= 202 {
                 if let Some(p) = self.world.part_mut(pid) {
-                    if x < 320 {
+                    if x >= 352 && x <= 388 {
                         p.span_a[0] = (p.span_a[0] - 1).max(0);
-                    } else {
+                        p.span_b[0] = p.span_a[0];
+                    } else if x >= 398 && x <= 434 {
                         p.span_a[0] = (p.span_a[0] + 1).min(99);
+                        p.span_b[0] = p.span_a[0];
                     }
-                    p.span_b[0] = p.span_a[0];
                 }
             }
             return true;
@@ -1855,33 +2067,40 @@ impl Tim2Engine {
         if ptype == 136 {
             // Message Computer character (`span_a[0]`).
             const CHARS: &[u8] = b"@!?$#*&+-=/\"',.: 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-            if y >= 170 && y <= 205 {
+            if y >= 172 && y <= 202 {
                 if let Some(p) = self.world.part_mut(pid) {
                     let cur = CHARS.iter().position(|&c| c as i32 == p.span_a[0]).unwrap_or(0);
-                    let next = if x < 320 {
-                        (cur + CHARS.len() - 1) % CHARS.len()
-                    } else {
-                        (cur + 1) % CHARS.len()
-                    };
-                    p.span_a[0] = CHARS[next] as i32;
+                    if x >= 352 && x <= 388 {
+                        p.span_a[0] = CHARS[(cur + CHARS.len() - 1) % CHARS.len()] as i32;
+                    } else if x >= 398 && x <= 434 {
+                        p.span_a[0] = CHARS[(cur + 1) % CHARS.len()] as i32;
+                    }
                 }
             }
             return true;
         }
         if ptype == 87 {
             // Programmable Ball material properties (`mass`, `bounce`, `density`, `friction`).
-            if y >= 150 && y <= 250 {
-                let row = (y - 150) / 26;
-                let dir = if x < 320 { -1 } else { 1 };
-                if let Some(p) = self.world.part_mut(pid) {
-                    match row {
-                        0 => p.mass = (p.mass + dir * 20).clamp(1, 2000),
-                        1 => if let Some(m) = &mut p.material { m.bounce = (m.bounce + dir * 32).clamp(0, 320); },
-                        2 => if let Some(m) = &mut p.material { m.density = (m.density + dir * 250).clamp(1, 11000); },
-                        _ => if let Some(m) = &mut p.material { m.friction = (m.friction + dir * 16).clamp(0, 128); },
+            if y >= 148 && y <= 252 {
+                let row = (y - 148) / 26;
+                let dir = if x >= 352 && x <= 388 {
+                    -1
+                } else if x >= 398 && x <= 434 {
+                    1
+                } else {
+                    0
+                };
+                if dir != 0 {
+                    if let Some(p) = self.world.part_mut(pid) {
+                        match row {
+                            0 => p.mass = (p.mass + dir * 20).clamp(1, 2000),
+                            1 => if let Some(m) = &mut p.material { m.bounce = (m.bounce + dir * 32).clamp(0, 320); },
+                            2 => if let Some(m) = &mut p.material { m.density = (m.density + dir * 250).clamp(1, 11000); },
+                            _ => if let Some(m) = &mut p.material { m.friction = (m.friction + dir * 16).clamp(0, 128); },
+                        }
                     }
+                    self.world.reset_part(pid, &self.assets.part_anims);
                 }
-                self.world.reset_part(pid, &self.assets.part_anims);
             }
             return true;
         }
@@ -1915,27 +2134,52 @@ impl Tim2Engine {
         self.fb.draw_bevel_box(176, 106, 288, 198, 9, 11, 0);
         let title = format!("Program: {}", self.assets.part_name(p.part_type));
         self.fb.draw_text_wrapped(&self.assets.title_font, &title, 182, 114, 276, 22, 14, Some(0), true, true);
-        if p.part_type == 27 {
-            let txt = format!("Shots: {}    [-]   [+]", p.span_a[0]);
-            self.fb.draw_bevel_box(196, 174, 248, 30, 8, 15, 0);
-            self.fb.draw_text_wrapped(&self.assets.sys_font, &txt, 196, 180, 248, 20, 15, Some(0), true, true);
+        if p.part_type == 127 {
+            let cur = if p.span_a[0] == 0 { 5u8 } else { p.span_a[0] as u8 };
+            for (i, &c) in CHOICE_COLORS.iter().enumerate() {
+                let col = (i % 11) as i32;
+                let row = (i / 11) as i32;
+                let sx = 196 + col * 22;
+                let sy = 150 + row * 24;
+                let hi = if c == cur { 14 } else { 15 };
+                self.fb.draw_bevel_box(sx, sy, 20, 20, c, hi, 0);
+                if c == cur {
+                    self.fb.draw_rect_outline(sx - 1, sy - 1, 22, 22, 14);
+                }
+            }
+        } else if p.part_type == 27 {
+            let txt = format!("Shots: {}", p.span_a[0]);
+            self.fb.draw_bevel_box(196, 172, 148, 30, 0, 8, 15);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, &txt, 196, 178, 148, 18, 15, Some(0), true, true);
+            self.fb.draw_bevel_box(352, 172, 36, 30, 8, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "-", 352, 178, 36, 18, 15, Some(0), true, true);
+            self.fb.draw_bevel_box(398, 172, 36, 30, 8, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "+", 398, 178, 36, 18, 15, Some(0), true, true);
         } else if p.part_type == 136 {
             let ch = (p.span_a[0] as u8 as char).to_string();
-            let txt = format!("Letter: '{}'   [-]   [+]", ch);
-            self.fb.draw_bevel_box(196, 174, 248, 30, 8, 15, 0);
-            self.fb.draw_text_wrapped(&self.assets.sys_font, &txt, 196, 180, 248, 20, 15, Some(0), true, true);
+            let txt = format!("Letter: '{}'", ch);
+            self.fb.draw_bevel_box(196, 172, 148, 30, 0, 8, 15);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, &txt, 196, 178, 148, 18, 15, Some(0), true, true);
+            self.fb.draw_bevel_box(352, 172, 36, 30, 8, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "-", 352, 178, 36, 18, 15, Some(0), true, true);
+            self.fb.draw_bevel_box(398, 172, 36, 30, 8, 15, 0);
+            self.fb.draw_text_wrapped(&self.assets.sys_font, "+", 398, 178, 36, 18, 15, Some(0), true, true);
         } else if p.part_type == 87 {
             let m = p.material.unwrap_or_default();
             let rows = [
-                format!("Mass: {}   [-]  [+]", p.mass),
-                format!("Bounce: {}  [-]  [+]", m.bounce),
-                format!("Density: {} [-]  [+]", m.density),
-                format!("Friction: {} [-] [+]", m.friction),
+                format!("Mass: {}", p.mass),
+                format!("Bounce: {}", m.bounce),
+                format!("Density: {}", m.density),
+                format!("Friction: {}", m.friction),
             ];
             for (i, r) in rows.iter().enumerate() {
-                let ry = 152 + i as i32 * 26;
-                self.fb.draw_bevel_box(196, ry, 248, 22, 8, 15, 0);
-                self.fb.draw_text_wrapped(&self.assets.small_font, r, 196, ry + 4, 248, 14, 15, Some(0), true, true);
+                let ry = 148 + i as i32 * 26;
+                self.fb.draw_bevel_box(196, ry, 148, 22, 0, 8, 15);
+                self.fb.draw_text_wrapped(&self.assets.small_font, r, 196, ry + 5, 148, 14, 15, Some(0), true, true);
+                self.fb.draw_bevel_box(352, ry, 36, 22, 8, 15, 0);
+                self.fb.draw_text_wrapped(&self.assets.small_font, "-", 352, ry + 5, 36, 14, 15, Some(0), true, true);
+                self.fb.draw_bevel_box(398, ry, 36, 22, 8, 15, 0);
+                self.fb.draw_text_wrapped(&self.assets.small_font, "+", 398, ry + 5, 36, 14, 15, Some(0), true, true);
             }
         } else if let Some(choices) = self.assets.prog_choices.get(&p.part_type) {
             let cur_label = choices

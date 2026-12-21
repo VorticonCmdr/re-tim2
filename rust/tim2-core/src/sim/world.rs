@@ -90,6 +90,9 @@ pub struct SimWorld {
     pub goal_status: i32,
     pub sound_queue: Vec<SoundEvent>,
     pub workshop_mode: bool,
+    pub player_color: u8,
+    pub pick_background: bool,
+    pub show_background: bool,
     snapshot: Option<SavedSnapshot>,
     next_id: PartId,
     rng_state: u32,
@@ -119,6 +122,9 @@ impl SimWorld {
             goal_status: 0,
             sound_queue: Vec::new(),
             workshop_mode: false,
+            player_color: 3,
+            pick_background: false,
+            show_background: true,
             snapshot: None,
             next_id: 0,
             rng_state: 0x1234_5678,
@@ -323,6 +329,13 @@ impl SimWorld {
         self.air_density = level.air_density as i32;
         self.gravity = level.gravity as i32;
         self.sound_id = level.sound_id as i32;
+        self.player_color = if (1..=15).contains(&level.player_color) {
+            level.player_color
+        } else {
+            3
+        };
+        self.pick_background = false;
+        self.show_background = true;
         self.hints = level
             .hints
             .iter()
@@ -536,28 +549,11 @@ impl SimWorld {
                 self.return_part_to_bin(id);
             }
         } else {
-            // Workshop mode: unlock everything and provide a rich bin palette.
+            // Workshop mode: unlock everything and provide full catalog bin.
             for p in &mut self.parts {
                 p.flags &= !0x8000;
             }
-            let palette_types: &[u16] = &[
-                0, 9, 28, 44, 68, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 86, 15, 16, 18,
-                21, 22, 24, 25, 26, 27, 29, 31, 32, 33, 35, 36, 38, 39, 40, 42, 45, 46, 47, 50,
-                51, 52, 57, 58, 62, 67, 70, 72, 74, 76, 78, 88, 91, 92, 93, 94, 95, 96, 97, 98,
-                99, 100, 101, 102, 116, 117, 118, 120,
-            ];
-            for &ty in palette_types {
-                let d = &self.part_types[mapped_type(ty)];
-                let sz = (d.desc.size.0.max(16) as i32, d.desc.size.1.max(16) as i32);
-                self.bin_slots.push(BinSlot {
-                    part_type: ty,
-                    count: 99,
-                    size: sz,
-                    default_size: sz,
-                    saved_frame: 0,
-                    saved_flags2: d.desc.flags2,
-                });
-            }
+            self.rebuild_workshop_bin();
         }
 
         // Update gear meshing, belts, ropes, and laser beams.
@@ -980,9 +976,10 @@ impl SimWorld {
         let is_conveyor = ptype == 5;
         let is_pipe97 = ptype == 97;
         let is_pool_wall = ptype == 118;
+        let is_bg_rect = matches!(ptype, 111..=113 | 121..=124 | 127);
         let min_x = if is_conveyor {
             32
-        } else if is_incline {
+        } else if is_incline || is_bg_rect {
             16
         } else {
             self.part_types[mt].min_size.0.max(16)
@@ -991,6 +988,8 @@ impl SimWorld {
             96
         } else if is_incline {
             64
+        } else if is_bg_rect {
+            512
         } else {
             self.part_types[mt].max_size.0.max(min_x)
         };
@@ -998,10 +997,16 @@ impl SimWorld {
             38
         } else if is_pool_wall {
             32
+        } else if is_bg_rect {
+            16
         } else {
             self.part_types[mt].min_size.1.max(16)
         };
-        let max_y = self.part_types[mt].max_size.1.max(min_y);
+        let max_y = if is_bg_rect {
+            384
+        } else {
+            self.part_types[mt].max_size.1.max(min_y)
+        };
 
         let snapped_x = (target_coord & !15) + 8;
         let snapped_y = (target_coord & !15) + if is_pipe97 { 3 } else { 8 };
@@ -1026,7 +1031,7 @@ impl SimWorld {
                     new_size.1 = 38;
                 } else if is_pool_wall {
                     new_size.1 = 32;
-                } else if !is_conveyor {
+                } else if !is_conveyor && !is_bg_rect {
                     new_size.1 = 16;
                 }
             }
@@ -1041,7 +1046,7 @@ impl SimWorld {
                     new_size.1 = 38;
                 } else if is_pool_wall {
                     new_size.1 = 32;
-                } else if !is_conveyor {
+                } else if !is_conveyor && !is_bg_rect {
                     new_size.1 = 16;
                 }
             }
@@ -1061,7 +1066,7 @@ impl SimWorld {
                     new_size.0 = 38;
                 } else if is_pool_wall {
                     new_size.0 = 32;
-                } else {
+                } else if !is_bg_rect {
                     new_size.0 = 16;
                 }
             }
@@ -1074,7 +1079,7 @@ impl SimWorld {
                     new_size.0 = 38;
                 } else if is_pool_wall {
                     new_size.0 = 32;
-                } else {
+                } else if !is_bg_rect {
                     new_size.0 = 16;
                 }
             }
@@ -1237,7 +1242,7 @@ impl SimWorld {
             Some(p) => p,
             None => return false,
         };
-        if matches!(p.part_type, 8 | 10 | 76) {
+        if matches!(p.part_type, 8 | 10 | 76) || (p.flags3 & 0x1000) != 0 {
             return false;
         }
         let (ax0, ay0, ax1, ay1) = p.bounds();
@@ -1246,7 +1251,7 @@ impl SimWorld {
                 continue;
             }
             if let Some(o) = self.part(oid) {
-                if matches!(o.part_type, 8 | 10 | 76) || (o.flags2 & 0x2000) != 0 {
+                if matches!(o.part_type, 8 | 10 | 76) || (o.flags2 & 0x2000) != 0 || (o.flags3 & 0x1000) != 0 {
                     continue;
                 }
                 let (bx0, by0, bx1, by1) = o.bounds();
@@ -1259,6 +1264,81 @@ impl SimWorld {
         false
     }
 
+    pub fn rebuild_workshop_bin(&mut self) {
+        self.bin_slots.clear();
+        if self.pick_background {
+            let bg_types: &[u16] = &[
+                110, 111, 112, 113, 114, 115, 121, 122, 123, 124, 127, 128, 129, 130, 131, 132,
+                133, 134, 135, 140, 141, 142, 143, 144, 145, 146, 147,
+            ];
+            for &ty in bg_types {
+                let d = &self.part_types[mapped_type(ty)];
+                let sz = (d.desc.size.0.max(32) as i32, d.desc.size.1.max(32) as i32);
+                self.bin_slots.push(BinSlot {
+                    part_type: ty,
+                    count: 99,
+                    size: sz,
+                    default_size: sz,
+                    saved_frame: if ty == 127 { 5 } else { 0 },
+                    saved_flags2: d.desc.flags2,
+                });
+            }
+        } else {
+            let palette_types: &[u16] = &[
+                0, 9, 28, 44, 68, 87, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 86, 15, 16, 17,
+                18, 21, 22, 23, 24, 25, 26, 27, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 42,
+                45, 46, 47, 50, 51, 52, 57, 58, 62, 67, 70, 71, 72, 74, 76, 77, 78, 88, 91, 92,
+                93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 108, 116, 117, 118, 120, 125, 126,
+                136, 137, 138, 139, 148,
+            ];
+            for &ty in palette_types {
+                let d = &self.part_types[mapped_type(ty)];
+                let sz = (d.desc.size.0.max(16) as i32, d.desc.size.1.max(16) as i32);
+                self.bin_slots.push(BinSlot {
+                    part_type: ty,
+                    count: 99,
+                    size: sz,
+                    default_size: sz,
+                    saved_frame: 0,
+                    saved_flags2: d.desc.flags2,
+                });
+            }
+        }
+    }
+
+    pub fn toggle_background_picker(&mut self) {
+        if !self.workshop_mode {
+            return;
+        }
+        self.pick_background = !self.pick_background;
+        if self.pick_background {
+            self.show_background = true;
+        }
+        self.rebuild_workshop_bin();
+    }
+
+    /// Move part to the front (drawn last) within its list (`src/tools.c:202-214`).
+    pub fn bring_part_forward(&mut self, id: PartId) {
+        if let Some(pos) = self.static_ids.iter().position(|&x| x == id) {
+            let v = self.static_ids.remove(pos);
+            self.static_ids.push(v);
+        } else if let Some(pos) = self.dynamic_ids.iter().position(|&x| x == id) {
+            let v = self.dynamic_ids.remove(pos);
+            self.dynamic_ids.push(v);
+        }
+    }
+
+    /// Move part to the back (drawn first) within its list (`src/tools.c:215-234`).
+    pub fn send_part_backward(&mut self, id: PartId) {
+        if let Some(pos) = self.static_ids.iter().position(|&x| x == id) {
+            let v = self.static_ids.remove(pos);
+            self.static_ids.insert(0, v);
+        } else if let Some(pos) = self.dynamic_ids.iter().position(|&x| x == id) {
+            let v = self.dynamic_ids.remove(pos);
+            self.dynamic_ids.insert(0, v);
+        }
+    }
+
     pub fn hit_test(&self, wx: i32, wy: i32) -> Option<PartId> {
         // Check dynamic parts first (on top), then static.
         for &id in self.dynamic_ids.iter().rev().chain(self.static_ids.iter().rev()) {
@@ -1267,6 +1347,14 @@ impl SimWorld {
                     continue;
                 }
                 if matches!(p.part_type, 8 | 10 | 76) {
+                    continue;
+                }
+                let is_bg = (p.flags3 & 0x1000) != 0;
+                if self.workshop_mode {
+                    if self.pick_background != is_bg {
+                        continue;
+                    }
+                } else if is_bg {
                     continue;
                 }
                 let (x0, y0, x1, y1) = p.bounds();

@@ -28,6 +28,9 @@ pub fn render_world(
             if (p.flags2 & 0x2000) != 0 || (p.flags3 & 0x4000) != 0 {
                 continue;
             }
+            if !world.show_background && (p.flags3 & 0x1000) != 0 {
+                continue;
+            }
             let desc = part_desc(p.part_type);
             for &l in &desc.layers {
                 if l < 9 {
@@ -183,6 +186,23 @@ fn draw_part(
         DrawKind::Tiled => {
             draw_tiled_part(fb, p, anims, bitmaps, origin_x, origin_y);
         }
+        DrawKind::Special if matches!(p.part_type, 111..=113 | 121..=124) => {
+            draw_tiled_backdrop(fb, p, anims, bitmaps, origin_x, origin_y);
+        }
+        DrawKind::Special if p.part_type == 127 => {
+            let color = if p.span_a[0] == 0 {
+                5
+            } else {
+                p.span_a[0] as u8
+            };
+            fb.fill_box(
+                p.pos.0 - origin_x,
+                p.pos.1 - origin_y,
+                p.size.0.max(16),
+                p.size.1.max(16),
+                color,
+            );
+        }
         DrawKind::None => {}
         _ => {
             if desc.layers[0] != layer && desc.layers[1] != layer {
@@ -254,6 +274,57 @@ fn draw_part(
             }
         }
     }
+}
+
+/// Ported from `src/behavior/type121.c:draw_121` (also used for 111..113, 122..124).
+fn draw_tiled_backdrop(
+    fb: &mut Framebuffer,
+    p: &Part,
+    anims: &HashMap<u16, AnimAsset>,
+    bitmaps: &HashMap<String, BitmapAsset>,
+    origin_x: i32,
+    origin_y: i32,
+) {
+    let anim = match anims.get(&p.part_type) {
+        Some(a) if a.count() > 0 => a,
+        _ => return,
+    };
+    let (_, _, tw, th) = anim.anim_bounds(0).unwrap_or((0, 0, 32, 32));
+    if tw <= 0 || th <= 0 {
+        return;
+    }
+    let sx = p.pos.0 - origin_x;
+    let sy = p.pos.1 - origin_y;
+    let sw = p.size.0.max(16);
+    let sh = p.size.1.max(16);
+    let (sl, st, sr, sb, sen) = (
+        fb.port_left,
+        fb.port_top,
+        fb.port_right,
+        fb.port_bottom,
+        fb.port_enabled,
+    );
+    let cl = if sen { sx.max(sl) } else { sx };
+    let ct = if sen { sy.max(st) } else { sy };
+    let cr = if sen { (sx + sw - 1).min(sr) } else { sx + sw - 1 };
+    let cb = if sen { (sy + sh - 1).min(sb) } else { sy + sh - 1 };
+    if cl <= cr && ct <= cb {
+        fb.set_clip(cl, ct, cr, cb);
+        let mut yy = sy;
+        while yy < sy + sh {
+            let mut xx = sx;
+            while xx < sx + sw {
+                fb.draw_anim(anim, bitmaps, 0, xx, yy, 0, false);
+                xx += tw;
+            }
+            yy += th;
+        }
+    }
+    fb.port_left = sl;
+    fb.port_top = st;
+    fb.port_right = sr;
+    fb.port_bottom = sb;
+    fb.port_enabled = sen;
 }
 
 /// Ported from `src/sprites.c:draw_tiled_part`.
