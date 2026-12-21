@@ -410,26 +410,67 @@ pub fn on_pull(
     let _ = on_pull_checked(world, puller_id, target_id, slot, direction, mass, force);
 }
 
-/// Advance all per-part behaviors for one fixed simulation tick.
-pub fn update_all_behaviors(world: &mut SimWorld) {
-    let ids: Vec<PartId> = world
-        .dynamic_ids
-        .iter()
-        .chain(world.static_ids.iter())
-        .copied()
-        .collect();
+/// Ported from `src/rolling.c:rolling_frames`.
+#[inline]
+pub fn is_rolling_ball(p: &crate::sim::part::Part) -> bool {
+    match p.part_type {
+        0 | 9 | 68 | 28 | 44 => true,
+        87 => (5..=20).contains(&p.frame),
+        _ => false,
+    }
+}
 
-    // Clear per-tick gear visitation flags (`flags2 & 0x40`, matching `src/gears.c`).
-    for &id in &ids {
-        if let Some(p) = world.part_mut(id) {
-            if matches!(p.part_type, 14 | 86) {
-                p.flags2 &= !0x40;
-            }
+/// Dispatch a single part's per-tick behavior update.
+pub fn update_part_behavior(world: &mut SimWorld, id: PartId, ptype: u16) {
+    match ptype {
+        // Rolling balls (`src/rolling.c`).
+        0 | 9 | 28 | 43 | 44 | 59 | 63 | 68 | 87 => update_ball(world, id, ptype),
+        5 | 6 | 13 | 14 | 26 | 31 | 40 | 50 | 86 | 89 | 90 => {
+            motors::update(world, id, ptype);
+        }
+        3 | 23 | 37 | 72 | 77 | 108 | 139 => {
+            ropes_levers::update(world, id, ptype);
+        }
+        4 | 16 | 18 | 19 | 22 | 24 | 36 | 41 | 45 | 51 | 55 | 62 | 69 | 70 | 74 | 75 | 78
+        | 79 | 80 | 109 | 138 => {
+            air_fire::update(world, id, ptype);
+        }
+        20 | 21 | 25 | 27 | 29 | 30 | 34 | 38 | 67 | 81 | 91 | 92 | 93 | 95 | 96 | 107
+        | 120 | 148 => {
+            electric_light::update(world, id, ptype);
+        }
+        12 | 15 | 32 | 33 | 42 | 54 | 58 | 61 | 65 | 66 => {
+            creatures::update(world, id, ptype);
+        }
+        35 | 39 | 64 | 73 | 88 | 116 | 117 | 137 => {
+            mechanical::update(world, id, ptype);
+        }
+        _ => {}
+    }
+}
+
+/// Exact DOS `_step_machine` static passes and dynamic Coffee Pot pre-pass (`src/motion.asm:3030-3163`).
+pub fn update_static_and_coffee_behaviors(world: &mut SimWorld) {
+    let static_ids = world.static_ids.clone();
+    let dyn_ids = world.dynamic_ids.clone();
+
+    // Pass 1 (`L1c9f`): drain `force_queue` (sorted descending by force), then recycle.
+    let mut i = 0;
+    while i < world.force_queue.len() {
+        let id = world.force_queue[i].0;
+        i += 1;
+        let run = world
+            .part(id)
+            .filter(|p| (p.flags2 & 0x2040) == 0)
+            .map(|p| p.part_type);
+        if let Some(ptype) = run {
+            update_part_behavior(world, id, ptype);
         }
     }
+    world.recycle_forces();
 
-    // Update electrical power sources first so connected appliances see live power this tick.
-    for &id in &ids {
+    // Propagate electrical power sources before static drivers so electric motors (`50`) see live power.
+    for &id in &static_ids {
         let ptype = match world.part(id) {
             Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
             _ => continue,
@@ -439,82 +480,72 @@ pub fn update_all_behaviors(world: &mut SimWorld) {
         }
     }
 
-    // Update gears & belt-driven devices.
-    for &id in &ids {
-        let ptype = match world.part(id) {
-            Some(p) if (p.flags2 & 0x2000) == 0 => p.part_type,
-            _ => continue,
-        };
-        match ptype {
-            // Rolling balls (`src/rolling.c`).
-            0 | 9 | 28 | 43 | 44 | 59 | 63 | 68 | 87 => update_ball(world, id, ptype),
-            5 | 6 | 13 | 14 | 26 | 31 | 40 | 50 | 86 | 89 | 90 => {
-                motors::update(world, id, ptype);
-            }
-            3 | 23 | 37 | 72 | 77 | 108 | 139 => {
-                ropes_levers::update(world, id, ptype);
-            }
-            4 | 16 | 18 | 19 | 22 | 24 | 36 | 41 | 45 | 51 | 55 | 62 | 69 | 70 | 74 | 75 | 78
-            | 79 | 80 | 109 | 138 => {
-                air_fire::update(world, id, ptype);
-            }
-            20 | 21 | 25 | 27 | 29 | 30 | 34 | 38 | 67 | 81 | 91 | 92 | 93 | 95 | 96 | 107
-            | 120 | 148 => {
-                electric_light::update(world, id, ptype);
-            }
-            12 | 15 | 32 | 33 | 42 | 54 | 58 | 61 | 65 | 66 => {
-                creatures::update(world, id, ptype);
-            }
-            35 | 39 | 64 | 73 | 88 | 116 | 117 | 137 => {
-                mechanical::update(world, id, ptype);
-            }
-            _ => {}
+    // Pass 3 (`L1ce6`): static drivers with `(flags2 & 0x0800) != 0 && (flags2 & 0x2040) == 0`.
+    for &id in &static_ids {
+        let run = world
+            .part(id)
+            .filter(|p| (p.flags2 & 0x0800) != 0 && (p.flags2 & 0x2040) == 0)
+            .map(|p| p.part_type);
+        if let Some(ptype) = run {
+            update_part_behavior(world, id, ptype);
         }
     }
 
-    // Flush any teeter-totters (`3`, `139`) tipped by `pull_3` during the same tick.
-    for _pass in 0..8 {
-        let mut any = false;
-        for &id in &world.static_ids.clone() {
-            let need = world
-                .part(id)
-                .map(|p| {
-                    matches!(p.part_type, 3 | 139)
-                        && (p.flags2 & 0x2000) == 0
-                        && (p.flags2 & 0x40) == 0
-                        && p.state != 0
-                })
-                .unwrap_or(false);
-            if need {
-                let ptype = world.part(id).unwrap().part_type;
-                ropes_levers::update(world, id, ptype);
-                any = true;
-            }
+    // Pass 4 (`L1d32`): gears (`14 | 86`) with `(flags2 & 0x2040) == 0`.
+    for &id in &static_ids {
+        let run = world
+            .part(id)
+            .filter(|p| matches!(p.part_type, 14 | 86) && (p.flags2 & 0x2040) == 0)
+            .map(|p| p.part_type);
+        if let Some(ptype) = run {
+            update_part_behavior(world, id, ptype);
         }
-        if !any {
-            break;
+    }
+
+    // Pass 5 (`L1d83`): remaining static parts with `(flags2 & 0x2840) == 0`.
+    for &id in &static_ids {
+        let run = world
+            .part(id)
+            .filter(|p| (p.flags2 & 0x2840) == 0)
+            .map(|p| p.part_type);
+        if let Some(ptype) = run {
+            update_part_behavior(world, id, ptype);
         }
     }
 
     // Trace all laser beams & apply heat/activation to hit parts (`src/lasers.c`).
     electric_light::trace_all_lasers(world);
     electric_light::check_all_lasers(world);
+
+    // Pass 6 (`L1dc9`): dynamic Coffee Pots (`62`) only.
+    for &id in &dyn_ids {
+        let run = world
+            .part(id)
+            .filter(|p| p.part_type == 62 && (p.flags2 & 0x2000) == 0)
+            .map(|p| p.part_type);
+        if let Some(ptype) = run {
+            update_part_behavior(world, id, ptype);
+        }
+    }
 }
 
 /// Ported from `src/rolling.c`.
 fn update_ball(world: &mut SimWorld, id: PartId, ptype: u16) {
+    let gravity = world.gravity;
     let Some(p) = world.part_mut(id) else { return };
     if ptype == 63 {
-        // Pool ball (`damp_velocity`): zero gravity, gradual velocity damping.
-        if p.vel.0 > 0 {
-            p.vel.0 = (p.vel.0 - (p.vel.0 >> 8) - 8).max(0);
-        } else if p.vel.0 < 0 {
-            p.vel.0 = (p.vel.0 - (p.vel.0 >> 8) + 8).min(0);
-        }
-        if p.vel.1 > 0 {
-            p.vel.1 = (p.vel.1 - (p.vel.1 >> 8) - 8).max(0);
-        } else if p.vel.1 < 0 {
-            p.vel.1 = (p.vel.1 - (p.vel.1 >> 8) + 8).min(0);
+        // Pool ball (`damp_velocity`): zero gravity, gradual velocity damping when gravity != 0.
+        if gravity != 0 {
+            if p.vel.0 > 0 {
+                p.vel.0 = (p.vel.0 - (p.vel.0 >> 8) - 8).max(0);
+            } else if p.vel.0 < 0 {
+                p.vel.0 = (p.vel.0 - (p.vel.0 >> 8) + 8).min(0);
+            }
+            if p.vel.1 > 0 {
+                p.vel.1 = (p.vel.1 - (p.vel.1 >> 8) - 8).max(0);
+            } else if p.vel.1 < 0 {
+                p.vel.1 = (p.vel.1 - (p.vel.1 >> 8) + 8).min(0);
+            }
         }
         return;
     }

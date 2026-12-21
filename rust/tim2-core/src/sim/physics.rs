@@ -66,7 +66,7 @@ pub fn update_part_forces(world: &mut SimWorld) {
 
 /// Ported from `src/overlap.c:allow_overlap`.
 #[inline]
-fn allow_overlap(mut a: u16, mut b: u16) -> bool {
+pub(crate) fn allow_overlap(mut a: u16, mut b: u16) -> bool {
     if a > b {
         std::mem::swap(&mut a, &mut b);
     }
@@ -295,8 +295,8 @@ fn apply_acceleration(world: &mut SimWorld, id: PartId) {
             let manhattan = p.vel.0.abs() + p.vel.1.abs();
             p.force = p.mass.saturating_mul(manhattan);
         }
-        // Always clear per-tick contact/carry bits even while inside a pipe (`src/motion.asm:L1e25`).
-        p.flags &= !0x0049;
+        // Always clear per-tick contact/carry bits (`-49h` = `~0x0048`, preserving slide bit 0; `src/motion.asm:3179`).
+        p.flags &= !0x0048;
         p.flags3 &= !0x0010;
     }
 }
@@ -344,7 +344,7 @@ fn test_candidate_edges(
     cand: &Part,
     cand_id: PartId,
     swept: &mut SweptBox,
-    travel_dir: &mut u16,
+    travel_dir: u16,
     prev_contact: Option<PartId>,
     prev_angle: u16,
     prev_quad: usize,
@@ -432,7 +432,6 @@ fn test_candidate_edges(
                 }
             }
             *swept = compute_swept_bounds(moving);
-            *travel_dir = travel_angle(moving.prev_pos, moving.pos);
             moving.flags &= !6;
             moving.flags2 &= !0x1000;
             if ((moving.flags2 | cand.flags2) & 0x8000) != 0 || (cand.flags & 0x4000) != 0 {
@@ -462,7 +461,7 @@ fn test_moving_edges(
     cand: &Part,
     cand_id: PartId,
     swept: &mut SweptBox,
-    travel_dir: &mut u16,
+    travel_dir: u16,
     prev_contact: Option<PartId>,
     prev_angle: u16,
     prev_quad: usize,
@@ -560,7 +559,6 @@ fn test_moving_edges(
             }
             let rel_mid_x = swept.mid_x - mx1;
             *swept = compute_swept_bounds(moving);
-            *travel_dir = travel_angle(moving.prev_pos, moving.pos);
             moving.flags &= !6;
             moving.flags2 |= 0x1000;
             if ((moving.flags2 | cand.flags2) & 0x8000) != 0 || (cand.flags & 0x4000) != 0 {
@@ -644,12 +642,13 @@ pub fn resolve_motion(world: &mut SimWorld, moving_id: PartId) -> bool {
             &cand_clone,
             cand_id,
             &mut swept,
-            &mut travel_dir,
+            travel_dir,
             prev_contact,
             prev_angle,
             prev_quad,
         ) {
             hit_any = true;
+            travel_dir = travel_angle(moving.prev_pos, moving.pos);
         }
         if ox0 < swept.right && ox1 > swept.swept_left && oy0 < swept.bottom && oy1 > swept.swept_top {
             if test_moving_edges(
@@ -657,12 +656,13 @@ pub fn resolve_motion(world: &mut SimWorld, moving_id: PartId) -> bool {
                 &cand_clone,
                 cand_id,
                 &mut swept,
-                &mut travel_dir,
+                travel_dir,
                 prev_contact,
                 prev_angle,
                 prev_quad,
             ) {
                 hit_any = true;
+                travel_dir = travel_angle(moving.prev_pos, moving.pos);
             }
         }
     }
@@ -935,11 +935,20 @@ pub fn move_part(world: &mut SimWorld, id: PartId, depth: u8) {
     if depth > 16 {
         return;
     }
-    let Some(p) = world.part_mut(id) else { return };
-    p.flags |= 0x40;
-    if (p.flags2 & 0x2000) != 0 || (p.flags3 & 0x4000) != 0 {
-        return;
+    let (ptype, run_behavior) = match world.part_mut(id) {
+        Some(p) => {
+            p.flags |= 0x40;
+            if (p.flags2 & 0x2000) != 0 || (p.flags3 & 0x4000) != 0 {
+                return;
+            }
+            (p.part_type, p.part_type != 62 && !super::behaviors::is_rolling_ball(p))
+        }
+        None => return,
+    };
+    if run_behavior {
+        super::behaviors::update_part_behavior(world, id, ptype);
     }
+    let Some(p) = world.part(id) else { return };
     let saved_fixed = (p.fixed_x, p.fixed_y);
     let saved_pos = p.pos;
     let saved_flags = p.flags;
@@ -1102,6 +1111,13 @@ fn respond_to_contact(world: &mut SimWorld, id: PartId, depth: u8) {
             }
         }
     }
+    let rolling_update = world
+        .part(id)
+        .filter(|p| (p.flags3 & 0x4000) == 0 && (p.flags2 & 0x2000) == 0 && super::behaviors::is_rolling_ball(p))
+        .map(|p| p.part_type);
+    if let Some(ptype) = rolling_update {
+        super::behaviors::update_part_behavior(world, id, ptype);
+    }
 }
 
 /// Advance the entire machine by one fixed simulation tick (`src/motion.asm:_step_machine`).
@@ -1109,8 +1125,8 @@ pub fn step_machine(world: &mut SimWorld) {
     let dyn_ids = world.dynamic_ids.clone();
     let static_ids = world.static_ids.clone();
 
-    // Track prev_pos / prev_frame and clear per-tick flags2 bits (`0x0640` matching `src/motion.asm:3021`).
-    for &id in static_ids.iter().chain(dyn_ids.iter()) {
+    // Track prev_pos / prev_frame and clear per-tick flags2 bits (`0x0640` on static list matching `src/motion.asm:3021`).
+    for &id in &static_ids {
         if let Some(p) = world.part_mut(id) {
             p.old_pos = p.prev_pos;
             p.prev_pos = p.pos;
@@ -1120,11 +1136,18 @@ pub fn step_machine(world: &mut SimWorld) {
             p.carried_ids.clear();
         }
     }
-    world.recycle_forces();
+    for &id in &dyn_ids {
+        if let Some(p) = world.part_mut(id) {
+            p.old_pos = p.prev_pos;
+            p.prev_pos = p.pos;
+            p.old_frame = p.prev_frame;
+            p.prev_frame = p.frame;
+            p.carried_ids.clear();
+        }
+    }
 
-    // 1. Transfer belt drives & update per-part behaviors (static devices, motors, teeter-totters, etc.).
-    super::belts_ropes::transfer_belt_drives(world);
-    super::behaviors::update_all_behaviors(world);
+    // 1. Exact DOS static behavior passes + dynamic coffee pot pre-pass (`src/motion.asm:3030-3163`).
+    super::behaviors::update_static_and_coffee_behaviors(world);
 
     // 2. Accelerate all dynamic parts (`_apply_acceleration`).
     for &id in &dyn_ids {

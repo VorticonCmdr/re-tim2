@@ -336,8 +336,27 @@ impl SimWorld {
         if self.force_queue.iter().any(|&(id, f)| id == target && f >= force) {
             return false;
         }
-        self.force_queue.push((target, force));
+        let pos = self
+            .force_queue
+            .iter()
+            .position(|&(_, f)| f <= force)
+            .unwrap_or(self.force_queue.len());
+        self.force_queue.insert(pos, (target, force));
         true
+    }
+
+    /// Sync the canonical `RopeState` stored on `owner_id` to every pulley and endpoint referencing it.
+    pub fn sync_rope_state(&mut self, owner_id: PartId) {
+        let Some(rope) = self.part(owner_id).and_then(|o| o.ropes[0].clone()) else {
+            return;
+        };
+        for p in &mut self.parts {
+            for slot in 0..2 {
+                if p.ropes[slot].as_ref().map(|r| r.owner == owner_id).unwrap_or(false) {
+                    p.ropes[slot] = Some(rope.clone());
+                }
+            }
+        }
     }
 
     /// Select the correct mirrored/unmirrored outline from `shared_outlines` (`src/partload.c`).
@@ -1661,53 +1680,33 @@ impl SimWorld {
         if matches!(p.part_type, 8 | 10 | 76) || (p.flags3 & 0x1000) != 0 {
             return false;
         }
-        let (ax0, ay0, ax1, ay1) = p.bounds();
+        let left = p.pos.0;
+        let top = p.pos.1;
+        let right = left + p.default_size.0;
+        let bottom = top + p.default_size.1;
         for &oid in self.static_ids.iter().chain(self.dynamic_ids.iter()) {
             if oid == id {
                 continue;
             }
             if let Some(o) = self.part(oid) {
-                if matches!(o.part_type, 8 | 10 | 76) || (o.flags2 & 0x2000) != 0 || (o.flags3 & 0x1000) != 0 {
+                if physics::allow_overlap(p.part_type, o.part_type) {
                     continue;
                 }
-                let (bx0, by0, bx1, by1) = o.bounds();
-                // Shrink slightly so touching edges are allowed.
-                if ax0 + 2 < bx1 - 2 && ax1 - 2 > bx0 + 2 && ay0 + 2 < by1 - 2 && ay1 - 2 > by0 + 2 {
-                    // Exact polygon edge-crossing check (`src/overlap.c:edges_cross`) when both have polygons.
-                    if p.vertices.len() >= 3 && o.vertices.len() >= 3 {
-                        let mut any_cross = false;
-                        for i in 0..p.vertices.len() {
-                            let a1 = (p.pos.0 + p.vertices[i].x, p.pos.1 + p.vertices[i].y);
-                            let an = &p.vertices[(i + 1) % p.vertices.len()];
-                            let a2 = (p.pos.0 + an.x, p.pos.1 + an.y);
-                            for j in 0..o.vertices.len() {
-                                let b1 = (o.pos.0 + o.vertices[j].x, o.pos.1 + o.vertices[j].y);
-                                let bn = &o.vertices[(j + 1) % o.vertices.len()];
-                                let b2 = (o.pos.0 + bn.x, o.pos.1 + bn.y);
-                                let ea = super::trig::Edge { x1: a1.0, y1: a1.1, x2: a2.0, y2: a2.1 };
-                                let eb = super::trig::Edge { x1: b1.0, y1: b1.1, x2: b2.0, y2: b2.1 };
-                                if super::trig::intersect_edges(&ea, &eb).is_some() {
-                                    any_cross = true;
-                                    break;
-                                }
-                            }
-                            if any_cross {
-                                break;
-                            }
-                        }
-                        if any_cross {
+                if matches!(o.part_type, 8 | 10 | 76)
+                    || (o.flags2 & 0x2000) != 0
+                    || (o.flags3 & 0x5000) != 0
+                {
+                    continue;
+                }
+                let x1 = o.pos.0;
+                let y1 = o.pos.1;
+                let x2 = x1 + o.default_size.0;
+                let y2 = y1 + o.default_size.1;
+                if x1 < right && x2 > left && y1 < bottom && y2 > top {
+                    if !p.vertices.is_empty() && !o.vertices.is_empty() {
+                        if edges_cross(p, o) || contains_center(p, o) || contains_center(o, p) {
                             return true;
                         }
-                        // Also check containment of centers (`src/overlap.c:contains_center`).
-                        let (acx, acy) = p.center();
-                        let (bcx, bcy) = o.center();
-                        if (acx > bx0 + 2 && acx < bx1 - 2 && acy > by0 + 2 && acy < by1 - 2)
-                            || (bcx > ax0 + 2 && bcx < ax1 - 2 && bcy > ay0 + 2 && bcy < ay1 - 2)
-                        {
-                            return true;
-                        }
-                    } else {
-                        return true;
                     }
                 }
             }
@@ -2093,4 +2092,111 @@ impl SimWorld {
         }
         count
     }
+}
+
+/// Ported from `src/overlap.c:edges_cross`.
+fn edges_cross(a: &Part, b: &Part) -> bool {
+    let an = a.vertices.len();
+    let bn = b.vertices.len();
+    if an < 2 || bn < 2 {
+        return false;
+    }
+    let (x1, y1) = a.pos;
+    let (x2, y2) = b.pos;
+    for i in 0..an {
+        let inx = (i + 1) % an;
+        let ax = x1 + a.vertices[i].x;
+        let ay = y1 + a.vertices[i].y;
+        let ax2 = x1 + a.vertices[inx].x;
+        let ay2 = y1 + a.vertices[inx].y;
+        let ea = super::trig::Edge {
+            x1: 0,
+            y1: 0,
+            x2: ax2 - ax,
+            y2: ay2 - ay,
+        };
+        for j in 0..bn {
+            let jnx = (j + 1) % bn;
+            let bx = x2 + b.vertices[j].x;
+            let by = y2 + b.vertices[j].y;
+            let bx2 = x2 + b.vertices[jnx].x;
+            let by2 = y2 + b.vertices[jnx].y;
+            let eb = super::trig::Edge {
+                x1: bx - ax,
+                y1: by - ay,
+                x2: bx2 - ax,
+                y2: by2 - ay,
+            };
+            if let Some((hx, hy)) = super::trig::intersect_edges(&ea, &eb) {
+                if hy != ea.y2 || hx != ea.x2 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Ported from `src/overlap.c:contains_center`.
+fn contains_center(p: &Part, shape: &Part) -> bool {
+    if p.vertices.is_empty() || shape.vertices.is_empty() {
+        return false;
+    }
+    let cx = p.pos.0 + p.extent.0 / 2;
+    let cy = p.pos.1 + p.extent.1 / 2;
+    let (mut above, mut left, mut below, mut right) = (false, false, false, false);
+    let (x, y) = shape.pos;
+    let n = shape.vertices.len();
+    let mut end_x = x + shape.vertices[n - 1].x;
+    let mut end_y = y + shape.vertices[n - 1].y;
+    for v in &shape.vertices {
+        let start_x = end_x;
+        let start_y = end_y;
+        end_x = x + v.x;
+        end_y = y + v.y;
+        let crosses_x = (start_x <= cx && end_x >= cx) || (end_x <= cx && start_x >= cx);
+        let crosses_y = (start_y <= cy && end_y >= cy) || (end_y <= cy && start_y >= cy);
+        if crosses_y || crosses_x {
+            if crosses_x && !crosses_y {
+                if cy >= start_y {
+                    above = true;
+                } else {
+                    below = true;
+                }
+            }
+            if crosses_y && !crosses_x {
+                if cx >= start_x {
+                    left = true;
+                } else {
+                    right = true;
+                }
+            }
+            if crosses_y && crosses_x {
+                let dx = (start_x - end_x) as i64;
+                let dy = (start_y - end_y) as i64;
+                let cx64 = cx as i64;
+                let cy64 = cy as i64;
+                let sx64 = start_x as i64;
+                let sy64 = start_y as i64;
+                if dx != 0 {
+                    if (dy * cx64) / dx + sy64 - (dy * sx64) / dx < cy64 {
+                        above = true;
+                    } else {
+                        below = true;
+                    }
+                }
+                if dy != 0 {
+                    if (dx * cy64) / dy + sx64 - (dx * sy64) / dy < cx64 {
+                        left = true;
+                    } else {
+                        right = true;
+                    }
+                }
+            }
+        }
+        if left && right && above && below {
+            return true;
+        }
+    }
+    false
 }

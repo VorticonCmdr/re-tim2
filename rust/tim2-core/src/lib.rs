@@ -2136,7 +2136,9 @@ mod tests {
         }
         let lb_p = engine.world.part(lb).unwrap();
         assert_eq!(lb_p.span_b[0], 795, "leaky bucket must decrement span_b by 1 per tick");
-        assert_eq!(lb_p.mass, base_lb_mass + (795 >> 1), "leaky bucket mass must include span_b >> 1");
+        // DOS `_step_machine` runs `_accumulate_mass` before `_move_part` (`update_108`),
+        // so after 5 ticks (`span_b` 800 -> 795) mass reflects tick 5's pre-decrement `span_b` (796).
+        assert_eq!(lb_p.mass, base_lb_mass + (796 >> 1), "leaky bucket mass must include pre-decrement span_b >> 1");
         engine.render(&mut rgba);
         engine.world.end_run();
         engine.world.return_part_to_bin(lb);
@@ -3338,7 +3340,7 @@ mod tests {
         // 9. Leprechaun (65): bump dances 4 loops then stops (state = 0).
         engine.start_workshop();
         let lep = engine.world.spawn_created_part(65, 200, 200, Some(false));
-        let l_ball = engine.world.spawn_created_part(9, 200, 180, Some(false));
+        let l_ball = engine.world.spawn_created_part(9, 500, 180, Some(false));
         on_collide(&mut engine.world, l_ball, lep, 0, 0);
         assert_eq!(engine.world.part(lep).unwrap().state, 1);
         assert_eq!(engine.world.part(lep).unwrap().span_b[0], 4);
@@ -3911,5 +3913,110 @@ mod tests {
             engine.world.part(right_ball).map(|p| (p.pos, p.vel, p.flags2, p.flags3)),
             engine.export_ui_state_json()
         );
+    }
+
+    #[test]
+    fn test_check_overlap_allow_overlap_and_pipe_flag() {
+        use super::game::Tim2Engine;
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // Allowed overlapping creature pairs (`src/overlap.c:allow_overlap`).
+        let allowed_pairs = [(42u16, 42u16), (42, 52), (12, 42), (54, 54)];
+        for (t1, t2) in allowed_pairs {
+            engine.start_workshop();
+            let a = engine.world.spawn_created_part(t1, 200, 200, Some(false));
+            engine.world.reset_part(a, &engine.assets.part_anims);
+            let b = engine.world.spawn_created_part(t2, 204, 200, Some(false));
+            engine.world.reset_part(b, &engine.assets.part_anims);
+            assert!(
+                !engine.world.check_overlap(a),
+                "check_overlap must allow pair ({t1}, {t2})"
+            );
+            assert!(
+                !engine.world.check_overlap(b),
+                "check_overlap must allow pair ({t2}, {t1})"
+            );
+        }
+
+        // Overlapping solid bowling balls (0, 0) must collide, unless one is inside a pipe (flags3 & 0x4000).
+        engine.start_workshop();
+        let b1 = engine.world.spawn_created_part(0, 200, 200, Some(false));
+        engine.world.reset_part(b1, &engine.assets.part_anims);
+        let b2 = engine.world.spawn_created_part(0, 204, 200, Some(false));
+        engine.world.reset_part(b2, &engine.assets.part_anims);
+        assert!(
+            engine.world.check_overlap(b1),
+            "overlapping bowling balls must report overlap"
+        );
+        if let Some(p) = engine.world.part_mut(b2) {
+            p.flags3 |= 0x4000;
+        }
+        assert!(
+            !engine.world.check_overlap(b1),
+            "check_overlap must skip parts with flags3 & 0x4000 (inside pipe)"
+        );
+    }
+
+    #[test]
+    fn test_detach_rope_end_syncs_through_pulley() {
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::connect_rope;
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.start_workshop();
+
+        let balloon = engine.world.spawn_created_part(4, 200, 200, Some(false));
+        engine.world.reset_part(balloon, &engine.assets.part_anims);
+        let pulley = engine.world.spawn_created_part(7, 260, 120, Some(true));
+        engine.world.reset_part(pulley, &engine.assets.part_anims);
+        let tt = engine.world.spawn_created_part(139, 320, 200, Some(true));
+        engine.world.reset_part(tt, &engine.assets.part_anims);
+
+        let rope_id = connect_rope(&mut engine.world, 10, balloon, 0, &[pulley], tt, 1)
+            .expect("rope via pulley");
+        assert_eq!(
+            engine.world.part(tt).unwrap().ropes[1].as_ref().and_then(|r| r.first),
+            Some(balloon),
+            "teeter-totter slot 1 must initially reference balloon"
+        );
+
+        engine.world.begin_run();
+        if let Some(bp) = engine.world.part_mut(balloon) {
+            bp.state = 1;
+        }
+        engine.world.step();
+        engine.world.step();
+
+        assert!(
+            engine.world.part(balloon).unwrap().ropes[0].is_none(),
+            "popped balloon must detach its rope reference"
+        );
+        let owner_first = engine
+            .world
+            .part(rope_id)
+            .unwrap()
+            .ropes[0]
+            .as_ref()
+            .and_then(|r| r.first)
+            .expect("owner rope must still have a first endpoint");
+        assert_ne!(owner_first, balloon, "owner rope first must point to new free end");
+        assert_eq!(
+            engine.world.part(owner_first).unwrap().part_type,
+            49,
+            "new detached rope endpoint must be type 49"
+        );
+        assert_eq!(
+            engine.world.part(pulley).unwrap().ropes[1].as_ref().and_then(|r| r.first),
+            Some(owner_first),
+            "pulley ropes[1] must be synced after detach_rope_end"
+        );
+        assert_eq!(
+            engine.world.part(tt).unwrap().ropes[1].as_ref().and_then(|r| r.first),
+            Some(owner_first),
+            "teeter-totter ropes[1] must be synced across pulley after detach_rope_end"
+        );
+
+        engine.world.end_run();
     }
 }

@@ -160,6 +160,7 @@ fn detach_rope_end(
         p.ropes[0] = None;
         p.links[0] = None;
     }
+    world.sync_rope_state(owner_id);
     if replacement_type == 72 {
         super::ropes_levers::reset(world, end_id, 72);
     }
@@ -314,7 +315,6 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
             world.set_part_outline(id, 0);
         }
         109 => {
-            // Blimp (`src/behavior/type109.c:reset_109`).
             world.set_part_outline(id, 0);
         }
         138 => {
