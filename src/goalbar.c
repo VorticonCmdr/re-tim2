@@ -1,4 +1,5 @@
 /* 226E:0004. Goal strip and two-player scoreboard. */
+#include "backdrop.h"
 #include "profesor.h"
 #include "turns.h"
 
@@ -131,14 +132,13 @@ typedef char check_editor_size[sizeof(GoalEditor) == 82 ? 1 : -1];
 extern GoalEditor editor;
 extern Rect edit_damage[2];
 extern char level_goal[400];
-extern int editing_goal, state_6716, turn, level_state, mode_flag;
+extern int editing_goal, state_6716, turn, level_state;
 extern int work_page, page_base, system_font, mouse_visible, restrict_mouse;
 
 void mouse_rect(int, int, int, int);
 void hide_cursor(void);
 int show_cursor(int);
 void set_delay(int);
-void draw_alt_goal(int);
 
 #define GOAL_EDITOR (-536)
 #define OVER_GOAL(w) ((w)->bounds.x <= pointer_x && \
@@ -264,7 +264,7 @@ void paint_goal_bar(void)
 
     if (!widget_group)
         return;
-    hidden = (mode_flag ? 5100 : 5000) < level_number;
+    hidden = (backdrop_active ? 5100 : 5000) < level_number;
     if (hidden != bar_hidden) {
         bar_hidden = hidden;
         if (!level_dirty && bar_hidden) {
@@ -296,8 +296,8 @@ void paint_goal_bar(void)
     port_left = 0;
     port_right = screen_width - 1;
     draw_page = game_page;
-    if (mode_flag)
-        draw_alt_goal(0);
+    if (backdrop_active)
+        draw_backdrop(0);
     else {
         for (w = reversed; w; w = w->sibling)
             if (widget_types[w->type].draw)

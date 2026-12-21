@@ -2467,6 +2467,55 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 71)
                 linked[start+offset] ^= 1
 
+    def test_backdrop_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(72, CODE)
+        self.assertEqual(check_segment(self.image, linked, 72), (47, 0))
+        self.assertEqual(check_overlay(self.image, linked, 72), (512, 6, 4))
+        base = word(linked, 8) * 16
+        stub = base + 0x45a30
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (94560, 512, 12, 3))
+        self.assertEqual([word(linked, stub+34+5*i) for i in range(count)], [0x6c, 0x49, 0])
+        self.assertEqual(self.map_entries(72), {
+            0: 'OPEN_BACKDROP', 0x49: 'CLOSE_BACKDROP', 0x6c: 'DRAW_BACKDROP'})
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        fixups = unpack_from('<6H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[72].fixups)
+        self.assertEqual([unpack_from('<BHH', linked, start+p-3) for p in fixups], [
+            (0x9a, 0x154, 16*8), (0x9a, 0x154, 16*8), (0x9a, 0xac9, 16*8),
+            (0x9a, 0x8e3, 16*8), (0x9a, 0xf43, 22*8), (0x9a, 0x82a, 16*8)])
+        # The goal bar passes zero for the lower display, the dialog passes one.
+        self.assertEqual(unpack_from('<BBBHH', linked, base+0x28369-self.image.header),
+                         (0x6a, 0, 0x9a, 0x20, 0x45a3))
+        self.assertEqual(unpack_from('<BBBHH', linked, payload+0x29d0+0xd18),
+                         (0x6a, 1, 0x9a, 0x20, 72*8))
+        for site, slot in [(0xaa, 0x2a), (0xf8, 0x25)]:
+            self.assertEqual(unpack_from('<BHH', linked, payload+0x4f90+site),
+                             (0x9a, slot, 72*8))
+
+    def test_backdrop_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'backdrop data',
+                                             0x4ebbc, 0x4ebc0), (4, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(unpack_from('<HH', linked, ds+0x3a6c), (0, 0))
+        names = self.map_entries(83)
+        self.assertEqual([names[p] for p in (0x4b8, 0x3a6c, 0x3a6e, 0x7c0c)],
+                         ['BACKDROP_ACTIVE', 'BACKDROP_BITMAP', 'BACKDROP_FRAME', 'BACKDROP_WIDGET'])
+
+    def test_backdrop_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 94560
+        for region, offset in [('code', 0), ('code', 0x49), ('code', 0x6c),
+                               ('code', 511), ('fixups', 512), ('padding', 527)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 72 ' + region):
+                    check_overlay(self.image, linked, 72)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2576,6 +2625,7 @@ class LayoutTests(unittest.TestCase):
             (69, '4592', 0x4ad20, 0x4ad6c),
             (70, '4597', 0x4ad70, 0x4adfd),
             (71, '45A0', 0x4ae00, 0x4ae29),
+            (72, '45A3', 0x4ae30, 0x4ae5e),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):

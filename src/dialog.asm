@@ -11,7 +11,7 @@ extrn _adjust_widgets:far
 extrn _caret_bounds:far
 extrn _cursor_mode:far
 extrn _dispatch_events:far
-extrn _draw_alt_goal:far
+extrn _draw_backdrop:far
 extrn _draw_caret:far
 extrn _draw_edit:far
 extrn _draw_field:far
@@ -123,7 +123,7 @@ BOX_SKIP                 equ 196h
 ; DS offsets
 _idle_ticks              equ 49ah
 _mode                    equ 4b4h
-_mode_flag               equ 4b8h
+_backdrop_active         equ 4b8h
 _level_number            equ 30d4h
 dialog_delay             equ 31e6h
 font_names               equ 31e8h
@@ -1458,7 +1458,7 @@ _paint_control proc far
     jz L0bbe
     jmp near ptr L0fc4
 L0bbe:
-    cmp word ptr ds:[_mode_flag],0
+    cmp word ptr ds:[_backdrop_active],0
     jz L0bdd
     les bx,dword ptr [bp+6]
     cmp word ptr es:[bx+W_GROUP],1388h
@@ -1587,7 +1587,7 @@ L0d0e:
     jmp near ptr draw_control_panel
 L0d18:
     push 1
-    call _draw_alt_goal
+    call _draw_backdrop
     add sp,2
     jmp near ptr draw_control_panel
 L0d25:

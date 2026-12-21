@@ -27,7 +27,7 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
-4584, 458F, 4592, 4597 and 45A0 add `-Y` for overlay callbacks.
+4584, 458F, 4592, 4597, 45A0 and 45A3 add `-Y` for overlay callbacks.
 The parts bin, file dialog, music box, hint editor, player progress
 and level modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -43,7 +43,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 71 it checks the
+and the frame data in DGROUP. For overlays 49 through 72 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -180,12 +180,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/level.c (overlay 69) | 67850–68C22 | 17 | 5,075 |
 | src/tools.c (overlay 70) | 68D80–6ACAC | 22 | 7,981 |
 | src/intro.c (overlay 71) | 6AE20–6B313 | 2 | 1,268 |
-| **Game code segments, including tables** | | **1,146** | **269,299** |
+| src/backdrop.c (overlay 72) | 6B3B0–6B5AF | 3 | 512 |
+| **Game code segments, including tables** | | **1,149** | **269,811** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **277,488** |
+| **Code segments including overlay and string runtimes** | | | **278,000** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -269,6 +270,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 71 resident stub and entry table | 4AE00–4AE29 | | 42 |
 | Overlay 71 ordered fixups | 6B314–6B3A1 | | 142 |
 | Overlay 71 alignment padding | 6B3A2–6B3AF | | 14 |
+| Overlay 72 resident stub and entry table | 4AE30–4AE5E | | 47 |
+| Overlay 72 ordered fixups | 6B5B0–6B5BB | | 12 |
+| Overlay 72 alignment padding | 6B5BC–6B5BF | | 4 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -295,6 +299,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/partload.c animation and property filenames and chunk identifiers | 4EB1E–4EB3D | | 32 |
 | src/level.c file modes, text resource name and alignment | 4EB3E–4EB55 | | 24 |
 | src/intro.c palette, screen and animation filenames and alignment | 4EB56–4EBBB | | 102 |
+| src/backdrop.c bitmap handle and frame | 4EBBC–4EBBF | | 4 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -313,7 +318,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,695 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,701 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1251,8 +1256,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 94,560 bytes of payload for overlays
-49 through 71. Overlays 72 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 95,088 bytes of payload for overlays
+49 through 72. Overlays 73 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2439,6 +2444,41 @@ with rebuilt [frame lookup routines](src/anim.c) and simulated video,
 audio and input services. It checked all 73 Sierra frame copies,
 including 22 clipped rectangles, and 417 title frame draws. It also
 verified palette and volume changes, early exits and input release.
+
+### Segment 45A3 is complete
+
+FBOV row 72 describes a 47-byte resident stub at 45A3:0000–002E.
+All three routines in [backdrop.c](src/backdrop.c) match entirely
+from C with `bcc -c -mm -2 -O -G -Z -Y`. TLINK links the object unchanged.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 002A | `open_backdrop` |
+| 0049 | 0025 | `close_backdrop` |
+| 006C | 0020 | `draw_backdrop` |
+
+The [main menu](src/menu.c) uses frame 4 of `MAINBUTN.BMP` with
+widget 16001. The bitmap handle and frame at DS:3A6C and DS:3A6E
+start at zero. While the backdrop is active, opening it again keeps
+both values and updates the widget pointer at DS:7C0C. Closing it
+releases the bitmap and clears the active flag at DS:04B8.
+
+The [dialog painter](src/dialog.asm) starts the tile grid at (−16, −23).
+It skips tiles covered by the widget, except those aligned with its
+left or top edge. The [goal bar](src/goalbar.c) uses the same horizontal
+offset and computes its first row from the screen and tile heights.
+Both paths clip to the selected display area and restore the caller's
+viewport and drawing page.
+
+The 528-byte payload at 6B3B0–6B5BF contains 512 code bytes, six
+ordered far-call fixups and four padding bytes. Its SHA-256 is
+`d53e313bab381118354ad349e824e735f070468e9998ba1cf48fc494e11c0b58`.
+
+An isolated DOSBox-X probe used the installed menu bounds and 96×80
+tile dimensions with simulated bitmap and widget services. All 114
+draw calls matched independently calculated positions and clipping
+rectangles. The probe also checked bitmap reuse, missing frames, cleanup
+and restoration of the drawing state.
 
 ### Extending the build
 

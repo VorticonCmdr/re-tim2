@@ -1,4 +1,5 @@
 /* Overlay 53. Parts bin, run controls and two-player round transitions. */
+#include "backdrop.h"
 #include "level.h"
 #include "progress.h"
 #include "partbin.h"
@@ -15,7 +16,7 @@
 
 extern int far inventory_order[];
 extern InventorySlot far inventory_slots[];
-extern int field_right, state_6716, mode_flag, bin_color, bin_mode;
+extern int field_right, state_6716, bin_color, bin_mode;
 extern int bin_count, bin_group, bin_space, bin_page, bin_height, panel_height;
 extern int icon_banks[10], small_font, bitmap_flags, pick_background;
 extern unsigned char text_mode, text_color;
@@ -529,7 +530,7 @@ void draw_bin(WidgetPtr w)
     char label[6];
     register int n, x;
 
-    if (mode_flag) return;
+    if (backdrop_active) return;
     port_enabled = 1;
     text_mode = 1;
     text_color = bin_text;

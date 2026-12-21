@@ -1,4 +1,5 @@
 /* Overlay 52. Main menu and the description below its buttons. */
+#include "backdrop.h"
 #include "intro.h"
 #include "level.h"
 #include "progress.h"
@@ -35,8 +36,6 @@ int setup_match(void);
 int far_number(Text);
 unsigned far_length(const char far *);
 void draw_text_box(Box);
-void ov72_2a(int, char *, int);
-void ov72_25(void);
 void ov73_39(void);
 void ov75_2f(void);
 void ov76_2a(void);
@@ -71,7 +70,7 @@ void show_menu(void)
         bind_widget(MENU_GROUP, menu_background, 0);
         menu_description = 0;
         two_player = 0;
-        ov72_2a(16001, "MAINBUTN.BMP", 4);
+        open_backdrop(16001, "MAINBUTN.BMP", 4);
         close_goal_bar();
         init_goal_bar();
         recycle_regions();
@@ -81,7 +80,7 @@ void show_menu(void)
         run_dialog(&menu_result, menu_event, level_number);
         idle_exit = 0;
         unload_interface(0, level_number);
-        ov72_25();
+        close_backdrop();
         close_goal_bar();
         init_goal_bar();
         wait_release();

@@ -282,6 +282,8 @@ def check(work, image):
         ('tools stub', 0x4ad70, 0x4adfe),
         ('intro stub', 0x4ae00, 0x4ae2a),
         ('intro data', 0x4eb56, 0x4ebbc),
+        ('backdrop stub', 0x4ae30, 0x4ae5f),
+        ('backdrop data', 0x4ebbc, 0x4ebc0),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

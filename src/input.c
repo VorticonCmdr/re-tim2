@@ -1,9 +1,10 @@
 /* 1562:0002. Input state and the M/S sound shortcuts. */
+#include "backdrop.h"
 #include "sound.h"
 #include "field.h"
 
 extern int mouse_x, mouse_y;
-extern int input_active, input_seen, restrict_mouse, mode_flag;
+extern int input_active, input_seen, restrict_mouse;
 extern volatile int cursor_ticks;
 extern WidgetPtr capture;
 
@@ -22,7 +23,7 @@ void poll_input(void)
     }
     if (input_active)
         input_seen = 1;
-    if (restrict_mouse && (mode != 3 || mode_flag) &&
+    if (restrict_mouse && (mode != 3 || backdrop_active) &&
         (action == 0x2000 || tool == 9 || !edit_goal(0)))
         pointer_y = screen_height;
     if ((modal_a || modal_b) && ((buttons | other_buttons) & 2)) {
