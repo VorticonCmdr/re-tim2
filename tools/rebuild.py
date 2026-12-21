@@ -1,4 +1,4 @@
-"""Rebuild TIM2.EXE from source and check its known SHA-256."""
+"""Build TIM2.EXE from source, optionally verifying an exact match to the original."""
 import argparse
 import os
 from pathlib import Path
@@ -355,12 +355,14 @@ def check(work, image):
 
 
 def verify_build(work, reference=None):
-    # Image validates the pinned SHA-256 before parsing the directory.
-    # With a reference, check() also diagnoses differences down to the object.
-    image = Image(reference if reference is not None else work / 'TIM2.EXE')
+    if reference is None:
+        # Modified builds can change segment sizes and overlay offsets.
+        fbov_directory((work / 'TIM2.EXE').read_bytes())
+        return
+    image = Image(reference)
     check_layout(image)
-    if reference is not None:
-        check(work, image)
+    check(work, image)
+    print(f'TIM2.EXE verified SHA-256 {SHA256}')
 
 
 def main():
@@ -370,7 +372,7 @@ def main():
     parser.add_argument('--tasm', type=Path, default=os.getenv('TASM', ROOT / 'build' / 'TASM.EXE'),
                         help='DOS Turbo Assembler (default: TASM or build/TASM.EXE)')
     parser.add_argument('--verify', nargs='?', type=Path, const=TARGET, metavar='EXE',
-                        help='after linking, compare against an original EXE (default: game/TIM2.EXE)')
+                        help='require a byte-identical match to the original (default: game/TIM2.EXE)')
     args = parser.parse_args()
     if args.verify is not None and not args.verify.is_file():
         parser.error(f'Missing reference {args.verify}. Omit --verify to build without it.')
@@ -392,12 +394,15 @@ def main():
                 print(text)
         if not (work / 'TIM2.EXE').exists():
             raise SystemExit('Compile or link failed')
-        verify_build(work, args.verify)
+        try:
+            verify_build(work, args.verify)
+        except ValueError as error:
+            raise SystemExit(f'Build check failed: {error}') from error
         output = ROOT / 'build'
         output.mkdir(exist_ok=True)
         for name in ['TIM2.EXE', 'TIM2.MAP']:
             shutil.copyfile(work / name, output / name)
-        print(f'TIM2.EXE verified SHA-256 {SHA256}')
+        print('Built build/TIM2.EXE and build/TIM2.MAP')
 
 
 if __name__ == '__main__':

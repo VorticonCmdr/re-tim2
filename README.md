@@ -1,6 +1,6 @@
 # The Incredible Machine 2 — DOS reconstruction
 
-The Borland C++ 4.0 rebuild matches all 457,168 bytes of the installed
+The unmodified Borland C++ 4.0 rebuild matches all 457,168 bytes of the installed
 `game/TIM2.EXE`. Both files have SHA-256
 `028237bc6cd24026b9ea61c08b451992fce30ee82e157ecf90be4ed02bf5a071`.
 The copy on the local CD differs in 35 bytes at file offsets
@@ -17,10 +17,10 @@ or place a copy or symlink at `build/TASM.EXE`. The tools, disks and game
 stay local.
 Set `DOSBOX_X` to the emulator executable if `dosbox-x` is outside PATH.
 
-The standalone build works without `game/`. It generates the link order
-and segment classes from [layout.py](tools/layout.py), then checks the
-linked executable against the SHA-256 above and validates its FBOV
-directory against the source intervals. A successful build writes
+Use the default build for modified sources. It works without `game/` and
+allows the executable's size, layout and SHA-256 to change. It generates
+the link order and segment classes from [layout.py](tools/layout.py) and
+checks the FBOV trailer and directory bounds before writing
 `build/TIM2.EXE` and `build/TIM2.MAP`.
 
 ```sh
@@ -28,10 +28,12 @@ python3 -B tools/rebuild.py
 python3 -B tools/test_rebuild.py StandaloneBuildTests
 ```
 
-For detailed verification, `--verify` compares the freshly linked result
-with `game/TIM2.EXE` before publishing it. Use `--verify /path/to/TIM2.EXE`
-to supply the same reference elsewhere. The full regression suite and
-address listings below use the installed copy in `game/`.
+Use `--verify` to require a byte-identical rebuild. It checks the SHA-256
+of `game/TIM2.EXE` against the known original and compares the freshly
+linked result with it. A mismatch leaves the previous build outputs in
+place. Use `--verify /path/to/TIM2.EXE` to supply the same reference
+elsewhere. The full regression suite and address listings below assume
+unmodified sources and the installed copy in `game/`.
 
 ```sh
 python3 -B tools/rebuild.py --verify
@@ -3204,6 +3206,6 @@ compilation units. Preserve the order of their initialized data before
 the part tables.
 
 For resident code, UNITS in tools/layout.py lists contiguous file
-intervals. The post-link layout check rejects missing or overlapping contributions.
+intervals. With `--verify`, the layout check rejects missing or overlapping contributions.
 Fragments sharing a code segment are compiled under a common DOS source
 filename. Keep initialized data in DGROUP order when splitting a module.

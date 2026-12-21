@@ -16,20 +16,25 @@ class StandaloneBuildTests(unittest.TestCase):
     def test_build_without_reference(self):
         verify_build(ROOT / 'build')
 
-    def test_corrupt_output_without_reference(self):
+    def test_modified_output_without_reference(self):
         data = bytearray((ROOT / 'build' / 'TIM2.EXE').read_bytes())
-        data[-1] ^= 1
+        data[word(data, 8) * 16] ^= 1
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            (work / 'TIM2.EXE').write_bytes(data)
+            modified = work / 'TIM2.EXE'
+            modified.write_bytes(data)
+            verify_build(work)
+            # A modified build cannot be passed off as the original reference.
             with self.assertRaisesRegex(ValueError, 'SHA-256'):
-                verify_build(work)
+                verify_build(work, modified)
 
-    def test_far_data_class(self):
-        image = Image(ROOT / 'build' / 'TIM2.EXE')
-        image.segments[31] = image.segments[31]._replace(flags=1)
-        with self.assertRaisesRegex(ValueError, 'segment class'):
-            check_layout(image)
+    def test_truncated_overlay_without_reference(self):
+        data = (ROOT / 'build' / 'TIM2.EXE').read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / 'TIM2.EXE').write_bytes(data[:-1])
+            with self.assertRaisesRegex(ValueError, 'FBOV'):
+                verify_build(work)
 
 
 class LayoutTests(unittest.TestCase):
@@ -41,6 +46,12 @@ class LayoutTests(unittest.TestCase):
 
     def test_complete_executable(self):
         self.assertEqual(self.linked, self.image.data)
+
+    def test_far_data_class(self):
+        image = Image()
+        image.segments[31] = image.segments[31]._replace(flags=1)
+        with self.assertRaisesRegex(ValueError, 'segment class'):
+            check_layout(image)
 
     def test_directory(self):
         image = self.image
