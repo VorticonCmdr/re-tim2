@@ -43,7 +43,7 @@ Of the **222** game/engine modules (excluding DOS platform layers): **165** are 
 - [x] `src/font.c` — rust/tim2-core/src/res/font.rs (`FontAsset::from_bytes`, `measure_text`) — Functions: `load_font`, `free_font`, `select_font`, `evict_font`, `font_height`
 - [x] `src/frload.c` — rust/tim2-core/src/res/bitmap.rs (`decode_scn_frame`) — Functions: `set_format`, `free_frames`, `count_frames`, `draw_bitmap`, `draw_tile`
 - [x] `src/init.c` — rust/tim2-core/src/game/assets.rs (`AssetCache::load`) — Functions: `init_game`, `cleanup_game`
-- [~] `src/keymap.c` — rust/tim2-web/src/lib.rs (`key_map` hardcoded; DOS `.KBD` translation table not loaded) — Functions: `load_keymap`, `free_keymap`, `translate_key`
+- [x] `src/keymap.c` — rust/tim2-core/src/game/help_ui.rs (`KeymapTable`: `load_keymap`, `free_keymap`, `translate_key`) — Functions: `load_keymap`, `free_keymap`, `translate_key`
 - [x] `src/language.c` — rust/tim2-core/src/game/profiles.rs (in-game language selector) + `web/main.ts` (`__tim2SwitchLanguage`) — Functions: `config_step`, `save_language`, `change_language`, `list_languages`
 - [~] `src/loop.c` — rust/tim2-core/src/game/engine.rs (`tick`, `on_key`, `on_mouse_*`) — event loop ported; DOS `update_turn` integrated — Functions: `setup_playfield`, `game_loop`, `update_turn`
 - [x] `src/main.c` — rust/tim2-web/src/lib.rs (`start_game`) — Functions: `main`
@@ -255,7 +255,7 @@ public decode_bytes`
 - [x] `src/goalbar.c` — rust/tim2-core/src/game/engine.rs (Bottom Goal Bar + live Head-to-Head scoreboard/clock/END TURN) — Functions: `init_goal_bar`, `close_goal_bar`, `draw_goal_widget`, `update_digit`, `update_scoreboard`, `set_player_banner`, `refresh_turn_clock`, `edit_goal`, `paint_goal_bar`
 - [x] `src/gravity.c` — rust/tim2-core/src/game/engine.rs (Environment dialog: Gravity 0..512, Air 0..128 locked in Puzzle Mode, BG color 1..15) — Functions: `show_gravity_box`, `gravity_event`, `gravity_slider`, `draw_swatch`
 - [x] `src/head2hed.c` — rust/tim2-core/src/game/head2hed.rs (Setup, names, odd match length 1..9, 10..90s timers, turn quotas, Round/Match Win modals) — Functions: `setup_match`, `match_event`, `setup_digit`, `refresh_setup`, `show_match_result`
-- [ ] `src/help.c` — Not ported — context-sensitive Help dialog (`HELP.RES`) & interactive tutorial step tracking — Functions: `reset_tutorial`, `mark_tutorial_step`, `show_help`, `help_event`, `setup_help`, `pick_help_topic`, `set_help_topic`, `find_help_topic`, `check_help_target`, `tutorial_text`, `count_help_parts`, `save_tutorial`
+- [x] `src/help.c` — rust/tim2-core/src/game/help_ui.rs (`HelpState`, `open_help`, `render_help_modal`, `HELP.RES`, `F1`) — Functions: `reset_tutorial`, `mark_tutorial_step`, `show_help`, `help_event`, `setup_help`, `pick_help_topic`, `set_help_topic`, `find_help_topic`, `check_help_target`, `tutorial_text`, `count_help_parts`, `save_tutorial`
 - [~] `src/hintbox.c` — rust/tim2-core/src/game/editor.rs (`HintLockDialog`, up to 8 hints + markers) — Professor Tim voice replay on hints not ported — Functions: `read_hints`, `register_hint`, `write_hints`, `clear_hints`, `add_hint`, `delete_hint`, `draw_hint_handles`, `show_hint_box`, `confirm_delete_hint`, `hint_event`, `hint_handle`, `hint_input`, `save_hint`, `count_hints`, `show_hints`, `hide_hints`, `hints_visible`, `move_hint`, `hint_voice_event`
 - [x] `src/htlock.c` — rust/tim2-core/src/game/editor.rs (`HintLockDialog` Lock All / Unlock All) — Functions: `show_hint_lock_box`, `hint_lock_event`
 - [ ] `src/ilbm.c` — Not ported — saving playfield screenshots as Amiga/DOS `.ILBM`/`.LBM` — Functions: `save_ilbm`, `ilbm_header`, `ilbm_palette`, `ilbm_body`, `iff_long`, `iff_word`, `iff_byte`, `iff_write`
@@ -276,15 +276,15 @@ public decode_bytes`
 - [ ] `src/snapshot.c` — Not ported — numbered screenshot trigger — Functions: `snapshot`
 - [x] `src/solve.c` — rust/tim2-core/src/game/editor.rs (`GoalEditor` + area picker + live animated goal preview) — Functions: `edit_goals`, `solve_event`, `change_goal`, `add_goal`, `remove_goal`, `clear_goals`, `read_goals`, `write_goals`, `select_area`, `setup_goals`, `update_goal_controls`, `draw_goal_label`, `has_goals`, `preview_event`, `draw_goal_preview`, `can_explode`, `setup_goal_preview`, `goal_frame`, `remap_goal`, `find_goal_column`, `override_frame`, `set_advanced_goals`, `advanced_goals`
 - [x] `src/solved.c` — rust/tim2-core/src/game/engine.rs (Puzzle Solved banner with Next / Replay & SFX `3617`) — Functions: `show_puzzle_solved`, `solved_event`
-- [~] `src/tools.c` — rust/tim2-core/src/game/engine.rs & `world.rs` — move/flip/rotate/resize/lock/z-order/belt/rope ported; `duplicate_part` hotkey not yet wired — Functions: `reset_tools`, `handle_tools`, `preview_outside`, `drag_selection`, `drag_belt`, `drag_rope`, `drag_part`, `drag_keys`, `start_drag`, `remove_current_part`, `flip_horizontal`, `flip_vertical`, `rotate_part`, `resize_selection`, `resize_left`, `resize_right`, `resize_top`, `resize_bottom`, `can_edit_part`, `remember_turn_edit`, `finish_turn_edit`, `duplicate_part`
-- [ ] `src/tooltip.c` — Not ported — delayed hover tooltips on playfield/panel widgets — Functions: `load_tooltips`, `release_tooltips`, `update_tooltip`, `draw_tooltip`, `reset_tooltip`, `show_tooltips`
+- [x] `src/tools.c` — rust/tim2-core/src/game/engine.rs & `help_ui.rs` (`duplicate_selected_part`, `KeyD`) — Functions: `reset_tools`, `handle_tools`, `preview_outside`, `drag_selection`, `drag_belt`, `drag_rope`, `drag_part`, `drag_keys`, `start_drag`, `remove_current_part`, `flip_horizontal`, `flip_vertical`, `rotate_part`, `resize_selection`, `resize_left`, `resize_right`, `resize_top`, `resize_bottom`, `can_edit_part`, `remember_turn_edit`, `finish_turn_edit`, `duplicate_part`
+- [x] `src/tooltip.c` — rust/tim2-core/src/game/help_ui.rs (`TooltipState`, `current_tooltip_text`, `render_tooltip`) — Functions: `load_tooltips`, `release_tooltips`, `update_tooltip`, `draw_tooltip`, `reset_tooltip`, `show_tooltips`
 - [~] `src/tour.c` — rust/tim2-core/src/game/tour.rs (`TOUR.ITF`, `SIGN_IN.BMP`, 6 interactive live-demo tours) — uses scripted demos rather than raw `TOUR1..6.REC` replay — Functions: `show_tour`, `tour_event`, `tour_input`, `draw_tour`
 - [x] `src/userpref.c` — rust/tim2-core/src/game/profiles.rs (`PreferencesState`, `render_preferences`, `handle_preferences_click`) — Functions: `show_preferences`, `open_preferences`, `preference_event`
 
 ## 7. UI Widget & Event Toolkit
 *Files: 15 — `[x]` 7 | `[~]` 7 | `[ ]` 1 | `[-]` 0*
 
-- [ ] `src/actions.c` — Not ported — Tab-order keyboard focus navigation across dialog widgets — Functions: `widget_order`, `clear_order`, `move_focus`, `focus_default`, `cancel_widget`, `in_tab_order`
+- [x] `src/actions.c` — rust/tim2-core/src/game/help_ui.rs (`FocusOrder`, `Tab` cycling in dialogs) — Functions: `widget_order`, `clear_order`, `move_focus`, `focus_default`, `cancel_widget`, `in_tab_order`
 - [~] `src/adjust.c` — Fixed 640x480 layout; dynamic widget repositioning not needed — Functions: `adjust_widgets`
 - [~] `src/buttons.c` — Hitboxes & bevel buttons in `engine.rs` (custom widget framework replaced) — Functions: `bind_widget`, `custom_event`, `draw_custom`, `init_button`, `button_event_handler`
 - [~] `src/classes.c` — Replaced by Rust enums & structs

@@ -1,6 +1,7 @@
 use super::assets::AssetCache;
 use super::editor::{CustomLevelEntry, EditModal};
 use super::head2hed::{HeadToHeadState, H2H_TICKS_PER_SEC};
+use super::help_ui::{FocusOrder, HelpState, KeymapTable, TooltipState};
 use super::musicbox::MusicBoxState;
 use super::profiles::{BinSolvedModal, PreferencesState, SignInState};
 use super::tour::TourPlayback;
@@ -68,6 +69,10 @@ pub enum KeyAction {
     NextPuzzle,
     PrevPuzzle,
     Rewind,
+    Duplicate,
+    Help,
+    Music,
+    Tab,
     Left,
     Right,
     Up,
@@ -133,6 +138,10 @@ pub struct Tim2Engine {
     pub puzzle_splash_ticks: u32,
     pub profiles_dirty: bool,
     pub pending_language: Option<String>,
+    pub help_state: HelpState,
+    pub tooltip: TooltipState,
+    pub focus: FocusOrder,
+    pub keymap: KeymapTable,
     drag: DragMode,
     hovered_menu_id: Option<u16>,
     pub(crate) sound_queue: Vec<SoundEvent>,
@@ -186,6 +195,10 @@ impl Tim2Engine {
             puzzle_splash_ticks: 0,
             profiles_dirty: false,
             pending_language: None,
+            help_state: HelpState::default(),
+            tooltip: TooltipState::default(),
+            focus: FocusOrder::default(),
+            keymap: KeymapTable::default(),
             drag: DragMode::None,
             hovered_menu_id: None,
             sound_queue: Vec::new(),
@@ -534,6 +547,9 @@ impl Tim2Engine {
                 self.fb.palette = self.assets.game_palette.clone();
             }
             ScreenMode::MainMenu => {
+                if self.handle_help_click(self.mouse_x, self.mouse_y) {
+                    return;
+                }
                 if let Some(id) = self.hit_test_menu(self.mouse_x, self.mouse_y) {
                     self.handle_menu_click(id);
                 }
@@ -722,6 +738,10 @@ impl Tim2Engine {
             ScreenMode::MainMenu => {
                 if matches!(action, KeyAction::Enter | KeyAction::Space) {
                     let _ = self.load_puzzle(self.current_puzzle, true);
+                } else if matches!(action, KeyAction::Help) {
+                    self.open_help(Some(16008));
+                } else if matches!(action, KeyAction::Music) {
+                    self.open_music_box();
                 }
             }
             ScreenMode::PuzzlePicker | ScreenMode::Credits => {
@@ -737,6 +757,8 @@ impl Tim2Engine {
                     self.fb.palette = self.assets.game_palette.clone();
                 } else if matches!(action, KeyAction::Enter) {
                     self.start_h2h_match();
+                } else if matches!(action, KeyAction::Tab) {
+                    self.h2h.editing_name = (self.h2h.editing_name + 1) % 3;
                 }
             }
             ScreenMode::GuidedTour | ScreenMode::SignIn | ScreenMode::Preferences => {
@@ -747,7 +769,9 @@ impl Tim2Engine {
             }
             ScreenMode::Playfield => match action {
                 KeyAction::Escape => {
-                    if self.tour.is_some() {
+                    if self.help_state.open {
+                        self.help_state.open = false;
+                    } else if self.tour.is_some() {
                         self.exit_tour();
                     } else if self.music_box.open {
                         self.music_box.open = false;
@@ -867,6 +891,28 @@ impl Tim2Engine {
                         self.sound_queue.push(SoundEvent::PlaySfx(3608));
                     }
                 }
+                KeyAction::Duplicate => {
+                    self.duplicate_selected_part();
+                }
+                KeyAction::Help => {
+                    self.open_help(Some(10006));
+                }
+                KeyAction::Music => {
+                    self.open_music_box();
+                }
+                KeyAction::Tab => {
+                    match &mut self.edit_modal {
+                        EditModal::FileDialog { focus_field, .. } => {
+                            *focus_field = (*focus_field + 1) % 3;
+                        }
+                        EditModal::GoalEditor { editing_text, .. } => {
+                            *editing_text = (*editing_text + 1) % 3;
+                        }
+                        _ => {
+                            self.focus.move_focus(true);
+                        }
+                    }
+                }
                 KeyAction::Left => self.origin_x = (self.origin_x - 24).max(-100),
                 KeyAction::Right => self.origin_x = (self.origin_x + 24).min(320),
                 KeyAction::Up => self.origin_y = (self.origin_y - 24).max(-60),
@@ -899,6 +945,8 @@ impl Tim2Engine {
                 if self.puzzle_splash_ticks > 0 {
                     self.puzzle_splash_ticks -= 1;
                 }
+                let tip = self.current_tooltip_text();
+                self.tooltip.update(tip);
                 self.tick_tour();
                 if self.h2h.active && self.h2h.turn_banner_ticks > 0 {
                     self.h2h.turn_banner_ticks -= 1;
@@ -1002,7 +1050,7 @@ impl Tim2Engine {
                 self.credits_scroll = 0;
             }
             16008 => {
-                self.status_message = "Space: Run/Stop | R: Reset | Z: Rewind | H: Hints | F: Flip | Del: Remove".into();
+                self.open_help(Some(16008));
             }
             16018 => {
                 // Preferences dialog (`src/userpref.c`).
@@ -1082,6 +1130,10 @@ impl Tim2Engine {
 
         // Music & Sound Box overlay (`musicbox.c`).
         if self.handle_music_box_click(x, y) {
+            return;
+        }
+        // Context-Sensitive Help overlay (`help.c`).
+        if self.handle_help_click(x, y) {
             return;
         }
 
@@ -1645,6 +1697,13 @@ impl Tim2Engine {
             ScreenMode::Preferences => self.render_preferences(),
             ScreenMode::Playfield => self.render_playfield(),
         }
+
+        // MainMenu help modal if opened from MainMenu `?`.
+        if self.help_state.open && self.mode != ScreenMode::Playfield {
+            self.render_help_modal();
+        }
+        // Hover tooltip pill (`src/tooltip.c`).
+        self.render_tooltip();
 
         // Software cursor matching original TIM2 look.
         self.draw_cursor();
@@ -2394,6 +2453,11 @@ impl Tim2Engine {
 
         // Music & Sound Box modal (`musicbox.c`).
         self.render_music_box();
+
+        // Context-Sensitive Help modal (`help.c`).
+        if self.help_state.open {
+            self.render_help_modal();
+        }
 
         // Head-to-Head round / match victory modal.
         if self.h2h.active && self.h2h.round_modal.is_some() {

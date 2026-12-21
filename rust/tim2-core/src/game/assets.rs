@@ -44,6 +44,7 @@ pub struct AssetCache {
     pub music_tracks: Vec<(i32, String)>,
     pub sound_names: Vec<(i32, String)>,
     pub binsolve_lines: Vec<String>,
+    pub help_entries: Vec<(u32, String)>,
 }
 
 impl AssetCache {
@@ -244,6 +245,13 @@ impl AssetCache {
             .get("BINSOLVE.RES")
             .map(parse_res_lines)
             .unwrap_or_default();
+        let mut help_entries: Vec<(u32, String)> = archive
+            .get("HELP.RES")
+            .map(parse_res_id_map)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        help_entries.sort_by_key(|(id, _)| *id);
 
         Ok(Self {
             archive,
@@ -272,6 +280,7 @@ impl AssetCache {
             music_tracks,
             sound_names,
             binsolve_lines,
+            help_entries,
         })
     }
 
