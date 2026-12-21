@@ -181,6 +181,34 @@ impl Framebuffer {
         self.draw_rect_outline(x, y, w, h, c1);
     }
 
+    /// Animated marching-ants selection border matching `src/handles.c:draw_border`.
+    pub fn draw_marching_border(&mut self, x: i32, y: i32, w: i32, h: i32, phase: i32, style: i32) {
+        if w <= 1 || h <= 1 {
+            return;
+        }
+        let (c1, c2) = match style {
+            0 => (15, 0),
+            1 => (14, 6),
+            2 => (12, 4),
+            _ => (11, 9),
+        };
+        let p = phase & 3;
+        let x2 = x + w - 1;
+        let y2 = y + h - 1;
+        for px in x..=x2 {
+            let on = ((px + p) & 3) < 2;
+            self.put_pixel(px, y, if on { c1 } else { c2 });
+            let on_b = ((px - p) & 3) < 2;
+            self.put_pixel(px, y2, if on_b { c1 } else { c2 });
+        }
+        for py in y..=y2 {
+            let on = ((py - p) & 3) < 2;
+            self.put_pixel(x, py, if on { c1 } else { c2 });
+            let on_r = ((py + p) & 3) < 2;
+            self.put_pixel(x2, py, if on_r { c1 } else { c2 });
+        }
+    }
+
     /// Bresenham line drawing.
     pub fn video_line(&mut self, mut x0: i32, mut y0: i32, x1: i32, y1: i32, color: u8) {
         let dx = (x1 - x0).abs();

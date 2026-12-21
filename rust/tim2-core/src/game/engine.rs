@@ -64,6 +64,7 @@ pub enum KeyAction {
     Delete,
     NextPuzzle,
     PrevPuzzle,
+    Rewind,
     Left,
     Right,
     Up,
@@ -822,6 +823,12 @@ impl Tim2Engine {
                 KeyAction::PrevPuzzle => {
                     let prev = (self.current_puzzle + TOTAL_PUZZLES - 1) % TOTAL_PUZZLES;
                     let _ = self.load_puzzle(prev, true);
+                }
+                KeyAction::Rewind => {
+                    if self.world.rewind_steps(6) {
+                        self.show_solved_banner = false;
+                        self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                    }
                 }
                 KeyAction::Left => self.origin_x = (self.origin_x - 24).max(-100),
                 KeyAction::Right => self.origin_x = (self.origin_x + 24).min(320),
@@ -1792,36 +1799,80 @@ impl Tim2Engine {
     }
 
     fn render_credits(&mut self) {
+        const HEADING_COLS: [u8; 4] = [14, 10, 2, 9];
+        const UNDERLINE_COLS: [u8; 4] = [11, 3, 3, 9];
+        const CREDIT_COLS: [u8; 4] = [15, 11, 3, 9];
         self.fb.palette = self.assets.game_palette.clone();
-        self.fb.clear(0);
-        self.fb.draw_text_shadow(&self.assets.title_font, "Credits", 260, 20, 14, 0);
-        let base_y = 320 - (self.credits_scroll / 2);
+        if let Some(bmp) = self.assets.bitmaps.get("CREDITS.BMP") {
+            if let Some(tile) = bmp.frames.first() {
+                self.fb.draw_backdrop(tile, 0, 0, 639, 479, 0, 0);
+            }
+        } else {
+            self.fb.clear(0);
+        }
+        self.fb.draw_bevel_box(60, 24, 520, 430, 9, 15, 0);
+        self.fb.draw_text_shadow(&self.assets.title_font, "Credits", 272, 32, 14, 0);
+        // Animated hands from `CREDITS.ANM` (`src/credits.c:animate_hands`).
+        if let Some(anm) = self.assets.ui_anims.get("CREDITS.ANM") {
+            if anm.count() > 0 {
+                let f = ((self.tick_count / 3) as usize) % anm.count();
+                self.fb.draw_anim(anm, &self.assets.bitmaps, f, 72, 180, 0, false);
+                self.fb.draw_anim(anm, &self.assets.bitmaps, f, 512, 180, 2, false);
+            }
+        }
+        let win_top = 66;
+        let win_bot = 420;
+        self.fb.set_clip(110, win_top, 530, win_bot);
+        self.fb.fill_box(110, win_top, 420, win_bot - win_top, 9);
+        let base_y = win_bot - (self.credits_scroll / 2);
         for (i, line) in self.assets.credits_lines.iter().enumerate() {
             let y = base_y + i as i32 * 18;
-            if (50..430).contains(&y) {
-                let clean = line.trim_start_matches('_');
+            if y > win_top - 18 && y < win_bot + 4 {
+                let is_heading = line.starts_with('_') || line.starts_with('-');
+                let clean = line.trim_start_matches('_').trim_start_matches('-');
+                let mut shade = 0usize;
+                let d_top = win_top + 20 - y;
+                if d_top >= 0 {
+                    shade = (d_top / 4) as usize;
+                }
+                let d_bot = y - (win_bot - 18);
+                if d_bot >= 0 {
+                    shade = shade.max((d_bot / 4) as usize);
+                }
+                shade = shade.min(3);
+                let col = if is_heading {
+                    HEADING_COLS[shade]
+                } else {
+                    CREDIT_COLS[shade]
+                };
                 self.fb.draw_text_wrapped(
                     &self.assets.sys_font,
                     clean,
-                    40,
+                    118,
                     y,
-                    560,
+                    404,
                     18,
-                    if line.starts_with('_') { 14 } else { 15 },
+                    col,
                     Some(0),
                     true,
                     false,
                 );
+                if is_heading {
+                    let tw = self.assets.sys_font.measure_text(clean).min(380);
+                    let lx = 320 - tw / 2;
+                    self.fb.video_line(lx, y + 14, lx + tw, y + 14, UNDERLINE_COLS[shade]);
+                }
             }
         }
+        self.fb.reset_clip();
         self.fb.draw_text_wrapped(
             &self.assets.small_font,
             "Click or press ESC to return to menu",
             40,
-            450,
+            434,
             560,
-            20,
-            11,
+            18,
+            14,
             Some(0),
             true,
             true,
@@ -1965,11 +2016,16 @@ impl Tim2Engine {
             }
         }
 
-        // Draw animated edit handles around selected unlocked part (`src/handles.c:draw_handles`).
+        // Animated marching-ants selection border + edit handles around selected unlocked part (`src/handles.c`).
         if let Some(sel_id) = self.selected {
             if !self.world.running {
                 if let Some(p) = self.world.part(sel_id).cloned() {
                     if (p.flags & 0x8000) == 0 {
+                        let sx = p.pos.0 - self.origin_x + FIELD_LEFT;
+                        let sy = p.pos.1 - self.origin_y + FIELD_TOP;
+                        let sw = p.size.0.max(p.default_size.0).max(8);
+                        let sh = p.size.1.max(p.default_size.1).max(8);
+                        self.fb.draw_marching_border(sx, sy, sw, sh, self.tick_count as i32, 0);
                         self.draw_edit_handles(&p);
                     }
                 }
@@ -2403,10 +2459,29 @@ impl Tim2Engine {
             .cloned()
             .unwrap_or_else(|| (self.assets.part_name(part_type), String::new()));
         self.fb.draw_text_wrapped(&self.assets.title_font, &title, 156, 94, 328, 24, 14, Some(0), true, true);
-        if let Some(icon) = self.assets.part_icon(part_type) {
-            self.fb.blit_bitmap(icon, 162, 126, 0);
+        // Live animated part preview (`src/info.c:draw_info_preview`).
+        self.fb.draw_bevel_box(156, 124, 62, 62, 0, 8, 15);
+        self.fb.set_clip(158, 126, 215, 183);
+        let mut drew_anim = false;
+        if let Some(anim) = self.assets.part_anims.get(&part_type) {
+            if anim.count() > 0 {
+                let f = ((self.tick_count / 4) as usize) % anim.count();
+                let (bx, by, bw, bh) = anim.anim_bounds(f).unwrap_or((0, 0, 32, 32));
+                let dx = 156 + (62 - bw) / 2 - bx;
+                let dy = 124 + (62 - bh) / 2 - by;
+                self.fb.draw_anim(anim, &self.assets.bitmaps, f, dx, dy, 0, false);
+                drew_anim = true;
+            }
         }
-        self.fb.draw_text_wrapped(&self.assets.sys_font, &desc, 224, 124, 260, 156, 15, Some(0), false, false);
+        if !drew_anim {
+            if let Some(icon) = self.assets.part_icon(part_type) {
+                let dx = 156 + (62 - icon.width as i32) / 2;
+                let dy = 124 + (62 - icon.height as i32) / 2;
+                self.fb.blit_bitmap(icon, dx, dy, 0);
+            }
+        }
+        self.fb.reset_clip();
+        self.fb.draw_text_wrapped(&self.assets.sys_font, &desc, 226, 124, 258, 156, 15, Some(0), false, false);
         self.fb.draw_bevel_box(270, 292, 100, 28, 2, 10, 0);
         self.fb.draw_text_wrapped(&self.assets.sys_font, "CLOSE", 270, 298, 100, 18, 15, Some(0), true, true);
     }

@@ -94,6 +94,7 @@ pub struct SimWorld {
     pub pick_background: bool,
     pub show_background: bool,
     snapshot: Option<SavedSnapshot>,
+    history: Vec<SavedSnapshot>,
     next_id: PartId,
     rng_state: u32,
 }
@@ -126,6 +127,7 @@ impl SimWorld {
             pick_background: false,
             show_background: true,
             snapshot: None,
+            history: Vec::new(),
             next_id: 0,
             rng_state: 0x1234_5678,
         }
@@ -294,6 +296,7 @@ impl SimWorld {
         self.run_frames = 0;
         self.goal_status = 0;
         self.snapshot = None;
+        self.history.clear();
         self.next_id = 0;
     }
 
@@ -1187,6 +1190,7 @@ impl SimWorld {
             goals_enabled: self.goals_enabled,
             goal_delay: self.goal_delay,
         });
+        self.history.clear();
         for p in &mut self.parts {
             p.saved_pos = p.pos;
             p.prev_pos = p.pos;
@@ -1221,6 +1225,7 @@ impl SimWorld {
             self.goal_delay = snap.goal_delay;
         }
         self.running = false;
+        self.history.clear();
         self.goal_ticks = 0;
         self.goal_status = 0;
         self.run_frames = 0;
@@ -1233,8 +1238,45 @@ impl SimWorld {
         if !self.running {
             return;
         }
+        // Record multi-frame rewind history every 4 ticks (`src/history.c:save_frame_history`).
+        if self.run_frames % 4 == 0 {
+            if self.history.len() >= 120 {
+                self.history.remove(0);
+            }
+            self.history.push(SavedSnapshot {
+                parts: self.parts.clone(),
+                static_ids: self.static_ids.clone(),
+                dynamic_ids: self.dynamic_ids.clone(),
+                goals: self.goals.clone(),
+                goals_enabled: self.goals_enabled,
+                goal_delay: self.goal_delay,
+            });
+        }
         self.run_frames += 1;
         physics::step_machine(self);
+    }
+
+    pub fn can_rewind(&self) -> bool {
+        self.running && !self.history.is_empty()
+    }
+
+    /// Restore machine state from multi-frame rewind buffer (`src/history.c:restore_machine`).
+    pub fn rewind_steps(&mut self, steps: usize) -> bool {
+        if !self.running || self.history.is_empty() {
+            return false;
+        }
+        let target_idx = self.history.len().saturating_sub(steps.max(1));
+        let snap = self.history.swap_remove(target_idx);
+        self.history.truncate(target_idx);
+        self.parts = snap.parts;
+        self.static_ids = snap.static_ids;
+        self.dynamic_ids = snap.dynamic_ids;
+        self.goals = snap.goals;
+        self.goals_enabled = snap.goals_enabled;
+        self.goal_delay = snap.goal_delay;
+        self.run_frames = (target_idx as u32) * 4;
+        self.goal_status = 0;
+        true
     }
 
     pub fn check_overlap(&self, id: PartId) -> bool {
@@ -1257,7 +1299,42 @@ impl SimWorld {
                 let (bx0, by0, bx1, by1) = o.bounds();
                 // Shrink slightly so touching edges are allowed.
                 if ax0 + 2 < bx1 - 2 && ax1 - 2 > bx0 + 2 && ay0 + 2 < by1 - 2 && ay1 - 2 > by0 + 2 {
-                    return true;
+                    // Exact polygon edge-crossing check (`src/overlap.c:edges_cross`) when both have polygons.
+                    if p.vertices.len() >= 3 && o.vertices.len() >= 3 {
+                        let mut any_cross = false;
+                        for i in 0..p.vertices.len() {
+                            let a1 = (p.pos.0 + p.vertices[i].x, p.pos.1 + p.vertices[i].y);
+                            let an = &p.vertices[(i + 1) % p.vertices.len()];
+                            let a2 = (p.pos.0 + an.x, p.pos.1 + an.y);
+                            for j in 0..o.vertices.len() {
+                                let b1 = (o.pos.0 + o.vertices[j].x, o.pos.1 + o.vertices[j].y);
+                                let bn = &o.vertices[(j + 1) % o.vertices.len()];
+                                let b2 = (o.pos.0 + bn.x, o.pos.1 + bn.y);
+                                let ea = super::trig::Edge { x1: a1.0, y1: a1.1, x2: a2.0, y2: a2.1 };
+                                let eb = super::trig::Edge { x1: b1.0, y1: b1.1, x2: b2.0, y2: b2.1 };
+                                if super::trig::intersect_edges(&ea, &eb).is_some() {
+                                    any_cross = true;
+                                    break;
+                                }
+                            }
+                            if any_cross {
+                                break;
+                            }
+                        }
+                        if any_cross {
+                            return true;
+                        }
+                        // Also check containment of centers (`src/overlap.c:contains_center`).
+                        let (acx, acy) = p.center();
+                        let (bcx, bcy) = o.center();
+                        if (acx > bx0 + 2 && acx < bx1 - 2 && acy > by0 + 2 && acy < by1 - 2)
+                            || (bcx > ax0 + 2 && bcx < ax1 - 2 && bcy > ay0 + 2 && bcy < ay1 - 2)
+                        {
+                            return true;
+                        }
+                    } else {
+                        return true;
+                    }
                 }
             }
         }

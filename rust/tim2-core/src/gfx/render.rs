@@ -48,6 +48,9 @@ pub fn render_world(
         }
     }
 
+    // Draw wall/pool/tile junctions (`src/corners.c`, `src/joints.c`, `src/interact.c`).
+    super::junctions::draw_all_junctions(fb, world, anims, bitmaps, origin_x, origin_y);
+
     // Draw lasers (`91..93`, `95`) on top of sprites for clear visibility.
     for &id in &world.static_ids {
         if let Some(p) = world.part(id) {
@@ -98,7 +101,7 @@ pub fn render_world(
                     fb.video_line(x, y + h - 2, x + w - 1, y, 12);
                     fb.draw_border_style(x, y, w, h, 2);
                 } else {
-                    fb.draw_border_style(x, y, w, h, 0);
+                    fb.draw_marching_border(x, y, w, h, world.run_frames as i32, 0);
                 }
             }
         }
@@ -230,10 +233,15 @@ fn draw_part(
                     }
                 }
                 71 => {
-                    // Boxes: frame pair (back on layer 4, front on layer 0).
-                    let base = (p.saved_frame.max(0) as usize) * 2;
-                    if layer == 0 {
-                        (base + 1).min(anim.count() - 1)
+                    // Boxes (`src/behavior/type71.c:draw_71`): frame 4 is single-layer; others pair f and f+5.
+                    let base = p.saved_frame.max(0) as usize;
+                    if base == 4 {
+                        if layer == 0 {
+                            return;
+                        }
+                        base.min(anim.count() - 1)
+                    } else if layer == 0 {
+                        (base + 5).min(anim.count() - 1)
                     } else {
                         base.min(anim.count() - 1)
                     }

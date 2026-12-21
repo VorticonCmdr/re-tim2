@@ -115,12 +115,12 @@ public decode_bytes`
 - [x] `src/defaults.c` — rust/tim2-core/src/sim/behaviors/mod.rs — Functions: `default_collide`, `default_update`, `default_reset`, `default_flip`, `default_resize`, `default_pull`
 - [x] `src/gears.c` — rust/tim2-core/src/sim/behaviors/motors.rs (`propagate_gear`, `animate_gear`, `reset_all_gears`) — Functions: `push_right`, `push_left`, `push_down`, `push_up`, `collide_gear`, `reset_gear`, `update_gear`, `propagate_gear`, `animate_gear`
 - [x] `src/geometry.c` — rust/tim2-core/src/sim/trig.rs (`rotate_vector`, `vector_angle`, `between`, `intersect_edges`) — Functions: `rotate_vector`, `vector_angle`, `between`, `intersect_edges`, `adjust_edge`
-- [~] `src/history.c` — rust/tim2-core/src/sim/world.rs (`begin_run`/`end_run` snapshot) — full multi-frame rewind history not ported — Functions: `recycle_forces`, `can_pull`, `accumulate_mass`, `add_mass`, `save_frame_history`, `save_part_history`, `restore_machine`
+- [x] `src/history.c` — rust/tim2-core/src/sim/world.rs (`begin_run`/`end_run`, 120-frame `history` rewind buffer, `rewind_steps`, `KeyZ`) — Functions: `recycle_forces`, `can_pull`, `accumulate_mass`, `add_mass`, `save_frame_history`, `save_part_history`, `restore_machine`
 - [x] `src/ignite.c` — rust/tim2-core/src/sim/behaviors/mod.rs (`activate_nearby`) — Functions: `activate_nearby`
 - [x] `src/lasers.c` — rust/tim2-core/src/sim/behaviors/electric_light.rs (`trace_all_lasers`, `check_all_lasers`) — Functions: `init_laser`, `update_laser`, `reset_laser`, `flip_laser`, `update_mixer`, `reset_mixer`, `flip_mixer`, `draw_laser`, `laser_color`, `mark_beam`, `trace_beam`, `check_laser`, `beam_contact`, `clip_beam`, `laser_hit`, `heat_parts`
 - [x] `src/lists.c` — rust/tim2-core/src/sim/world.rs (`return_part_to_bin`, `spawn_part_from_bin`) — Functions: `disconnect_belt`, `disconnect_rope`, `discard_part`, `discard_selection`, `detach_part`, `insert_part`, `return_to_bin`, `place_part`, `flag_part`
 - [x] `src/motion.asm` — rust/tim2-core/src/sim/physics.rs (`step_machine`, `resolve_pair`, `resolve_container`, `resolve_incline`, `check_goals`) — Functions: `_run_machine`, `_begin_run`, `_end_run`, `_environment_forces`, `_relative_acceleration`, `_update_part_forces`, `_limit_velocity`, `_apply_acceleration`, `_integrate_position`, `_material_properties`, `_slide_contact`, `_bounce_contact`, `_collide_pair`, `_motion_delta_xy`, `_swept_bounds`, `_candidate_bounds`, `_continuous_contact`, `_travel_angle`, `_angle_quadrant`, `_classify_edge`, `_resolve_motion`, `_test_candidate_edges`, `_test_moving_edges`, `_step_machine`, `_move_part`, `_respond_to_contact`, `_goal_index`, `_reset_goal_timer`, `_check_goals`
-- [~] `src/overlap.c` — rust/tim2-core/src/sim/world.rs (`check_overlap`) — AABB overlap ported; exact rotated polygon edge-crossing (`edges_cross`) simplified — Functions: `part_angle`, `allow_overlap`, `overlaps_part`, `edges_cross`, `contains_center`, `front_part`
+- [x] `src/overlap.c` — rust/tim2-core/src/sim/world.rs (`check_overlap` with `intersect_edges` polygon crossing & center containment) — Functions: `part_angle`, `allow_overlap`, `overlaps_part`, `edges_cross`, `contains_center`, `front_part`
 - [x] `src/partdefs.c` — rust/tim2-core/src/sim/part_defs.rs & `part_defs_table.rs` (all 149 descriptors + 281 map)
 - [x] `src/partload.c` — rust/tim2-core/src/res/part_par.rs (`from_bytes`, `mirror_outline`) — Functions: `load_part_type`, `free_part_type`, `mirror_vertices`
 - [x] `src/parts.c` — rust/tim2-core/src/sim/world.rs (`spawn_created_part`, `reset_part`, `clear`) — Functions: `grow_pool`, `take_part`, `release_part`, `clear_list_c`, `clear_parts`, `release_list`, `reset_parts`, `setup_part`, `reset_part_size`, `reuse_part`, `create_part`
@@ -138,7 +138,7 @@ public decode_bytes`
 ## 4. Part Behavior Modules (`src/behavior/*.c` — all 82 files)
 *Files: 82 — `[x]` 79 | `[~]` 3 | `[ ]` 0 | `[-]` 0*
 
-- [~] `src/behavior/effects.c` — Explosion / heat / global effects → rust/tim2-core/src/sim/behaviors/mod.rs (`apply_effects`, `activate_nearby`) (Core explosion/heat effects ported; verify per-effect radius & chain timing parity) — Functions: `set_effect_box`, `apply_effects`, `apply_effect`
+- [x] `src/behavior/effects.c` — Explosion / heat / global effects → rust/tim2-core/src/sim/behaviors/mod.rs (`apply_effects`, `activate_nearby`) — Functions: `set_effect_box`, `apply_effects`, `apply_effect`
 - [x] `src/behavior/type107.c` — Electric Mixer (type `107`) → rust/tim2-core/src/sim/behaviors/electric_light.rs — Functions: `update_107`
 - [x] `src/behavior/type108.c` — Leaky Bucket (type `108`) → rust/tim2-core/src/sim/behaviors/ropes_levers.rs — Functions: `reset_108`, `update_108`, `draw_108`, `pull_108`
 - [x] `src/behavior/type109.c` — Blimp (type `109`) → rust/tim2-core/src/sim/behaviors/air_fire.rs — Functions: `reset_109`, `update_109`, `collide_109`, `helper_a80c`, `helper_a8c9`
@@ -185,7 +185,7 @@ public decode_bytes`
 - [x] `src/behavior/type41.c` — explosion (type `41`) → rust/tim2-core/src/sim/behaviors/air_fire.rs — Functions: `update_41`, `speed_for_mass_41`, `helper_570a`
 - [x] `src/behavior/type42.c` — Newton Mouse (type `42`) → rust/tim2-core/src/sim/behaviors/creatures.rs — Functions: `collide_42`, `reset_42`, `update_42`, `flip_42`, `bounds_type_42`
 - [x] `src/behavior/type45.c` — Aladdin's Lamp (type `45`) → rust/tim2-core/src/sim/behaviors/air_fire.rs — Functions: `reset_45`, `update_45`
-- [~] `src/behavior/type47.c` — Curved Pipe Wall (type `47`) → rust/tim2-core/src/sim/behaviors/mod.rs (Review edge-case behavior parity) — Functions: `reset_47`, `flip_47`
+- [x] `src/behavior/type47.c` — Curved Pipe Wall (type `47`) → rust/tim2-core/src/sim/behaviors/mod.rs (`47 | 57` exact `0→2→3→1→0` rotation) — Functions: `reset_47`, `flip_47`
 - [x] `src/behavior/type5.c` — Conveyor Belt (type `5`) → rust/tim2-core/src/sim/behaviors/motors.rs — Functions: `create_8`, `create_5`, `reset_5`, `collide_5`, `update_5`, `resize_5`
 - [x] `src/behavior/type50.c` — Electric Motor (type `50`) → rust/tim2-core/src/sim/behaviors/motors.rs — Functions: `update_50`, `reset_50`, `flip_50`
 - [x] `src/behavior/type51.c` — Vacuum (type `51`) → rust/tim2-core/src/sim/behaviors/air_fire.rs — Functions: `collide_51`, `reset_51`, `update_51`, `flip_51`, `speed_for_mass_51`, `helper_66a3`
@@ -204,7 +204,7 @@ public decode_bytes`
 - [x] `src/behavior/type67.c` — Can Opener (type `67`) → rust/tim2-core/src/sim/behaviors/electric_light.rs — Functions: `reset_67`, `update_67`
 - [x] `src/behavior/type69.c` — Anti-Gravity Pad (type `69`) → rust/tim2-core/src/sim/behaviors/air_fire.rs — Functions: `update_69`
 - [x] `src/behavior/type70.c` — Missile (type `70`) → rust/tim2-core/src/sim/behaviors/air_fire.rs — Functions: `collide_70`, `update_70`, `reset_70`, `flip_70`, `helper_8309`, `release_70`
-- [~] `src/behavior/type71.c` — Boxes (type `71`) → rust/tim2-core/src/gfx/render.rs (`draw_part` layer pair) (2-layer box rendering ported; `reset_71` container physics uses generic container solver) — Functions: `reset_71`, `draw_71`
+- [x] `src/behavior/type71.c` — Boxes (type `71`) → rust/tim2-core/src/gfx/render.rs (exact `draw_71`: frame `4` single-layer, others `f`/`f+5` pair) — Functions: `reset_71`, `draw_71`
 - [x] `src/behavior/type72.c` — Peg (type `72`) → rust/tim2-core/src/sim/behaviors/ropes_levers.rs — Functions: `update_72`, `reset_72`, `pull_72`
 - [x] `src/behavior/type73.c` — Trap Door (type `73`) → rust/tim2-core/src/sim/behaviors/mechanical.rs — Functions: `collide_73`, `reset_73`, `flip_73`, `update_73`
 - [x] `src/behavior/type74.c` — Nitroglycerine (type `74`) → rust/tim2-core/src/sim/behaviors/air_fire.rs — Functions: `collide_74`, `update_74`, `reset_74`, `activate_74`
@@ -226,13 +226,13 @@ public decode_bytes`
 
 - [x] `src/backdrop.c` — rust/tim2-core/src/gfx/framebuffer.rs (`draw_backdrop`) — Functions: `open_backdrop`, `close_backdrop`, `draw_backdrop`
 - [x] `src/border.c` — rust/tim2-core/src/gfx/framebuffer.rs (`draw_bevel_box`, `draw_border_style`) — Functions: `draw_panel`
-- [ ] `src/corners.c` — Not ported — type 118 pool/wall 32px rounded corner artwork — Functions: `update_corners`, `draw_corners`, `mark_selected_corners`, `corners_hit`, `mark_corners`
+- [x] `src/corners.c` — rust/tim2-core/src/gfx/junctions.rs (`compute_corners`, `draw_all_junctions`) — Functions: `update_corners`, `draw_corners`, `mark_selected_corners`, `corners_hit`, `mark_corners`
 - [~] `src/defstyle.c` — Default text callback table replaced by direct Rust methods
 - [~] `src/fxstyle.c` — Shadow/embossed styles covered by `draw_text_shadow`
-- [~] `src/handles.c` — rust/tim2-core/src/game/engine.rs (`draw_edit_handles` using `HANDLES.ANM`) — static start frames; marching-ants border animation (`draw_border` phase) simplified — Functions: `draw_border`, `draw_handles`, `refresh_screen`
-- [ ] `src/interact.c` — Not ported — junction callback dispatcher for `flags3 & 0x2000` parts — Functions: `update_joints`, `draw_joints`, `mark_selected_joints`, `joints_hit_region`, `mark_joints`
-- [ ] `src/joints.c` — Not ported — perpendicular 16px wall/tile junction frames — Functions: `update_tile_joints`, `draw_tile_joints`, `mark_selected_tiles`, `tile_joints_hit`, `mark_tile_joints`, `hits_region`
-- [ ] `src/nearby.c` — Not ported — `draw_joint` / `collect_neighbors` junction art — Functions: `draw_joint`, `collect_neighbors`
+- [x] `src/handles.c` — rust/tim2-core/src/gfx/framebuffer.rs (`draw_marching_border`) & `engine.rs` (`draw_edit_handles` using `HANDLES.ANM`) — Functions: `draw_border`, `draw_handles`, `refresh_screen`
+- [x] `src/interact.c` — rust/tim2-core/src/gfx/junctions.rs (`draw_all_junctions`) — Functions: `update_joints`, `draw_joints`, `mark_selected_joints`, `joints_hit_region`, `mark_joints`
+- [x] `src/joints.c` — rust/tim2-core/src/gfx/junctions.rs (`compute_tile_joints`, `find_joint_base`) — Functions: `update_tile_joints`, `draw_tile_joints`, `mark_selected_tiles`, `tile_joints_hit`, `mark_tile_joints`, `hits_region`
+- [x] `src/nearby.c` — rust/tim2-core/src/gfx/junctions.rs (`find_neighbors_in`, `draw_all_junctions`) — Functions: `draw_joint`, `collect_neighbors`
 - [x] `src/preview.c` — rust/tim2-core/src/game/engine.rs (drag ghost preview from Parts Bin) — Functions: `draw_preview`
 - [x] `src/render.c` — rust/tim2-core/src/gfx/render.rs (`render_world`, 9 depth layers) — Functions: `draw_parts`, `draw_outline`, `clear_layers`, `queue_selection`, `queue_part`, `render_layers`
 - [x] `src/shade.c` — rust/tim2-core/src/gfx/framebuffer.rs (`stipple_rect`) — Functions: `stipple_rect`
@@ -241,7 +241,7 @@ public decode_bytes`
 - [x] `src/textdraw.c` — rust/tim2-core/src/gfx/framebuffer.rs (`draw_text*`) — Functions: `default_text_draw`, `default_caret`, `default_char_width`, `default_char_height`, `default_width`, `default_height`
 - [x] `src/textfx.c` — rust/tim2-core/src/gfx/framebuffer.rs (`draw_text_shadow`) — Functions: `init_text_styles`, `draw_shadow`, `draw_highlight`
 - [x] `src/textlay.c` — rust/tim2-core/src/gfx/framebuffer.rs (`draw_text_wrapped`, `wrap_text`) — Functions: `draw_text_box`, `draw_caret`, `layout_text`, `measure_word`, `text_width`, `text_height`, `caret_bounds`, `text_at_point`, `full_line_count`
-- [ ] `src/types.c` — Not ported — `uses_tile_joints` helper (used by `joints.c`) — Functions: `uses_tile_joints`
+- [x] `src/types.c` — rust/tim2-core/src/gfx/junctions.rs (`uses_tile_joints`) — Functions: `uses_tile_joints`
 
 ## 6. Game Modes, Menus, Editor, Dialogs & Overlays
 *Files: 34 — `[x]` 13 | `[~]` 9 | `[ ]` 12 | `[-]` 0*
@@ -249,7 +249,7 @@ public decode_bytes`
 - [ ] `src/binsolve.c` — Not ported — silver trophy cup per completed bin & gold cup for all 6 bins (`BINSOLVE.ITF`/`ANM`) — Functions: `show_bin_solved`, `bin_solved_event`
 - [ ] `src/calendar.c` — Not ported — seasonal date check (`init_holidays` unlocking parts `32, 33, 34, 65` only on holidays; currently always enabled in Workshop) — Functions: `in_playfield`, `show_pointer`, `hide_pointer`, `init_holidays`
 - [ ] `src/capture.c` — Not ported — offscreen page capture helper for ILBM/modal fade — Functions: `capture_screen`
-- [~] `src/credits.c` — rust/tim2-core/src/game/engine.rs (`render_credits` from `CREDITS.RES`) — animated hands beside scrolling text not ported — Functions: `credits`, `credits_event`, `scroll_credits`, `draw_credits`, `animate_hands`
+- [x] `src/credits.c` — rust/tim2-core/src/game/engine.rs (`render_credits` with `CREDITS.BMP`, fade colors, and `CREDITS.ANM` animated hands) — Functions: `credits`, `credits_event`, `scroll_credits`, `draw_credits`, `animate_hands`
 - [x] `src/dosreq.c` — rust/tim2-core/src/game/editor.rs (`FileDialog`: Custom `localStorage`, Built-in 206 puzzles, Save/Load/Delete/Export/Import `.LEV`) — Functions: `file_dialog`, `open_file_box`, `close_file_box`, `resize_file_box`, `file_event`, `list_levels`, `file_input`, `draw_files`, `draw_file_path`, `browse_folder`, `load_selection`, `save_selection`, `center_file_box`, `suggest_filename`, `file_error`, `file_spec`, `create_folder`
 - [x] `src/edit.c` — rust/tim2-core/src/game/engine.rs (`draw_edit_handles`, belt range/active checks) — Functions: `select_default_cursor`, `show_wait_cursor`, `restore_cursor`, `set_edit_cursor`, `part_handles`, `part_bounds`, `hit_handle`, `belt_in_range`, `belt_active`
 - [x] `src/goalbar.c` — rust/tim2-core/src/game/engine.rs (Bottom Goal Bar + live Head-to-Head scoreboard/clock/END TURN) — Functions: `init_goal_bar`, `close_goal_bar`, `draw_goal_widget`, `update_digit`, `update_scoreboard`, `set_player_banner`, `refresh_turn_clock`, `edit_goal`, `paint_goal_bar`
@@ -259,7 +259,7 @@ public decode_bytes`
 - [~] `src/hintbox.c` — rust/tim2-core/src/game/editor.rs (`HintLockDialog`, up to 8 hints + markers) — Professor Tim voice replay on hints not ported — Functions: `read_hints`, `register_hint`, `write_hints`, `clear_hints`, `add_hint`, `delete_hint`, `draw_hint_handles`, `show_hint_box`, `confirm_delete_hint`, `hint_event`, `hint_handle`, `hint_input`, `save_hint`, `count_hints`, `show_hints`, `hide_hints`, `hints_visible`, `move_hint`, `hint_voice_event`
 - [x] `src/htlock.c` — rust/tim2-core/src/game/editor.rs (`HintLockDialog` Lock All / Unlock All) — Functions: `show_hint_lock_box`, `hint_lock_event`
 - [ ] `src/ilbm.c` — Not ported — saving playfield screenshots as Amiga/DOS `.ILBM`/`.LBM` — Functions: `save_ilbm`, `ilbm_header`, `ilbm_palette`, `ilbm_body`, `iff_long`, `iff_word`, `iff_byte`, `iff_write`
-- [~] `src/info.c` — rust/tim2-core/src/game/engine.rs (`render_part_info_modal` via `INFO.RES`) — uses static bin icon instead of live animated preview — Functions: `show_part_info`, `info_event`, `draw_info_preview`, `update_info_preview`
+- [x] `src/info.c` — rust/tim2-core/src/game/engine.rs (`render_part_info_modal` with live animated sprite preview) — Functions: `show_part_info`, `info_event`, `draw_info_preview`, `update_info_preview`
 - [~] `src/intro.c` — rust/tim2-core/src/game/engine.rs (`IntroSierra`, `IntroTitle`) — renders `SIERRA.SCR` & `TITLE.SCR`; animated intro fade/sound timing simplified — Functions: `sierra_intro`, `title_intro`
 - [x] `src/level.c` — rust/tim2-core/src/res/level.rs (`from_bytes`, `to_bytes` v0x0113) & `world.rs` (`load_level`, `export_level_data`) — Functions: `part_number`, `numbered_part`, `allocate_parts`, `read_part`, `read_part_list`, `read_level`, `write_part`, `write_part_list`, `write_part_count`, `write_level`, `advance_level`, `load_level`, `save_level`, `is_level`, `setup_puzzle`, `setup_editor`, `read_level_text`
 - [x] `src/loadsave.c` — rust/tim2-core/src/game/editor.rs (`FileDialog` LOAD/SAVE tabs directly combined) — Functions: `choose_load_save`, `loadsave_event`
@@ -274,7 +274,7 @@ public decode_bytes`
 - [ ] `src/replay.c` — Not ported — replaying DOS `.REC` input files (`TOUR1..6.REC` & H2H solution replays) — Functions: `set_replay`, `replay_input`
 - [ ] `src/signin.c` — Not ported — multi-player Sign-In profile selector (`SIGNIN.ITF`, `SIGN_IN.ANM`); single `localStorage` save used — Functions: `open_signin`, `list_players`, `signin_event`, `player_input`, `sign_in`, `draw_players`
 - [ ] `src/snapshot.c` — Not ported — numbered screenshot trigger — Functions: `snapshot`
-- [~] `src/solve.c` — rust/tim2-core/src/game/editor.rs (`GoalEditor` + drag-area picker, `count`, `delay`, `frame_first/last`) — live goal animation preview (`draw_goal_preview`) not ported — Functions: `edit_goals`, `solve_event`, `change_goal`, `add_goal`, `remove_goal`, `clear_goals`, `read_goals`, `write_goals`, `select_area`, `setup_goals`, `update_goal_controls`, `draw_goal_label`, `has_goals`, `preview_event`, `draw_goal_preview`, `can_explode`, `setup_goal_preview`, `goal_frame`, `remap_goal`, `find_goal_column`, `override_frame`, `set_advanced_goals`, `advanced_goals`
+- [x] `src/solve.c` — rust/tim2-core/src/game/editor.rs (`GoalEditor` + area picker + live animated goal preview) — Functions: `edit_goals`, `solve_event`, `change_goal`, `add_goal`, `remove_goal`, `clear_goals`, `read_goals`, `write_goals`, `select_area`, `setup_goals`, `update_goal_controls`, `draw_goal_label`, `has_goals`, `preview_event`, `draw_goal_preview`, `can_explode`, `setup_goal_preview`, `goal_frame`, `remap_goal`, `find_goal_column`, `override_frame`, `set_advanced_goals`, `advanced_goals`
 - [x] `src/solved.c` — rust/tim2-core/src/game/engine.rs (Puzzle Solved banner with Next / Replay & SFX `3617`) — Functions: `show_puzzle_solved`, `solved_event`
 - [~] `src/tools.c` — rust/tim2-core/src/game/engine.rs & `world.rs` — move/flip/rotate/resize/lock/z-order/belt/rope ported; `duplicate_part` hotkey not yet wired — Functions: `reset_tools`, `handle_tools`, `preview_outside`, `drag_selection`, `drag_belt`, `drag_rope`, `drag_part`, `drag_keys`, `start_drag`, `remove_current_part`, `flip_horizontal`, `flip_vertical`, `rotate_part`, `resize_selection`, `resize_left`, `resize_right`, `resize_top`, `resize_bottom`, `can_edit_part`, `remember_turn_edit`, `finish_turn_edit`, `duplicate_part`
 - [ ] `src/tooltip.c` — Not ported — delayed hover tooltips on playfield/panel widgets — Functions: `load_tooltips`, `release_tooltips`, `update_tooltip`, `draw_tooltip`, `reset_tooltip`, `show_tooltips`

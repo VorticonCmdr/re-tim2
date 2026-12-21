@@ -1066,6 +1066,31 @@ impl Tim2Engine {
                 self.fb.draw_bevel_box(388, 280, 26, 22, 8, 15, 0);
                 self.fb.draw_text_wrapped(&self.assets.small_font, "+", 388, 284, 26, 14, 15, Some(0), true, true);
 
+                // Live animated goal preview (`src/solve.c:draw_goal_preview`).
+                self.fb.draw_bevel_box(430, 214, 82, 88, 0, 8, 15);
+                if let Some(pt) = self.world.part(part_id).map(|p| p.part_type) {
+                    if let Some(anim) = self.assets.part_anims.get(&pt) {
+                        if anim.count() > 0 {
+                            let lo = frame_first.max(0) as usize;
+                            let hi = (frame_last.max(frame_first).max(0) as usize).min(anim.count() - 1);
+                            let span = (hi.saturating_sub(lo)) + 1;
+                            let fi = (lo + ((self.tick_count / 5) as usize % span)).min(anim.count() - 1);
+                            let (bx, by, bw, bh) = anim.anim_bounds(fi).unwrap_or((0, 0, 32, 32));
+                            self.fb.set_clip(432, 216, 509, 299);
+                            self.fb.draw_anim(
+                                anim,
+                                &self.assets.bitmaps,
+                                fi,
+                                430 + (82 - bw) / 2 - bx,
+                                214 + (88 - bh) / 2 - by,
+                                0,
+                                false,
+                            );
+                            self.fb.reset_clip();
+                        }
+                    }
+                }
+
                 self.fb.draw_bevel_box(220, 316, 92, 26, 2, 10, 0);
                 self.fb.draw_text_wrapped(&self.assets.sys_font, "OK", 220, 321, 92, 16, 15, Some(0), true, true);
                 self.fb.draw_bevel_box(326, 316, 92, 26, 4, 12, 0);

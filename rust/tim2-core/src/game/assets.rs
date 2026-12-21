@@ -119,6 +119,7 @@ impl AssetCache {
             "HEDTOHED.ITF",
             "TOUR.ITF",
             "MUSICBOX.ITF",
+            "CREDITS.ITF",
         ] {
             if let Some(d) = archive.get(itf_name) {
                 if let Ok(itf) = InterfaceAsset::from_bytes(d) {
@@ -155,6 +156,7 @@ impl AssetCache {
             "PROFESR2.BMP",
             "PROFESR3.BMP",
             "BUTTONS.BMP",
+            "CREDITS.BMP",
         ] {
             if !bitmaps.contains_key(bmp_name) {
                 if let Some(bd) = archive.get(bmp_name) {
@@ -165,8 +167,8 @@ impl AssetCache {
             }
         }
 
-        // Preload `HANDLES.ANM`, `PROFESOR.ANM`, and `PROFESR2.ANM` (`src/handles.c`, `src/tour.c`).
-        for anm_name in ["HANDLES.ANM", "PROFESOR.ANM", "PROFESR2.ANM"] {
+        // Preload `HANDLES.ANM`, `PROFESOR.ANM`, `PROFESR2.ANM`, and `CREDITS.ANM`.
+        for anm_name in ["HANDLES.ANM", "PROFESOR.ANM", "PROFESR2.ANM", "CREDITS.ANM"] {
             if let Some(ad) = archive.get(anm_name) {
                 if let Ok(anm) = AnimAsset::from_bytes(ad) {
                     for bn in &anm.bitmap_names {

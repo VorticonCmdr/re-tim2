@@ -359,6 +359,7 @@ fn handle_pointer_and_keys(
         (KeyCode::Backspace, KeyAction::Delete),
         (KeyCode::BracketRight, KeyAction::NextPuzzle),
         (KeyCode::BracketLeft, KeyAction::PrevPuzzle),
+        (KeyCode::KeyZ, KeyAction::Rewind),
         (KeyCode::ArrowLeft, KeyAction::Left),
         (KeyCode::ArrowRight, KeyAction::Right),
         (KeyCode::ArrowUp, KeyAction::Up),
