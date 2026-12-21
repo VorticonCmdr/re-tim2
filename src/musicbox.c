@@ -11,13 +11,6 @@
 #define MUSIC_STRINGS 3001
 #define EFFECT_STRINGS 4001
 
-typedef struct SoundToggle {
-    WidgetAnim anim;
-    int off;
-} SoundToggle;
-
-#define TOGGLE(w) ((SoundToggle far *)((w) + 1))
-
 extern int compact_audio, level_state, dialog_fonts[], box_volume;
 extern TextBox sound_label;
 extern int music_done, track_index, last_track, track_id, track_count;
@@ -157,7 +150,7 @@ high:
         break;
 
     case 1: /* 15003 */
-        enabled = !TOGGLE(find_widget(button))->off;
+        enabled = !TOGGLE(find_widget(button))->selected;
         sound_enabled(1000, enabled);
     case 0: /* 15002 */
         last_track = -1;
@@ -173,7 +166,7 @@ high:
         mark_tutorial_step(STEP_SOUND);
         break;
     case 7: /* 15009 */
-        enabled = !TOGGLE(find_widget(button))->off;
+        enabled = !TOGGLE(find_widget(button))->selected;
         sound_enabled(0, enabled);
 replay_effect:
         last_effect = -1;
@@ -234,14 +227,15 @@ void draw_sound_name(WidgetPtr w)
 
 void init_sound_toggle(int id, int group)
 {
-    SoundToggle far *toggle;
+    ToggleWidget far *toggle;
     WidgetPtr w;
     register int enabled = sound_enabled(group, -1);
 
     w = find_widget(id);
-    if (!w || w->type != 3) return;
+    if (!w || w->type != TOGGLE_WIDGET) return;
     toggle = TOGGLE(w);
-    toggle->off = !enabled;
+    /* The selected frame indicates that audio is off. */
+    toggle->selected = !enabled;
     toggle->anim.frame = enabled ? 0 : toggle->anim.count - 1;
     w->dirty = 2;
 }
