@@ -284,7 +284,7 @@ OVERLAYS = {49: 'MOTION', 50: 'DIALOG', 51: 'TOOLTIP', 52: 'MENU',
             63: 'PROFESOR', 64: 'SOLVE', 65: 'HINTBOX', 66: 'CAPTURE',
             67: 'PROGRESS', 68: 'PARTLOAD', 69: 'LEVEL', 70: 'TOOLS', 71: 'INTRO',
             72: 'BACKDROP', 73: 'SIGNIN', 74: 'LOADSAVE', 75: 'TOUR', 76: 'USERPREF',
-            77: 'SYSRES'}
+            77: 'SYSRES', 78: 'CREDITS'}
 
 # Publics for missing modules only. New definitions must replace their labels.
 CODE = {
@@ -353,7 +353,6 @@ CODE = {
         '_resource_data': 0x7d9, '_set_resource_index': 0x989,
         '_reclaim_memory': 0xadd},
     7: {'_toggle_event': 0xa, '_set_toggle': 0xb1},
-    78: {'_credits': 0x34},
     79: {'_show_bin_solved': 0x25},
     80: {'_ov80_2a': 0x2a},
     81: {'_ensure_split_screen': 0x20},
@@ -368,7 +367,7 @@ DATA = {'_frame_scratch': 0x214, '_config_path': 0x2ac, '_temp_path': 0x2fc,
         '_edit_cursor': 0x4aa, '_box_volume': 0x4ac, '_time_a': 0x4ae, '_time_b': 0x4b0, '_match_length': 0x4b2,
         '_mode': 0x4b4, '_bin_mode': 0x4b6, '_backdrop_active': 0x4b8,
         '_part_types': 0x4ba, '_level_number': 0x30d4,
-        '_text_color': 0x4550, '_text_mode': 0x4552, '_port_enabled': 0x4553,
+        '_text_color': 0x4550, '_text_background': 0x4551, '_text_mode': 0x4552, '_port_enabled': 0x4553,
         '_port_left': 0x4554, '_port_right': 0x4556, '_port_top': 0x4558,
         '_port_bottom': 0x455a, '_fill_style': 0x455c, '_fill_color': 0x455d,
         '_pen_color': 0x455e, '_game_page': 0x4562, '_page_base': 0x4564, '_work_page': 0x4566,
@@ -384,7 +383,7 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_free_regions': 0x67a4, '_cleared_regions': 0x67a6, '_region_pool': 0x67a8,
        '_regions_changed': 0x67aa, '_last_handle': 0x67ac, '_handle_base': 0x67ae,
        '_handle_frame': 0x67c8, '_picked_part': 0x67e2, '_pick_filter': 0x67e6,
-       '_cd_letter': 0x67e8, '_idle_exit': 0x67e9, '_timer_67eb': 0x67eb, '_timer_paused': 0x67ed,
+       '_cd_letter': 0x67e8, '_idle_exit': 0x67e9, '_credits_ticks': 0x67eb, '_timer_paused': 0x67ed,
        '_input_seen': 0x67ef, '_allow_builtin': 0x67f1, '_free_parts': 0x67f3,
        '_state_67f7': 0x67f7, '_compact_audio': 0x67f9,
        '_frame_number': 0x67fb, '_timer_67fd': 0x67fd, '_delay_ticks': 0x67ff,
@@ -499,6 +498,7 @@ BSS = {'_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_cursor_frame': 0x66c2, '_
        '_exit_text': 0x7d00, '_memory_error': 0x7d02, '_memory_available': 0x7d04,
        '_memory_required': 0x7d06, '_easy_start_disk': 0x7d08, '_easy_start_setup': 0x7d0a,
        '_quit_prompt': 0x7d0c, '_system_buffer': 0x7d0e,
+       '_credits_done': 0x7d10, '_credits_scroll': 0x7d12,
        '_behavior_state': 0x7e90, '_effect_left': 0x8002,
        '_effect_right': 0x8004, '_effect_top': 0x8006, '_effect_bottom': 0x8008,
        '_bitmap_error': 0x800a, '_bitmap_needed': 0x8014, '_split_rows': 0x8018, '_capture': 0x801a,
@@ -639,11 +639,11 @@ def generate(work, image):
                 # Two zero bytes separate BMP:SCL: and SCR:VQT:.
                 specs.append(('_DATA', 'DATA', 0x593a-0x5938, {}))
             if obj == 'type3':
-                # The overlay data runs from DS:31E6 through DS:3BA1.
+                # The overlay data runs from DS:31E6 through DS:3BD1.
                 # Link the code objects in resident stub order.
                 objects.extend(['DLGDATA', 'TIPDATA'])
                 objects.extend(f'/o {name} /o-' for name in OVERLAYS.values())
-                specs.append(('_DATA', 'DATA', 0x3c72-0x3ba2, {}))
+                specs.append(('_DATA', 'DATA', 0x3c72-0x3bd2, {}))
             if obj == 'sound':
                 # Sound defaults and ID tables occupy DS:30D6..318B.
                 specs.append(('_DATA', 'DATA', 0x30d6-0x49a, {}))

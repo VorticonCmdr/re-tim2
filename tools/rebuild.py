@@ -294,6 +294,8 @@ def check(work, image):
         ('preferences data', 0x4ec54, 0x4ecbc),
         ('system strings stub', 0x4af40, 0x4af65),
         ('system strings data', 0x4ecbc, 0x4ecf2),
+        ('credits stub', 0x4af70, 0x4afa9),
+        ('credits data', 0x4ecf2, 0x4ed22),
         ('run state', 0x4b5a6, 0x4b5cc),
         ('main data', 0x4b49c, 0x4b4a4),
         ('ovr size', 0x50b82, 0x50b86),

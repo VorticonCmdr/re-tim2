@@ -27,8 +27,8 @@ The build mounts a temporary directory and uses BCC 4.00 with
 `-c -mm -2 -O -G -Z` and TLINK 6.00. The C modules in 3AD7 and 3C60
 use 8086 code generation. The C overlays in 4532, 4536, 453A, 4541,
 4546, 454E, 4552, 4555, 4559, 455D, 4563, 4568, 456B, 4570, 4579, 4581,
-4584, 458F, 4592, 4597, 45A0, 45A3, 45A6, 45AA, 45AD, 45B1 and 45B4 add `-Y`
-for overlay callbacks.
+4584, 458F, 4592, 4597, 45A0, 45A3, 45A6, 45AA, 45AD, 45B1, 45B4 and 45B7
+add `-Y` for overlay callbacks.
 The parts bin, file dialog, music box, hint editor, player progress,
 level and sign-in modules also use `-a1` for byte alignment.
 The tables in 211B and far data in
@@ -44,7 +44,7 @@ accounting for MZ header size. It also checks object lengths and the
 locations of DOS relocation words. It checks every byte and the encoding
 and order of each relocation record across twenty complete code
 segments, nine far data segments, the overlay information in 44D7
-and the frame data in DGROUP. For overlays 49 through 77 it checks the
+and the frame data in DGROUP. For overlays 49 through 78 it checks the
 resident stubs, separate overlay code, ordered fixups and padding. A mismatch
 fails the build.
 
@@ -187,12 +187,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/tour.c (overlay 75) | 6C150–6C403 | 4 | 692 |
 | src/userpref.c (overlay 76) | 6C450–6C7BB | 3 | 876 |
 | src/sysres.c (overlay 77) | 6C820–6C9AC | 1 | 397 |
-| **Game code segments, including tables** | | **1,165** | **274,489** |
+| src/credits.c (overlay 78) | 6C9D0–6CE10 | 5 | 1,089 |
+| **Game code segments, including tables** | | **1,170** | **275,578** |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB string exception helpers and tables | 0F26A–0F531 | | 712 |
-| **Code segments including overlay and string runtimes** | | | **282,678** |
+| **Code segments including overlay and string runtimes** | | | **283,767** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -293,6 +294,9 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay 77 resident stub and entry table | 4AF40–4AF64 | | 37 |
 | Overlay 77 ordered fixups | 6C9AD–6C9CA | | 30 |
 | Overlay 77 alignment padding | 6C9CB–6C9CF | | 5 |
+| Overlay 78 resident stub and entry table | 4AF70–4AFA8 | | 57 |
+| Overlay 78 ordered fixups | 6CE11–6CE5C | | 76 |
+| Overlay 78 alignment padding | 6CE5D–6CE5F | | 3 |
 | src/main.c overlay buffer size and cursor defaults | 4B49C–4B4A3 | | 8 |
 | src/init.c and src/startup.c literals | 4B4A4–4B5A4 | | 257 |
 | src/runstate.c | 4B5A6–4B5CB | | 38 |
@@ -325,6 +329,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/tour.c tab order, filenames and replay format | 4EC1A–4EC53 | | 58 |
 | src/userpref.c defaults, language name, tab order and filenames | 4EC54–4ECBB | | 104 |
 | src/sysres.c message pointers, filename, file modes and error text | 4ECBC–4ECF1 | | 54 |
+| src/credits.c color tables and filenames | 4ECF2–4ED21 | | 48 |
 | Part animation, anchor, geometry and other initial data | 4EDC2–4F137 | | 886 |
 | Initial bitmap flags | 4F138–4F139 | | 2 |
 | EMS settings, device name, error message and handle table | 4F13A–4F231 | | 248 |
@@ -343,7 +348,7 @@ Offsets below are inclusive file offsets in the installed executable.
 | Overlay exit callback | 51326–5132B | | 6 |
 | Borland C0M.OBJ code | 05400–056A2 | | 675 |
 
-All 2,709 MZ relocation sites and all 2,912 overlay fixups in the partial
+All 2,709 MZ relocation sites and all 2,950 overlay fixups in the partial
 link match. The Borland startup data still has a one-byte copyright year
 difference at 0x4B185. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
@@ -1281,8 +1286,8 @@ current partial link. Both resolve to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
-`_TEXT`. TLINK creates the stubs and 100,224 bytes of payload for overlays
-49 through 77. Overlays 78 through 82 still have separate STUBSEG reservations.
+`_TEXT`. TLINK creates the stubs and 101,392 bytes of payload for overlays
+49 through 78. Overlays 79 through 82 still have separate STUBSEG reservations.
 
 ### Segment 44E8 is complete
 
@@ -2673,6 +2678,44 @@ file runtime and substitutes for game allocation and shutdown. It
 verified all 66 messages across the base archive, four language packs
 and a standalone override. It also checked buffer replacement and
 the error path for a missing archive and an incomplete resource name.
+
+### Segment 45B7 is complete
+
+FBOV row 78 describes a 57-byte resident stub at 45B7:0000–0038.
+All five routines in [credits.c](src/credits.c) match from C with
+`bcc -c -mm -2 -O -G -Z -Y`.
+
+| Code | Stub | Inferred routine |
+| --- | --- | --- |
+| 0000 | 0034 | `credits` |
+| 019F | 002F | `credits_event` |
+| 01B1 | 002A | `scroll_credits` |
+| 01EE | 0025 | `draw_credits` |
+| 0408 | 0020 | `animate_hands` |
+
+[Startup](src/main.c) and the [main menu](src/menu.c) call the same
+entry after the intro sequences. It centers the platform from
+`CREDITS.ITF` across both display areas. Widget 33005 scrolls the
+text in a 184×139 window. Widget 33004 cycles through the hand animation.
+The Done button or the end of the string table closes the dialog.
+
+The scroll offset starts at 50 pixels. Each update advances it by one
+pixel and uses the [timer](src/startup.c) at DS:67EB to compensate for
+slower updates. Three four-byte color tables at DS:3BA2 fade headings,
+underlines and names near the edges. Lines starting with `_` or `-`
+are underlined. Only `_` adds five pixels of space below the heading.
+
+The 1,168-byte payload at 6C9D0–6CE5F contains 1,089 code bytes, 38
+ordered fixups for 34 far calls and four callback pointers, and three
+padding bytes. Its SHA-256 is
+`4acd58e919b3631666410a553e5697d6671b3e1b84dcc3e1c5fe842cc2867e52`.
+
+An isolated DOSBox-X probe used the installed interface bounds and
+the credit lists from `RESOURCE.001` and all four language packs.
+With simulated graphics and font metrics, all 11,321 text and underline
+calls matched independently calculated positions and colors over 824
+frames. The probe also checked timer values 0–60, hand animation
+wraparound, clipping restoration, dialog exit and display cleanup.
 
 ### Extending the build
 

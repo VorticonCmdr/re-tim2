@@ -2753,6 +2753,57 @@ class LayoutTests(unittest.TestCase):
                     check_overlay(self.image, linked, 77)
                 linked[start+offset] ^= 1
 
+    def test_credits_overlay(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertNotIn(78, CODE)
+        self.assertEqual(check_segment(self.image, linked, 78), (57, 0))
+        self.assertEqual(check_overlay(self.image, linked, 78), (1089, 38, 3))
+        base = word(linked, 8) * 16
+        stub = base + 0x45b70
+        offset, size, fixbytes, count = unpack_from('<IHHH', linked, stub+4)
+        self.assertEqual((offset, size, fixbytes, count), (100224, 1089, 76, 5))
+        self.assertEqual([word(linked, stub+34+5*i) for i in range(count)],
+                         [0x408, 0x1ee, 0x1b1, 0x19f, 0])
+        self.assertEqual(self.map_entries(78), {
+            0: 'CREDITS', 0x19f: 'CREDITS_EVENT', 0x1b1: 'SCROLL_CREDITS',
+            0x1ee: 'DRAW_CREDITS', 0x408: 'ANIMATE_HANDS'})
+        payload = fbov_directory(linked)[0] + 16
+        start = payload + offset
+        fixups = unpack_from('<38H', linked, start+size)
+        self.assertEqual(fixups, self.image.overlays[78].fixups)
+        callbacks = [p for p in fixups if word(linked, start+p) == 78*8]
+        self.assertEqual([unpack_from('<BHBH', linked, start+p-1) for p in sorted(callbacks)],
+                         [(0x68, 78*8, 0x68, slot) for slot in (0x25, 0x2a, 0x20, 0x2f)])
+        self.assertEqual(sum(linked[start+p-3] == 0x9a for p in fixups), 34)
+        # Startup calls the resident stub directly. The menu uses an overlay fixup.
+        self.assertEqual(unpack_from('<BHH', linked, base+0x197f8-self.image.header),
+                         (0x9a, 0x34, 0x45b7))
+        self.assertEqual(unpack_from('<BHH', linked, payload+0x4f90+0x2c3), (0x9a, 0x34, 78*8))
+
+    def test_credits_data(self):
+        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        self.assertEqual(check_ordered_range(self.image, linked, 'credits data',
+                                             0x4ecf2, 0x4ed22), (48, 0))
+        ds = word(linked, 8) * 16 + self.image.segments[83].base
+        self.assertEqual(unpack_from('<12B', linked, ds+0x3ba2),
+                         (14, 10, 2, 9, 11, 3, 3, 9, 15, 11, 3, 9))
+        self.assertEqual(linked[ds+0x3bae:ds+0x3bd2],
+                         b'CREDITS.ITF\0CREDITS.RES\0CREDITS.BMP\0')
+        names = self.map_entries(83)
+        self.assertEqual([names[p] for p in (0x67eb, 0x7d10, 0x7d12)],
+                         ['CREDITS_TICKS', 'CREDITS_DONE', 'CREDITS_SCROLL'])
+
+    def test_credits_overlay_corruption(self):
+        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        start = fbov_directory(linked)[0] + 16 + 100224
+        for region, offset in [('code', 0), ('code', 0x1ee), ('code', 1088),
+                               ('fixups', 1089), ('padding', 1167)]:
+            with self.subTest(offset=offset):
+                linked[start+offset] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Overlay 78 ' + region):
+                    check_overlay(self.image, linked, 78)
+                linked[start+offset] ^= 1
+
     def test_cpp_string_runtime(self):
         linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
         base = word(linked, 8) * 16
@@ -2868,6 +2919,7 @@ class LayoutTests(unittest.TestCase):
             (75, '45AD', 0x4aed0, 0x4af03),
             (76, '45B1', 0x4af10, 0x4af3e),
             (77, '45B4', 0x4af40, 0x4af64),
+            (78, '45B7', 0x4af70, 0x4afa8),
         ]:
             for offset in (first, last):
                 with self.subTest(index=index, offset=offset):
