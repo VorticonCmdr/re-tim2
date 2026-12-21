@@ -3099,4 +3099,279 @@ mod tests {
         assert!(engine.world.parts.iter().any(|p| p.part_type == 41), "Exploding Blimp (109) must spawn Explosion (41)");
         engine.world.end_run();
     }
+
+    #[test]
+    fn test_batch5_creatures_animals_holiday() {
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::connect_belt;
+        use super::sim::behaviors::{creatures, on_collide, on_pull_checked};
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+
+        // 1. Mandrill Motor (31): pull_31 blocks UP (2), starts DOWN (4), drives belt only while pedaling, bonk dazes.
+        engine.start_workshop();
+        let mand = engine.world.spawn_created_part(31, 100, 150, Some(true));
+        engine.world.reset_part(mand, &engine.assets.part_anims);
+        assert!(!engine.world.part(mand).unwrap().vertices.is_empty(), "Mandrill (31) must have outline");
+        let mconv = engine.world.spawn_created_part(5, 220, 180, Some(true));
+        engine.world.reset_part(mconv, &engine.assets.part_anims);
+        let _mbelt = connect_belt(&mut engine.world, mand, mconv).expect("mandrill-conv belt");
+        let dummy = engine.world.spawn_created_part(9, 400, 100, Some(false));
+        assert!(on_pull_checked(&mut engine.world, dummy, mand, 0, 2, 10, 100), "pull_31 blocks UP (2)");
+        assert!(!on_pull_checked(&mut engine.world, dummy, mand, 0, 4, 10, 100), "pull_31 starts DOWN (4)");
+        assert_eq!(engine.world.part(mand).unwrap().state, -1, "unflipped Mandrill pedals state=-1");
+        engine.world.begin_run();
+        for _ in 0..30 {
+            engine.world.step();
+        }
+        assert_eq!(
+            engine.world.part(mconv).unwrap().state,
+            -2,
+            "Mandrill (31) must drive belt partner at 2x (mand frame={} state={} s4={} s9={} s5={} s7={} s8={})",
+            engine.world.part(mand).unwrap().frame,
+            engine.world.part(mand).unwrap().state,
+            engine.world.anim_start(31, 4),
+            engine.world.anim_start(31, 9),
+            engine.world.anim_start(31, 5),
+            engine.world.anim_start(31, 7),
+            engine.world.anim_start(31, 8),
+        );
+        // Bonk head on edge 0 -> dazes (span_a=48), stops state & stops belt partner.
+        on_collide(&mut engine.world, dummy, mand, 0, 0);
+        assert_eq!(engine.world.part(mand).unwrap().span_a[0], 48);
+        assert_eq!(engine.world.part(mand).unwrap().state, 0);
+        engine.world.step();
+        assert_eq!(engine.world.part(mconv).unwrap().state, 0, "Dazed Mandrill stops driving belt");
+        engine.world.end_run();
+
+        // 2. Fish Tank (15): swims intact, shatters on bump (returns false, clears vertices).
+        engine.start_workshop();
+        let tank = engine.world.spawn_created_part(15, 200, 200, Some(true));
+        engine.world.reset_part(tank, &engine.assets.part_anims);
+        assert!(!engine.world.part(tank).unwrap().vertices.is_empty());
+        let tball = engine.world.spawn_created_part(9, 200, 160, Some(false));
+        let bounce = on_collide(&mut engine.world, tball, tank, 0, 0);
+        assert!(!bounce, "First hit breaking Fish Tank (15) must return false");
+        assert!(engine.world.part(tank).unwrap().vertices.is_empty(), "Broken Fish Tank clears vertices");
+        engine.world.begin_run();
+        for _ in 0..10 {
+            engine.world.step();
+        }
+        assert!(engine.world.part(tank).unwrap().frame >= 1);
+        engine.world.end_run();
+
+        // 3. Boris the Bat (32): hangs with outline at frame 0, bump sets state=1, clears outline & flies.
+        engine.start_workshop();
+        let bat = engine.world.spawn_created_part(32, 200, 150, Some(false));
+        engine.world.reset_part(bat, &engine.assets.part_anims);
+        assert!(!engine.world.part(bat).unwrap().vertices.is_empty(), "Hanging Bat has outline");
+        let bball = engine.world.spawn_created_part(9, 200, 180, Some(false));
+        on_collide(&mut engine.world, bball, bat, 0, 0);
+        assert_eq!(engine.world.part(bat).unwrap().state, 1);
+        engine.world.begin_run();
+        engine.world.step();
+        assert!(engine.world.part(bat).unwrap().frame >= 1, "Flying Bat animates");
+        assert!(engine.world.part(bat).unwrap().vertices.is_empty(), "Flying Bat clears outline");
+        engine.world.end_run();
+
+        // 4. Cupid (33): flies horizontally, flips on wall collide, pops Balloon (4) & Hot Air Balloon (79).
+        engine.start_workshop();
+        let cupid = engine.world.spawn_created_part(33, 250, 200, Some(false));
+        engine.world.reset_part(cupid, &engine.assets.part_anims);
+        let balloon = engine.world.spawn_created_part(4, 230, 200, Some(false));
+        engine.world.reset_part(balloon, &engine.assets.part_anims);
+        let hab = engine.world.spawn_created_part(79, 270, 200, Some(false));
+        engine.world.reset_part(hab, &engine.assets.part_anims);
+        engine.world.begin_run();
+        engine.world.step();
+        assert_eq!(engine.world.part(cupid).unwrap().vel.0, -0x200, "Unflipped Cupid flies LEFT");
+        // Cupid (unflipped) arrow hits balloon on angle with bit 0x8000 set.
+        on_collide(&mut engine.world, balloon, cupid, 0, 0x8000);
+        assert_eq!(engine.world.part(balloon).unwrap().state, 1, "Cupid pops Balloon (4)");
+        // Wall collision flips Cupid to RIGHT.
+        creatures::on_cupid_mover_collide(&mut engine.world, cupid, hab, 0x8000);
+        assert_ne!(engine.world.part(cupid).unwrap().flags2 & 0x10, 0, "Cupid flips on wall hit");
+        assert_eq!(engine.world.part(hab).unwrap().state, 2, "Flipped Cupid pops Hot Air Balloon (79 -> state 2)");
+        engine.world.end_run();
+
+        // 5. Curie Cat (12): startled by bump (s_scared), leaps ±44px.
+        engine.start_workshop();
+        let cat = engine.world.spawn_created_part(12, 200, 200, Some(false));
+        engine.world.reset_part(cat, &engine.assets.part_anims);
+        let c_shelf = engine.world.spawn_created_part(1, 160, 242, Some(true));
+        if let Some(s) = engine.world.part_mut(c_shelf) {
+            s.size = (200, 16);
+            s.default_size = (200, 16);
+            s.set_rect_vertices();
+        }
+        let c_scared = engine.world.anim_start(12, 4);
+        let c_ball = engine.world.spawn_created_part(9, 180, 200, Some(false));
+        on_collide(&mut engine.world, c_ball, cat, 0, 0);
+        assert_eq!(engine.world.part(cat).unwrap().frame, c_scared, "Bump startles Cat (12)");
+        engine.world.begin_run();
+        for _ in 0..16 {
+            engine.world.step();
+        }
+        assert!(
+            engine.world.part(cat).unwrap().pos.0 > 200,
+            "Startled Cat (12) leaps forward: cat={:?} size={:?} frame={} span_a={} flags2={:#x} c_scared={c_scared}",
+            engine.world.part(cat).unwrap().pos,
+            engine.world.part(cat).unwrap().size,
+            engine.world.part(cat).unwrap().frame,
+            engine.world.part(cat).unwrap().span_a[0],
+            engine.world.part(cat).unwrap().flags2,
+        );
+        engine.world.end_run();
+
+        // 6. Newton Mouse (42) & Mouse Hole (66) & Cheese (52): Mouse eats cheese & enters hole.
+        engine.start_workshop();
+        let mouse = engine.world.spawn_created_part(42, 200, 200, Some(false));
+        engine.world.reset_part(mouse, &engine.assets.part_anims);
+        let hole = engine.world.spawn_created_part(66, 198, 200, Some(true));
+        engine.world.reset_part(hole, &engine.assets.part_anims);
+        engine.world.begin_run();
+        engine.world.step();
+        assert_ne!(engine.world.part(mouse).unwrap().flags2 & 0x2000, 0, "Mouse Hole (66) hides Newton Mouse (42)");
+        assert_eq!(engine.world.part(hole).unwrap().state, 1, "Mouse Hole (66) animates on entry");
+        engine.world.end_run();
+        engine.start_workshop();
+        let m2 = engine.world.spawn_created_part(42, 200, 200, Some(false));
+        engine.world.reset_part(m2, &engine.assets.part_anims);
+        let m2_shelf = engine.world.spawn_created_part(1, 160, 224, Some(true));
+        if let Some(s) = engine.world.part_mut(m2_shelf) {
+            s.size = (200, 16);
+            s.default_size = (200, 16);
+            s.set_rect_vertices();
+        }
+        let cheese = engine.world.spawn_created_part(52, 210, 208, Some(false));
+        engine.world.reset_part(cheese, &engine.assets.part_anims);
+        let m_eat = engine.world.anim_start(42, 10);
+        engine.world.begin_run();
+        let mut saw_eat = false;
+        for _ in 0..10 {
+            engine.world.step();
+            if engine.world.part(m2).unwrap().frame >= m_eat {
+                saw_eat = true;
+            }
+        }
+        assert!(saw_eat, "Newton Mouse (42) reacts to / eats adjacent Cheese (52)");
+        engine.world.end_run();
+
+        // 7. Mel Schlemming (54) & Mel's House (58): wakes, walks, enters House, hard fall splats.
+        engine.start_workshop();
+        let mel = engine.world.spawn_created_part(54, 200, 200, Some(false));
+        engine.world.reset_part(mel, &engine.assets.part_anims);
+        let m_shelf = engine.world.spawn_created_part(1, 160, 240, Some(true));
+        if let Some(s) = engine.world.part_mut(m_shelf) {
+            s.size = (200, 16);
+            s.default_size = (200, 16);
+            s.set_rect_vertices();
+        }
+        let m_ball = engine.world.spawn_created_part(9, 190, 200, Some(false));
+        on_collide(&mut engine.world, m_ball, mel, 0, 0x0000);
+        assert_eq!(engine.world.part(mel).unwrap().span_a[0], 1, "Bump wakes Mel (54)");
+        engine.world.begin_run();
+        let start_x = engine.world.part(mel).unwrap().pos.0;
+        for _ in 0..12 {
+            engine.world.step();
+        }
+        assert!(engine.world.part(mel).unwrap().pos.0 > start_x, "Awake Mel (54) walks forward");
+        engine.world.end_run();
+        // Mel enters House (58).
+        engine.start_workshop();
+        let mel_h = engine.world.spawn_created_part(54, 210, 220, Some(false));
+        engine.world.reset_part(mel_h, &engine.assets.part_anims);
+        let house = engine.world.spawn_created_part(58, 200, 180, Some(true));
+        engine.world.begin_run();
+        engine.world.step();
+        assert_ne!(engine.world.part(mel_h).unwrap().flags2 & 0x2000, 0, "Mel's House (58) hides Mel (54)");
+        assert!(engine.world.part(house).unwrap().state >= 1, "Mel's House (58) celebrates entry");
+        engine.world.end_run();
+        // Hard fall splats Mel (54).
+        engine.start_workshop();
+        let mel_f = engine.world.spawn_created_part(54, 200, 100, Some(false));
+        engine.world.reset_part(mel_f, &engine.assets.part_anims);
+        let m_fall = engine.world.anim_start(54, 8);
+        let m_land = engine.world.anim_start(54, 9);
+        let floor = engine.world.spawn_created_part(1, 180, 200, Some(true));
+        if let Some(m) = engine.world.part_mut(mel_f) {
+            m.frame = m_fall;
+            m.vel = (0, 0x2000);
+        }
+        creatures::on_mel_mover_collide(&mut engine.world, mel_f, floor, 0x0000);
+        assert_eq!(engine.world.part(mel_f).unwrap().frame, m_land, "Hard landing enters Mel land/splat frame");
+        assert_eq!(engine.world.part(mel_f).unwrap().span_b[0], 1, "vy > 0x1C00 marks Mel splat");
+
+        // 8. Alligator (61): eats Mouse (42)/Mel (54), chomps & launches Ball (9) upward.
+        engine.start_workshop();
+        let gator = engine.world.spawn_created_part(61, 200, 200, Some(true));
+        engine.world.reset_part(gator, &engine.assets.part_anims);
+        let g_mouse = engine.world.spawn_created_part(42, 200, 180, Some(false));
+        let eat_bounce = on_collide(&mut engine.world, g_mouse, gator, 0, 0);
+        assert!(!eat_bounce);
+        assert_ne!(engine.world.part(g_mouse).unwrap().flags2 & 0x2000, 0, "Alligator (61) eats Mouse (42)");
+        let g_ball = engine.world.spawn_created_part(9, 200, 180, Some(false));
+        let chomp_bounce = on_collide(&mut engine.world, g_ball, gator, 0, 0);
+        assert!(!chomp_bounce);
+        assert!(engine.world.part(g_ball).unwrap().vel.1 < -0x800, "Alligator (61) launches ball upward");
+
+        // 9. Leprechaun (65): bump dances 4 loops then stops (state = 0).
+        engine.start_workshop();
+        let lep = engine.world.spawn_created_part(65, 200, 200, Some(false));
+        let l_ball = engine.world.spawn_created_part(9, 200, 180, Some(false));
+        on_collide(&mut engine.world, l_ball, lep, 0, 0);
+        assert_eq!(engine.world.part(lep).unwrap().state, 1);
+        assert_eq!(engine.world.part(lep).unwrap().span_b[0], 4);
+        engine.world.begin_run();
+        for _ in 0..200 {
+            engine.world.step();
+        }
+        assert_eq!(engine.world.part(lep).unwrap().state, 0, "Leprechaun (65) stops after 4 dance loops");
+        engine.world.end_run();
+    }
+
+    #[test]
+    fn test_all_206_levels_load_step_and_render() {
+        use super::game::engine::TOTAL_PUZZLES;
+        use super::game::Tim2Engine;
+        use super::gfx::{SCREEN_HEIGHT, SCREEN_WIDTH};
+        use std::collections::BTreeSet;
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        let total = TOTAL_PUZZLES;
+        let mut rgba = vec![0u8; SCREEN_WIDTH * SCREEN_HEIGHT * 4];
+        let mut seen_types: BTreeSet<u16> = BTreeSet::new();
+        for idx in 0..total {
+            engine
+                .load_puzzle(idx, true)
+                .unwrap_or_else(|e| panic!("Failed to load level #{idx}: {e}"));
+            for p in &engine.world.parts {
+                seen_types.insert(p.part_type);
+            }
+            for s in &engine.world.bin_slots {
+                seen_types.insert(s.part_type);
+            }
+            engine.world.begin_run();
+            for _ in 0..30 {
+                engine.world.step();
+            }
+            engine.render(&mut rgba);
+            // Ensure no part has a negative or corrupted frame index.
+            for p in &engine.world.parts {
+                assert!(
+                    p.frame >= 0,
+                    "Level #{idx} ({}) part type {} has negative frame {}",
+                    engine.world.name,
+                    p.part_type,
+                    p.frame
+                );
+            }
+            engine.world.end_run();
+        }
+        assert!(
+            seen_types.len() >= 100,
+            "Expected wide part coverage across 206 levels, saw {} types",
+            seen_types.len()
+        );
+    }
 }

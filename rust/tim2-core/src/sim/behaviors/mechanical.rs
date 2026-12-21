@@ -701,7 +701,9 @@ fn enter_pipe(world: &mut SimWorld, mover_id: PartId, start_id: PartId, incoming
             m.contact_part = None;
         }
     }
-    if mtype == 109 {
+    if mtype == 54 {
+        super::creatures::turn_type_54(world, mover_id, out);
+    } else if mtype == 109 {
         let s_turn_l = world.anim_start(109, 3);
         let s_turn_r = world.anim_start(109, 4);
         if let Some(m) = world.part_mut(mover_id) {

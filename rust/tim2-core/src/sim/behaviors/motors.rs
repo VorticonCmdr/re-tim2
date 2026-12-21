@@ -85,8 +85,7 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         31 => {
             // Mandrill Motor (`src/behavior/type31.c:reset_31`).
-            let s4 = world.anim_start(31, 4);
-            let s8 = world.anim_start(31, 8);
+            let (_, s4, _, _, _, s8, _) = seqs_31(world);
             if let Some(p) = world.part_mut(id) {
                 let flipped = (p.flags2 & 0x10) != 0;
                 p.hub = (if flipped { 71 } else { 34 }, 66);
@@ -97,6 +96,7 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
                     p.anchors[0] = (if flipped { 9 } else { 92 }, 71);
                 }
             }
+            world.set_part_outline(id, 0);
         }
         40 => {
             // Pinwheel (`src/behavior/type40.c:reset_40`).
@@ -285,12 +285,26 @@ pub fn on_collide(
             }
             true
         }
-        // Mandrill Motor (`31`): hitting the cage wakes/resets it.
+        // Mandrill Motor (`31` — `src/behavior/type31.c:collide_31`).
         31 => {
-            if let Some(p) = world.part_mut(target_id) {
-                if p.span_a[0] == 0 {
-                    p.span_a[0] = 48;
-                    p.state = if (p.flags2 & 0x10) != 0 { 1 } else { -1 };
+            let (flipped, vc, span_a, frame) = match world.part(target_id) {
+                Some(t) => ((t.flags2 & 0x10) != 0, t.vertices.len().max(1) as i32, t.span_a[0], t.frame),
+                None => return true,
+            };
+            let eff_edge = if flipped { (vc - edge - 2).rem_euclid(vc) } else { edge };
+            if span_a == 0 {
+                let (_, s4, s9, _, s7, s8, _) = seqs_31(world);
+                if eff_edge < 5 {
+                    if let Some(p) = world.part_mut(target_id) {
+                        p.span_a[0] = 48;
+                        p.state = 0;
+                        p.frame = if frame < s4 { s8 } else { s7 };
+                    }
+                } else if eff_edge == 5 && frame >= s9 && frame < s7 {
+                    let kick = if flipped { 0x800 } else { -0x800 };
+                    if let Some(mp) = world.part_mut(mover_id) {
+                        mp.vel.0 = mp.vel.0.saturating_add(kick);
+                    }
                 }
             }
             true
@@ -317,6 +331,52 @@ pub fn on_collide(
         }
         _ => true,
     }
+}
+
+/// Mandrill Motor (`31`) sequence tags: `(s3, s4, s9, s5, s7, s8, s_end)`.
+#[inline]
+fn seqs_31(world: &SimWorld) -> (i32, i32, i32, i32, i32, i32, i32) {
+    (
+        world.anim_start(31, 3),
+        world.anim_start(31, 4),
+        world.anim_start(31, 9),
+        world.anim_start(31, 5),
+        world.anim_start(31, 7),
+        world.anim_start(31, 8),
+        world.anim_start(31, -1),
+    )
+}
+
+/// Rope pull callback for Mandrill Motor (`31` — `src/behavior/type31.c:pull_31`).
+pub fn on_pull_checked_31(world: &mut SimWorld, target_id: PartId, direction: i32) -> bool {
+    if (direction & 7) == 1 {
+        return false;
+    }
+    let raw = direction & 0x8006;
+    let dir_bits = raw & 0x7FFF;
+    let (_, s4, _, _, s7, s8, _) = seqs_31(world);
+    let (state, frame, flipped) = match world.part(target_id) {
+        Some(p) => (p.state, p.frame, (p.flags2 & 0x10) != 0),
+        None => return false,
+    };
+    if dir_bits == 2 {
+        return true;
+    }
+    if dir_bits == 4 {
+        if frame == s8 {
+            if let Some(p) = world.part_mut(target_id) {
+                p.frame = s7;
+            }
+        } else if state != 0 || frame >= s4 {
+            return true;
+        }
+    }
+    if raw == 4 && state == 0 {
+        if let Some(p) = world.part_mut(target_id) {
+            p.state = if flipped { 1 } else { -1 };
+        }
+    }
+    false
 }
 
 /// Rope pull callbacks (`pull_31`, `pull_89`, `pull_90`).
@@ -619,26 +679,74 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         // Mandrill Motor (`31` — `src/behavior/type31.c:update_31`).
         31 => {
-            let state = world.part(id).map(|p| p.state).unwrap_or(0);
+            let (_, s4, s9, s5, s7, s8, s_end) = seqs_31(world);
+            let (state, frame, prev_frame, span_a, flipped, timer) = match world.part(id) {
+                Some(p) => (p.state, p.frame, p.prev_frame, p.span_a[0], (p.flags2 & 0x10) != 0, p.timer),
+                None => return,
+            };
             if let Some(partner) = belt_partner(world, id) {
                 if let Some(pp) = world.part_mut(partner) {
                     if (pp.flags2 & 0x800) == 0 {
-                        pp.state = state * 2;
+                        pp.state = if frame >= s9 && frame < s7 { state * 2 } else { 0 };
                     }
                 }
             }
-            let count = world.anim_count(31) as i32;
-            if let Some(p) = world.part_mut(id) {
-                if p.span_a[0] > 0 {
-                    p.span_a[0] -= 1;
-                }
-                if state != 0 {
-                    let start = 4.min(count.saturating_sub(1));
-                    p.frame += 1;
-                    if p.frame < start || p.frame >= count {
-                        p.frame = start;
+            let mut new_frame = frame;
+            if span_a > 0 {
+                let ns = span_a - 1;
+                let mut new_state = state;
+                if ns == 0 {
+                    if frame >= s8 {
+                        new_frame = 0;
+                    } else {
+                        new_state = if flipped { 1 } else { -1 };
+                        new_frame = s5;
+                    }
+                } else {
+                    new_frame = frame + 1;
+                    if new_frame == s8 {
+                        new_frame = s7;
+                    } else if new_frame == s_end {
+                        new_frame = s8;
                     }
                 }
+                if let Some(p) = world.part_mut(id) {
+                    p.span_a[0] = ns;
+                    p.state = new_state;
+                    p.frame = new_frame;
+                }
+            } else if state != 0 {
+                if new_frame < s4 {
+                    new_frame = s4 - 1;
+                }
+                new_frame += 1;
+                if new_frame == s7 {
+                    new_frame = s5;
+                }
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = new_frame;
+                }
+            } else {
+                let mut t = if timer <= 0 { 120 } else { timer };
+                if new_frame == 0 {
+                    t -= 1;
+                    if t <= 0 {
+                        new_frame = 1;
+                        t = 40 + (world.rand_u16() as i32 % 200);
+                    }
+                } else if new_frame < s4 {
+                    new_frame += 1;
+                    if new_frame == s4 {
+                        new_frame = 0;
+                    }
+                }
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = new_frame;
+                    p.timer = t;
+                }
+            }
+            if new_frame != prev_frame {
+                reset(world, id, 31);
             }
         }
         // Pinwheel (`40` — `src/behavior/type40.c:update_40`).

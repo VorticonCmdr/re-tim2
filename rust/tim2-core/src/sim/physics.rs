@@ -1034,8 +1034,19 @@ fn respond_to_contact(world: &mut SimWorld, id: PartId, depth: u8) {
     }
     if (flags & 6) != 0 {
         let mtype = world.part(id).map(|p| p.part_type).unwrap_or(0);
-        if mtype == 109 {
-            super::behaviors::air_fire::on_blimp_mover_collide(world, id);
+        match mtype {
+            109 => super::behaviors::air_fire::on_blimp_mover_collide(world, id),
+            33 => {
+                if let Some(nid) = contact_part {
+                    super::behaviors::creatures::on_cupid_mover_collide(world, id, nid, impact_angle);
+                }
+            }
+            54 => {
+                if let Some(nid) = contact_part {
+                    super::behaviors::creatures::on_mel_mover_collide(world, id, nid, impact_angle);
+                }
+            }
+            _ => {}
         }
     }
     if (flags & 2) != 0 {

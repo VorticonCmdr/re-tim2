@@ -389,7 +389,8 @@ pub fn on_pull_checked(
             air_fire::on_pull_checked(world, puller_id, target_id, target_type, direction, force)
         }
         27 | 29 => electric_light::on_pull_checked(world, target_id, target_type, direction),
-        31 | 89 | 90 => {
+        31 => motors::on_pull_checked_31(world, target_id, direction),
+        89 | 90 => {
             motors::on_pull(world, target_id, target_type, direction);
             false
         }
@@ -621,10 +622,16 @@ pub fn activate_nearby(world: &mut SimWorld, source_id: PartId, left: i32, right
                 }
             }
             12 => {
-                // Curie Cat panics when near flame.
+                // Curie Cat (`src/ignite.c:21-29`): jump to scared frame on flame proximity.
+                let s_idle1 = world.anim_start(12, 9);
+                let frame = world.part(qid).map(|q| q.frame).unwrap_or(0);
+                let side_tag = if frame < s_idle1 { 4 } else { 14 };
+                let s_scared = world.anim_start(12, side_tag);
                 if let Some(q) = world.part_mut(qid) {
-                    q.state = 3;
-                    q.vel.1 = -0x800;
+                    if q.frame < s_scared {
+                        q.frame = s_scared;
+                        q.span_a[0] = 0;
+                    }
                 }
             }
             _ => {}
