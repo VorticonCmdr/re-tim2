@@ -15,6 +15,7 @@ assume cs:VIDEO_TEXT
 public _copy_box
 public _start_keyboard
 public reset_keyboard
+public _keyboard_probe
 public _read_key
 public _key_pressed
 
@@ -333,6 +334,7 @@ loc_4b9d:
     je loc_4bb1
     mov al, 20h
     out 20h, al
+_keyboard_probe label byte
     jmp short loc_4bfb
     nop
 loc_4bb1:

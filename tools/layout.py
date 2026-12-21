@@ -1,4 +1,4 @@
-"""Generate uninitialized 16-bit OMF reservations for unrecovered TIM2 addresses."""
+"""Define TIM2 link order, segment alignment and uninitialized data in 16-bit OMF."""
 from struct import pack
 
 from bc40.medium import CM_FAR, CM_RUNTIME
@@ -74,6 +74,8 @@ UNITS = {
         ('scrfile', 0x17c8e, 0x17f64),
         ('bmpfile', 0x17f64, 0x185d4),
     ]),
+    5: ('MEMORY', [('memory', 0x185d4, 0x18984)]),
+    6: ('RESMGR', [('resmgr', 0x18984, 0x1966a)]),
     7: ('TOGGLE', [('toggle', 0x1966a, 0x19766)]),
     8: ('MAIN', [
         ('main', 0x19766, 0x1a00b),
@@ -333,19 +335,10 @@ def overlay_objects(name):
     return (name,)
 
 
-# Publics for missing modules only. New definitions must replace their labels.
-CODE = {
-    5: {'_init_memory': 0x4, '_allocate': 0x137, '_deallocate': 0x29c},
-    6: {'_init_1358': 0x4, '_close_1358': 0x121,
-        '_add_resource': 0x224, '_remove_resource': 0x450, '_find_resource': 0x598,
-        '_resource_name': 0x739, '_resource_index': 0x847, '_resource_refs': 0xa00,
-        '_lock_resource': 0x6bd, '_unlock_resource': 0x6f6, '_set_resource_data': 0x917,
-        '_resource_data': 0x7d9, '_set_resource_index': 0x989,
-        '_reclaim_memory': 0xadd},
-}
 BSS = {'_language_archive': 0x61e2,
        '_cd_current': 0x61f0, '_cd_available': 0x61f2, '_cd_requested': 0x61f4,
        '_cd_suspended': 0x61f6, '_cd_track': 0x61f8,
+       '_memory_arg': 0x64da,
        '_cached_handle': 0x64dc, '_cached_resource': 0x64de, '_write_failed': 0x64e0,
        '_probing_cd': 0x64e2, '_disk_error': 0x64e4, '_resource_files': 0x64e6,
        '_volumes': 0x659a, '_last_read_handle': 0x6642, '_last_file': 0x6644,
@@ -353,6 +346,9 @@ BSS = {'_language_archive': 0x61e2,
        '_reopen_volume': 0x6649, '_resource_count': 0x664a, '_current_key': 0x664b,
        '_current_volume': 0x664f, '_cd_volume': 0x6651, '_volume_count': 0x6653,
        '_saved_handler': 0x6655,
+       '_resource_path': 0x665a, '_high_slot': 0x66aa, '_handlers': 0x66ac,
+       '_resource_blocks': 0x66b0, '_block_size': 0x66b4, '_initial_count': 0x66b6,
+       '_handler_count': 0x66b8, '_access_clock': 0x66ba, '_resource_policy': 0x66be,
        '_cursor_frame': 0x66c2, '_cursor_wait': 0x66c4,
        '_path_buffer': 0x66c6, '_state_6716': 0x6716, '_pool_base': 0x6718,
        '_base_path': 0x671a, '_line_depth': 0x67a0, '_regions': 0x67a2,
@@ -593,15 +589,9 @@ def generate(work, image):
         seg = image.segments[i]
         pos = seg.base + seg.start
         units = UNITS.get(i, (None, []))[1]
-        segment = segment_name(i)
-        cls = {0: 'FAR_DATA', 1: 'CODE'}[seg.flags]
-        # A recovered table may have unresolved symbols on either side.
-        labels = CODE.get(i, {})
         for obj, first, last in units:
-            before = {k: v for k, v in labels.items() if seg.base + v < first - image.header}
-            if first != image.header + pos or before:
-                specs.append((segment, cls, first-image.header-pos,
-                              relative(before, pos-seg.base)))
+            if first != image.header + pos:
+                raise ValueError(f'Noncontiguous {segment_name(i)} at {obj}')
             if obj == 'ctor2':
                 # CM.LIB starts after __OvrSize in DGROUP. Its _TEXTC
                 # contributions are in the subsequent three string members.
@@ -636,19 +626,16 @@ def generate(work, image):
             if obj == 'language':
                 objects.append('RESDATA')
             pos = last-image.header
-            labels = {k: v for k, v in labels.items() if k not in before}
         # The remaining _TEXT space is supplied with the runtime data.
-        end = pos if i == 0 else seg.base + seg.end
-        if pos != end or labels:
-            specs.append((segment, cls, end-pos, relative(labels, pos-seg.base)))
+        end = CM_CODE[1] - image.header if i == 0 else seg.base + seg.end
+        if pos != end:
+            raise ValueError(f'Incomplete {segment_name(i)}')
         if i == 30:
             objects.extend(CM_FAR.values())
     # Borland's runtime BSS follows the application's globals.
     reserve(work / 'PREFIX.OBJ', [
         ('_BSS', 'BSS', 0x8d54-0x61e2, relative(BSS, 0x61e2)),
     ])
-    if specs:
-        flush()
     # TLINK emits MZ records in object order, interleaving different
     # segments. ORDER already fixes the segment layout independently.
     # The stream buffer code precedes the memory manager. The remaining
@@ -657,7 +644,7 @@ def generate(work, image):
     video = [name.upper() for name, _, _ in UNITS[4][1] if name != 'packio']
     for before, group in [
         ('VQT', video),
-        ('TOGGLE', ['RESFILE', 'AUDIOAPI']),
+        ('RESMGR', ['RESFILE', 'AUDIOAPI']),
         ('TEXTFX', ['CURSORS', 'CLASSES']),
         ('SOUND', ['FXSTYLE']),
         ('ANIM', ['TSTATE', 'DEFSTYLE']),

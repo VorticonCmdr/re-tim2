@@ -1,9 +1,9 @@
-"""Regression checks for the installed target and the partial link verifier."""
+"""Regression checks for the installed target and the full Borland rebuild."""
 import re
 from struct import pack, pack_into, unpack_from
 import unittest
 
-from layout import CM_CODE, CODE, OVERLAYS, UNITS
+from layout import CM_CODE, OVERLAYS, UNITS
 from rebuild import check_ordered_range, check_overlay, check_relocation_order, check_segment, compare
 from tim2 import DGROUP_PARTS, Image, ROOT, fbov_directory, relocation_records, word
 from trigtab import arctangent, cosine
@@ -13,6 +13,11 @@ class LayoutTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.image = Image()
+        cls.linked = (ROOT / 'build' / 'TIM2.EXE').read_bytes()
+        cls.symbols = (ROOT / 'build' / 'TIM2.MAP').read_text(encoding='cp437')
+
+    def test_complete_executable(self):
+        self.assertEqual(self.linked, self.image.data)
 
     def test_directory(self):
         image = self.image
@@ -35,13 +40,15 @@ class LayoutTests(unittest.TestCase):
             image.destination(0x45a0, 0x21)
 
     def test_complete_segments(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         for index, bounds, expected in [
             (0, (0, 0, 0xa1f6), (41462, 118)),
             (1, (0x0a1f, 6, 0x641), (1595, 82)),
             (2, (0x0a83, 1, 0x2f5), (756, 10)),
             (3, (0x0ab2, 5, 0x2b6), (689, 0)),
             (4, (0x0add, 6, 0x8404), (33790, 118)),
+            (5, (0x131d, 4, 0x3b4), (944, 39)),
+            (6, (0x1358, 4, 0xcea), (3302, 21)),
             (7, (0x1426, 10, 0x106), (252, 1)),
             (8, (0x1436, 6, 0x12c2), (4796, 182)),
             (9, (0x1562, 2, 0x4cf7), (19701, 181)),
@@ -76,7 +83,6 @@ class LayoutTests(unittest.TestCase):
             with self.subTest(index=index):
                 seg = self.image.segments[index]
                 self.assertEqual((seg.paragraph, seg.start, seg.end), bounds)
-                self.assertNotIn(index, CODE)
                 cursor = self.image.header + seg.base + seg.start
                 units = UNITS[index][1]
                 if index == 0:
@@ -90,7 +96,7 @@ class LayoutTests(unittest.TestCase):
     def map_entries(self, index):
         # TLINK lists each public twice, by name and by address.
         seg = self.image.segments[index]
-        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        symbols = self.symbols
         return {int(off, 16): name for off, name in
                 re.findall(f'{seg.paragraph:04X}:' + r'([0-9A-F]{4}) +(?:idle +)?_(\w+)', symbols)}
 
@@ -108,7 +114,7 @@ class LayoutTests(unittest.TestCase):
         return entries
 
     def test_resource_and_audio_entries(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         entries = {off: name for off, name in self.map_entries(0).items()
                    if 0x2a3 <= off < 0x13bc}
         self.assertEqual(entries, {
@@ -139,7 +145,7 @@ class LayoutTests(unittest.TestCase):
                              pack('<BHBHB', 0xb8, command, 0xe8, 0x1392 - off - 6, 0xcb))
 
     def test_language_selection(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         self.assertEqual(self.check_function_map(1, 4), {
             6: 'CONFIG_STEP', 0x1f0: 'SAVE_LANGUAGE', 0x36b: 'CHANGE_LANGUAGE',
@@ -164,7 +170,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x199:ds+0x1b2], b'*.DAT\0LANGUAGE.RES\0wt\0rb\0')
 
     def test_cd_audio(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         self.assertEqual(self.check_function_map(2, 8), {
             1: 'INIT_CD', 0x0e: 'STOP_CD', 0x18: 'CD_DRIVE', 0x22: 'CD_PLAY',
@@ -183,7 +189,7 @@ class LayoutTests(unittest.TestCase):
                          ['CD_CURRENT', 'CD_AVAILABLE', 'CD_REQUESTED', 'CD_SUSPENDED', 'CD_TRACK'])
 
     def test_mscdex(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         driver = base + self.image.segments[3].base
         self.assertEqual(self.map_entries(3), {
@@ -201,7 +207,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[driver+0x29b:driver+0x2a0], bytes.fromhex('b81015 cd2f'))
 
     def test_stream_methods(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         self.assertEqual(self.map_entries(83)[0x218], 'STREAM_METHODS')
         # These are near offsets in VIDEO_TEXT even though the descriptors
@@ -222,7 +228,7 @@ class LayoutTests(unittest.TestCase):
                           'SOUND_STREAM_SIZE', 'SEEK_SOUND_STREAM'])
 
     def test_video_dispatch(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         cs = base + self.image.segments[4].base
         ds = base + self.image.segments[83].base
@@ -240,7 +246,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[cs+0x384d], 0xc3)
 
     def test_driver_interrupts(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         cs = word(linked, 8) * 16 + self.image.segments[4].base
         # Handler offsets in the timer, keyboard, BIOS tick and mouse setup.
         for site, handler in [(0x3f88, 0x3fd3), (0x4925, 0x49f9),
@@ -250,6 +256,27 @@ class LayoutTests(unittest.TestCase):
                           if para == 0x0add and word(linked, cs+off)], [
             (0x3fdd, 0x45d5), (0x4929, 0x0add), (0x493d, 0x0add), (0x4a06, 0x45d5),
             (0x4bf1, 0x1436), (0x4c0d, 0x45d5), (0x4ffe, 0x0add), (0x58dd, 0x45d5)])
+
+    def test_memory_manager(self):
+        self.assertEqual(self.check_function_map(5, 4), {
+            0x004: 'INIT_MEMORY', 0x137: 'ALLOCATE',
+            0x29c: 'DEALLOCATE', 0x324: 'OFFER_SETUP',
+        })
+        # The EMS check reads a code byte in the keyboard interrupt handler.
+        cs = self.image.header + self.image.segments[5].base
+        self.assertEqual(word(self.linked, cs+0x161), 0x0add)
+        self.assertEqual(self.map_entries(4)[word(self.linked, cs+0x168)], 'KEYBOARD_PROBE')
+        self.assertEqual(self.linked[cs+0x16a], 0xcc)
+
+    def test_resource_manager(self):
+        self.assertEqual(self.check_function_map(6, 17), {
+            0x004: 'INIT_RESOURCES', 0x121: 'CLOSE_RESOURCE_TABLE',
+            0x224: 'ADD_RESOURCE', 0x450: 'REMOVE_RESOURCE', 0x598: 'FIND_RESOURCE',
+            0x6bd: 'LOCK_RESOURCE', 0x6f6: 'UNLOCK_RESOURCE', 0x739: 'RESOURCE_NAME',
+            0x7d9: 'RESOURCE_DATA', 0x847: 'RESOURCE_INDEX', 0x8af: 'RESOURCE_REF_COUNT',
+            0x917: 'SET_RESOURCE_DATA', 0x989: 'SET_RESOURCE_INDEX', 0xa00: 'RESOURCE_REFS',
+            0xa6f: 'RELEASE_RESOURCE', 0xadd: 'RECLAIM_MEMORY', 0xbc4: 'RESOURCE_ENTRY',
+        })
 
     def test_field_functions(self):
         entries = self.check_function_map(9, 74)
@@ -300,7 +327,7 @@ class LayoutTests(unittest.TestCase):
 
         # The draw callbacks are the only nonzero fields. register_style
         # fills the missing methods when the game starts.
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         styles = word(linked, 8) * 16 + self.image.segments[31].base
         for offset, name in [(0x140, 'DRAW_SHADOW'), (0x15c, 'DRAW_HIGHLIGHT')]:
             ptr = styles + offset
@@ -309,7 +336,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(linked[ptr+4:ptr+28], bytes(24))
 
     def test_sound_data(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         ranges = [('sound data', 0x4e226, 0x4e2dc)]
         compare(self.image, linked, ranges)
         # DS:318A points to the default cache list at DS:3180.
@@ -332,7 +359,7 @@ class LayoutTests(unittest.TestCase):
 
     def test_trig_tables(self):
         # Check the generator against the installed tables independently
-        # of the last partial link, including the negative cosine samples.
+        # of the last build, including the negative cosine samples.
         for start, count, function in [(0x265ba, 2049, cosine), (0x275bc, 512, arctangent)]:
             with self.subTest(table=function.__name__):
                 words = pack(f'<{count}h', *(function(i) for i in range(count)))
@@ -340,7 +367,7 @@ class LayoutTests(unittest.TestCase):
 
     def test_trig_relocation(self):
         # CS-relative table references should leave no DOS fixups.
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         pack_into('<HH', linked, word(linked, 24), 0x100c, 0x211b)
         with self.assertRaisesRegex(ValueError, '211B: relocation differs'):
             check_segment(self.image, linked, 12)
@@ -361,7 +388,7 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue(set(calls) <= entries.keys())
 
     def test_turn_data(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         ranges = [('turn data', 0x4e2dc, 0x4e336)]
         compare(self.image, linked, ranges)
         # DS:31A6 holds the initialized settings before setup_match runs.
@@ -404,7 +431,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual((len(types), references, len(slots), len(targets)), (91, 276, 268, 256))
 
     def test_behavior_data(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         ranges = [('part data', 0x4edc2, 0x4f138)]
         compare(self.image, linked, ranges)
         # Type 117 has eight orientations spaced by 1/8 turn at DS:3F76.
@@ -429,7 +456,7 @@ class LayoutTests(unittest.TestCase):
         })
 
     def test_bitmap_tables(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         start = word(linked, 8) * 16 + self.image.segments[16].base
         self.assertEqual(linked[start+0xd2a:start+0xd32], bytes(128 >> i for i in range(8)))
         # Both expansion paths support the same five video modes.
@@ -439,7 +466,7 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(target, expand if mode in (2, 11, 12, 13, 14) else error)
 
     def test_bitmap_state(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         state = self.image.segments[32]
         start = base + state.base
@@ -485,7 +512,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(entries.keys(), prologues | targets)
 
     def test_ems_data(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         ranges = [('bitmap flags', 0x4f138, 0x4f13a), ('EMS data', 0x4f13a, 0x4f232)]
         compare(self.image, linked, ranges)
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -508,7 +535,7 @@ class LayoutTests(unittest.TestCase):
             0x0d13: 'SET_MOUSE_FLAGS', 0x0d37: 'SELECT_CURSOR', 0x0e04: 'MOUSE_SPEED',
             0x1e72: 'SPLIT_SCREEN', 0x2111: 'SNAPSHOT', 0x2376: 'DRAW_PANEL',
         })
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         start = word(linked, 8) * 16 + self.image.segments[18].base
         # init_mouse passes far pointers to the mouse driver and timer.
         for site, handler in [(0x270, 'MOUSE_CALLBACK'), (0x27d, 'POLL_BUTTONS')]:
@@ -519,14 +546,14 @@ class LayoutTests(unittest.TestCase):
                          pack('<9H', 0x1e95, *[0x1ed1]*4, 0x1ea1, 0x1ead, 0x1eb9, 0x1ec5))
 
     def test_mouse_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('mouse data', 0x4f232, 0x4f242)])
         base = word(linked, 8) * 16
         ds = base + self.image.segments[83].base
         self.assertEqual(linked[ds+0x40e2:ds+0x40f2], b'P\0\0\0wb\0\0.LBM\0rb\0')
 
     def test_mouse_state(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         state = self.image.segments[33]
         start = base + state.base
@@ -573,7 +600,7 @@ class LayoutTests(unittest.TestCase):
         calls = [off for _, seg, off in self.image.calls() if seg == 0x336b]
         self.assertEqual(len(calls), 294)
         self.assertEqual(set(calls), entries.keys() - {0x4f4, 0x5e0})
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         start = word(linked, 8) * 16 + self.image.segments[19].base
         # Sound driver cases precede the key table. VideoDrv and KeyDrv
         # both jump directly to the next fgets, retaining the line count.
@@ -583,7 +610,7 @@ class LayoutTests(unittest.TestCase):
                               0x3be, 0x3ea, 0x41d, 0x433))
 
     def test_config_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('config data', 0x4f242, 0x4f395)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         self.assertEqual(linked[ds+0x40f2:ds+0x40f7], b'####\0')
@@ -598,7 +625,7 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(linked[start:start+len(name)+1], name + b'\0')
 
     def test_chunk_state(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         state = self.image.segments[34]
         start = base + state.base
@@ -638,7 +665,7 @@ class LayoutTests(unittest.TestCase):
             (0x168f, 'CARET_BOUNDS'), (0x1a43, 'TEXT_AT_POINT'), (0x1cdc, 'REGISTER_STYLE'),
         ]:
             self.assertEqual(entries[offset], name)
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         start = word(linked, 8) * 16 + self.image.segments[20].base
         # add_resource receives the far callbacks as two immediate pushes.
         for site, name in [(0x1ea, 'EVICT_STRINGS'), (0x8a0, 'EVICT_FONT')]:
@@ -646,14 +673,14 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(entries[word(linked, start+site+4)], name)
 
     def test_text_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('text data', 0x4f396, 0x4f39d)])
         base = word(linked, 8) * 16
         ds = base + self.image.segments[83].base
         self.assertEqual(linked[ds+0x4246:ds+0x424d], b'rb\0\0rb\0')
 
     def test_text_state(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         state = self.image.segments[35]
         start = base + state.base
@@ -695,7 +722,7 @@ class LayoutTests(unittest.TestCase):
             0x003: 'LOAD_ANIMATION', 0x178: 'FREE_ANIMATION', 0x1dd: 'DRAW_ANIM',
             0x309: 'FRAME_END', 0x371: 'ANIM_START', 0x3ec: 'ANIM_BOUNDS',
         })
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         start = word(linked, 8) * 16 + self.image.segments[21].base
         # load_animation passes a far eviction callback to add_resource.
         self.assertEqual(linked[start+0x44:start+0x48], b'\x68\xe3\x35\x68')
@@ -710,7 +737,7 @@ class LayoutTests(unittest.TestCase):
                          pack('<5H', 0x4d4, 0x569, 0x5f5, 0x66f, 0x686))
 
     def test_animation_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('anim tags', 0x4f39e, 0x4f3ad)])
         base = word(linked, 8) * 16
         ds = base + self.image.segments[83].base
@@ -740,7 +767,7 @@ class LayoutTests(unittest.TestCase):
         path = ROOT / 'game' / 'RESOURCE.001'
         if not path.is_file():
             self.skipTest('Installed animation resources unavailable')
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         table = word(linked, 8) * 16 + self.image.segments[36].base
         lengths = unpack_from('<7H', linked, table)
         self.assertTrue(all(lengths))
@@ -791,7 +818,7 @@ class LayoutTests(unittest.TestCase):
         ]:
             self.assertEqual(entries[offset], name)
         # Two input hooks are stored in DGROUP. The stream timer is passed on the stack.
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         start = word(linked, 8) * 16 + self.image.segments[22].base
         for offset, slot, name in [(0x1b5e, 0x806e, 'REPLAY_INPUT'),
                                    (0x1d59, 0x8072, 'RECORD_INPUT')]:
@@ -803,7 +830,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(entries[word(linked, start+0x20b0)], 'STREAM_TICK')
 
     def test_event_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('event data', 0x4f3ae, 0x4f3cb)])
         base = word(linked, 8) * 16
         ds = base + self.image.segments[83].base
@@ -811,7 +838,7 @@ class LayoutTests(unittest.TestCase):
                          b'rb\0\0wb\0ab\0' + bytes(4) + b'SX_0000.RAW\0rb\0')
 
     def test_event_state(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         state = self.image.segments[37]
         start = base + state.base
@@ -854,21 +881,21 @@ class LayoutTests(unittest.TestCase):
             0x155d: 'SET_EDIT_TEXT', 0x15bc: 'SET_EDIT_FONT', 0x15fb: 'MOVE_INTERFACE',
             0x168f: 'ADJUST_WIDGETS',
         })
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         start = word(linked, 8) * 16 + self.image.segments[23].base
         # Scan codes 77 through 83 include Right, End, Down, Page Down and Delete.
         self.assertEqual(linked[start+0x1367:start+0x1375],
                          pack('<7H', 0xe92, 0xf6c, 0xdde, 0xe11, 0xdde, 0xf6c, 0xf2d))
 
     def test_interface_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         compare(self.image, linked, [('iface data', 0x4f3cc, 0x4f3d8)])
         ds = base + self.image.segments[83].base
         self.assertEqual(linked[ds+0x427c:ds+0x4288], b'ITF:\0\0' + b'00000\0')
 
     def test_edit_state(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         state = self.image.segments[38]
         self.assertEqual(self.map_entries(38), {0: 'EDIT_STATE'})
@@ -906,7 +933,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual([word(source, i+7) for i in sites], [14, 14, 16, 16, 8, 18, 18])
 
     def test_toggle_widget(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(self.check_function_map(7, 2), {0xa: 'TOGGLE_EVENT', 0xb1: 'SET_TOGGLE'})
         base = word(linked, 8) * 16
         start = base + self.image.segments[7].base
@@ -920,7 +947,7 @@ class LayoutTests(unittest.TestCase):
                              for _, seg, off in self.image.calls()), 98)
 
     def test_widget_classes(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         table = ('classes', 0x47780, 0x477ee)
         self.assertEqual(check_ordered_range(self.image, linked, *table), (110, 18))
         start = word(linked, 8) * 16 + self.image.segments[31].base
@@ -948,7 +975,7 @@ class LayoutTests(unittest.TestCase):
             check_ordered_range(self.image, bad, *table)
 
     def test_resident_ui_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         start = word(linked, 8) * 16 + self.image.segments[31].base
         data = linked[start:start+0x1148]
         entries = self.map_entries(31)
@@ -983,7 +1010,7 @@ class LayoutTests(unittest.TestCase):
         })
 
     def test_file_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         compare(self.image, linked, [('file data', 0x4f3d8, 0x4f3f0)])
         ds = base + self.image.segments[83].base
@@ -991,7 +1018,7 @@ class LayoutTests(unittest.TestCase):
                          b'[?:]\0\\\0*.*\0<..>\0>\0\\\0*.*\0')
 
     def test_file_list_state(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         state = self.image.segments[39]
         self.assertEqual(self.map_entries(39), {0: 'FILE_NAMES'})
@@ -1019,7 +1046,7 @@ class LayoutTests(unittest.TestCase):
             0x066e: 'READ_FRAMES', 0x09cc: 'FREE_FRAMES', 0x09dc: 'COUNT_FRAMES',
             0x09fc: 'DRAW_BITMAP', 0x0a92: 'DRAW_TILE', 0x0afe: 'READ_SCREEN',
         })
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16 + self.image.segments[25].base
         code = linked[base:base+0x1897]
         # draw_vqt saves the low nibble but pushes DX from CWD as the offset.
@@ -1032,7 +1059,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(entries[(site + 3 + word(code, site+1)) & 0xffff], name)
 
     def test_frame_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         region = ('frame data', 0x50a48, 0x50a93)
         self.assertEqual(check_ordered_range(self.image, linked, *region), (75, 2))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -1044,7 +1071,7 @@ class LayoutTests(unittest.TestCase):
                          b'\0\0SCR:VQT:\0')
 
     def test_driver_functions(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         seg = self.image.segments[26]
         base = word(linked, 8) * 16 + seg.base
         code = linked[base:base+seg.end]
@@ -1077,7 +1104,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual((word(code, 0x3cb8), word(code, 0x3cbc)), (0, 0x1364))
 
     def test_driver_tables(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         region = ('driver data', 0x50a94, 0x50b81)
         self.assertEqual(check_ordered_range(self.image, linked, *region), (237, 0))
         base = word(linked, 8) * 16
@@ -1102,7 +1129,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual((site + 3 + word(code, site+1)) & 0xffff, 0x2ad7)
 
     def test_overlay_manager(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         entries = self.map_entries(29)
         # map_entries strips the first underscore from each public.
@@ -1128,7 +1155,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(word(linked, ds+offset+4), 0x405a)
 
     def test_overlay_state(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         state = self.image.segments[42]
         start = base + state.base
@@ -1158,12 +1185,12 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(data[0x130:0x150], bytes(32))
 
     def test_overlay_stub_state(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         stub = self.image.segments[43]
         self.assertEqual(stub, (0x44e8, 0xffff, 4, 0))
         self.assertEqual(check_segment(self.image, linked, 43), (30, 0))
-        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        symbols = self.symbols
         self.assertRegex(symbols, r'44E80H\s+44E9DH\s+0001EH\s+_STUB_\s+OVRINFO')
         start = base + stub.base
         self.assertEqual(linked[start:start+30], b'\xcd\x3f' + bytes(28))
@@ -1190,7 +1217,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[manager+0x73d:manager+0x742], bytes.fromhex('8ed8 a11c00'))
 
     def test_overlay_stub_extent(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         base = word(linked, 8) * 16
         # Two alignment bytes belong only to the 44D7 group.
         for offset in (0x1e, 0x1f):
@@ -1205,12 +1232,12 @@ class LayoutTests(unittest.TestCase):
             check_segment(self.image, linked, 43)
 
     def check_overlay_memory_record(self, index, paragraph, name, public, reference):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         record = self.image.segments[index]
         self.assertEqual(record, (paragraph, 0xffff, 4, 0))
         self.assertEqual(check_segment(self.image, linked, index), (16, 0))
-        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        symbols = self.symbols
         self.assertRegex(symbols, rf'{paragraph:04X}0H\s+{paragraph:04X}FH\s+00010H\s+{name}\s+OVRINFO')
         offset = record.base - self.image.segments[42].base
         self.assertEqual(self.map_entries(42)[offset], public)
@@ -1251,12 +1278,12 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(code[site:site+5], bytes.fromhex('bb0040 f7f3'))
 
     def test_overlay_vdisk(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         record = self.image.segments[46]
         self.assertEqual(record, (0x44ec, 0xffff, 4, 0))
         self.assertEqual(check_segment(self.image, linked, 46), (80, 0))
-        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        symbols = self.symbols
         self.assertRegex(symbols, r'44EC0H\s+44F0FH\s+00050H\s+_VDISKSEG_\s+OVRINFO')
         offset = record.base - self.image.segments[42].base
         fields = self.map_entries(42)
@@ -1287,13 +1314,13 @@ class LayoutTests(unittest.TestCase):
                          [0x3a, 0x3c, 0x2c, 0x2e])
 
     def test_linked_overlay_directory(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         _, table, count = fbov_directory(linked)
         self.assertEqual((table-base, count), (0x44f10, 94))
         self.assertEqual(self.image.segments[47], (0x44f1, 0xffff, 4, 0))
         self.assertEqual(check_segment(self.image, linked, 47), (768, 94))
-        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        symbols = self.symbols
         self.assertRegex(symbols, r'44F10H\s+4520FH\s+00300H\s+_EXEINFO_\s+OVRINFO')
         # Two symbols share 0490, so keep both names at that address.
         for offset, name in [(0x1a0, '__SEGTABLE__'), (0x490, '__SEGTABEND__'),
@@ -1312,7 +1339,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(check_segment(self.image, linked, 42), (1184, 96))
 
     def test_overlay_directory_lookups(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         _, table, count = fbov_directory(linked)
         # OVRMAN uses the default filename at 44F1:02F0 and looks up
@@ -1340,7 +1367,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(len(targets), 58)
 
     def test_misdirected_overlay_directory(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         end, table, count = fbov_directory(linked)
         # The segment itself is unchanged in each case.
         for pointer, rows in [(table+8, count), (table, count-1), (end, count)]:
@@ -1352,8 +1379,7 @@ class LayoutTests(unittest.TestCase):
                         check_segment(self.image, bad, index)
 
     def test_motion_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(49, CODE)
+        linked = self.linked
         self.assertEqual(self.image.segments[48], (0x4521, 0, 1, 0))
         self.assertEqual(check_segment(self.image, linked, 49), (142, 0))
         self.assertEqual(check_overlay(self.image, linked, 49), (10402, 125, 52))
@@ -1389,7 +1415,7 @@ class LayoutTests(unittest.TestCase):
                          {0, 8, 9, 10, 11, 12, 13, 16, 22, 65, 82})
 
     def test_motion_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('run state', 0x4b5a6, 0x4b5cc)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         self.assertEqual(linked[ds+0x458:ds+0x45c], bytes([19, 20, 21, 33]))
@@ -1397,7 +1423,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(unpack_from('<9h', linked, ds+0x46a), (0, -1, 0, 1, -1, 0, 1, 0, 0))
 
     def test_motion_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         end, _, _ = fbov_directory(linked)
         start = end + 16
         for region, offset in [('code', 0), ('code', 10401), ('padding', 10703)]:
@@ -1413,8 +1439,7 @@ class LayoutTests(unittest.TestCase):
             check_overlay(self.image, linked, 49)
 
     def test_dialog_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(50, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 50), (122, 0))
         self.assertEqual(check_overlay(self.image, linked, 50), (7085, 156, 11))
         stub = word(linked, 8) * 16 + 0x452a0
@@ -1452,7 +1477,7 @@ class LayoutTests(unittest.TestCase):
             self.assertTrue(all(first <= dest < table for dest in targets))
 
     def test_dialog_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('dialog data', 0x4e336, 0x4e3a4)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         self.assertEqual(unpack_from('<5H', linked, ds+0x31e6), (3, 0x3212, 0x321c, 0, 1))
@@ -1461,7 +1486,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x3248:ds+0x3254], b'GENERIC.ITF\0')
 
     def test_dialog_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 10704
         for region, offset in [('code', 0x1b4), ('code', 0xff0), ('code', 7084),
                                ('fixups', 7085), ('padding', 7407)]:
@@ -1472,8 +1497,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_tooltip_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(51, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 51), (62, 0))
         self.assertEqual(check_overlay(self.image, linked, 51), (2145, 48, 15))
         stub = word(linked, 8) * 16 + 0x45320
@@ -1501,7 +1525,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(0x6b + unpack_from('<h', code, 0x69)[0], entries[4])
 
     def test_tooltip_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('tooltip data', 0x4e3a4, 0x4e3de)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         self.assertEqual(linked[ds+0x3254:ds+0x328e],
@@ -1512,7 +1536,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(symbols[pos], name)
 
     def test_tooltip_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 18112
         for region, offset in [('code', 0xdf), ('code', 0xef), ('code', 2144),
                                ('fixups', 2145), ('padding', 2255)]:
@@ -1523,8 +1547,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_menu_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(52, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 52), (57, 0))
         self.assertEqual(check_overlay(self.image, linked, 52), (1714, 107, 8))
         stub = word(linked, 8) * 16 + 0x45360
@@ -1552,7 +1575,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(unpack_from('<4H', code, 0x4fe), (0x2a5, 0x244, 0x2a5, 0x1fe))
 
     def test_menu_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('menu data', 0x4e3de, 0x4e41a)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         self.assertEqual(unpack_from('<10H', linked, ds+0x328e),
@@ -1564,7 +1587,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(symbols[0x73de], 'MENU_DESCRIPTION')
 
     def test_menu_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 20368
         for region, offset in [('code', 0x74), ('code', 0x4fe), ('code', 1713),
                                ('fixups', 1714), ('padding', 1935)]:
@@ -1575,8 +1598,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_parts_bin_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(53, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 53), (97, 0))
         self.assertEqual(check_overlay(self.image, linked, 53), (4724, 142, 32))
         stub = word(linked, 8) * 16 + 0x453a0
@@ -1612,7 +1634,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(pos + 2 + unpack_from('<b', code, pos+1)[0], 0x80e)
 
     def test_parts_bin_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('parts bin data', 0x4e41a, 0x4e46a)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         self.assertEqual(unpack_from('<Bh', linked, ds+0x32ca), (5, -1))
@@ -1624,7 +1646,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x32fd:ds+0x331a], b'PARTSBIN.ITF\0%d\0icons%d.bmp\0\0')
 
     def test_parts_bin_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 22304
         for region, offset in [('code', 0x53), ('code', 0x85b), ('code', 0x1240),
                                ('code', 4723), ('fixups', 4724), ('padding', 5039)]:
@@ -1635,8 +1657,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_panel_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(54, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 54), (67, 0))
         self.assertEqual(check_overlay(self.image, linked, 54), (2433, 112, 15))
         stub = word(linked, 8) * 16 + 0x45410
@@ -1663,7 +1684,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(pos + 5 + unpack_from('<h', code, pos+3)[0], entries[3])
 
     def test_panel_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('control panel data', 0x4e46a, 0x4e4a6)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         symbols = self.map_entries(83)
@@ -1679,7 +1700,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x3348:ds+0x3356], b'CNTRLPNL.ITF\0\0')
 
     def test_panel_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 27344
         for region, offset in [('code', 0x236), ('code', 0x700), ('code', 2432),
                                ('fixups', 2433), ('padding', 2671)]:
@@ -1690,8 +1711,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_file_dialog_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(55, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 55), (117, 0))
         self.assertEqual(check_overlay(self.image, linked, 55), (8263, 297, 71))
         stub = word(linked, 8) * 16 + 0x45460
@@ -1723,7 +1743,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(code[pos:pos+6], b'\xc7\x06\xb5\x74\0\0')
 
     def test_file_dialog_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('file dialog data', 0x4e4a6, 0x4e61c)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         symbols = self.map_entries(83)
@@ -1740,7 +1760,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x34b2:ds+0x34cc], b'HOME\0HOME%04d.TIM\0rb\0\\\0\\\0\0')
 
     def test_file_dialog_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 30016
         for region, offset in [('code', 0x156), ('code', 0x81d), ('code', 0x110d),
                                ('code', 8262), ('fixups', 8263), ('padding', 8927)]:
@@ -1751,8 +1771,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_music_box_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(56, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 56), (57, 0))
         self.assertEqual(check_overlay(self.image, linked, 56), (1741, 69, 9))
         stub = word(linked, 8) * 16 + 0x454e0
@@ -1780,7 +1799,7 @@ class LayoutTests(unittest.TestCase):
                          (0x3e6, 0x3c1, 0x3ee, 0x3ee, 0x574, 0x574, 0x574, 0x462, 0x48f))
 
     def test_music_box_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('music box data', 0x4e61c, 0x4e66a)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         symbols = self.map_entries(83)
@@ -1795,7 +1814,7 @@ class LayoutTests(unittest.TestCase):
                          b'MUSICBOX.ITF\0MUSIC2.RES\0MUSIC.RES\0SOUND.RES\0\0')
 
     def test_music_box_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 38944
         for region, offset in [('code', 0x66), ('code', 0x578), ('code', 1740),
                                ('fixups', 1741), ('padding', 1887)]:
@@ -1806,8 +1825,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_puzzle_solved_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(57, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 57), (42, 0))
         self.assertEqual(check_overlay(self.image, linked, 57), (341, 13, 17))
         stub = word(linked, 8) * 16 + 0x45520
@@ -1830,7 +1848,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(0xcc + unpack_from('<h', code, 0xca)[0], entries[0])
 
     def test_puzzle_solved_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('puzzle solved data', 0x4e66a, 0x4e680)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         self.assertEqual(self.map_entries(83)[0x7516], 'SOLVED_RESULT')
@@ -1838,7 +1856,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x3522:ds+0x3530], b'PUZZSOLV.ITF\0\0')
 
     def test_puzzle_solved_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 40832
         for region, offset in [('code', 0xb3), ('code', 0xca), ('code', 340),
                                ('fixups', 341), ('padding', 383)]:
@@ -1849,8 +1867,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_gravity_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(58, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 58), (52, 0))
         self.assertEqual(check_overlay(self.image, linked, 58), (1163, 40, 5))
         stub = word(linked, 8) * 16 + 0x45550
@@ -1880,7 +1897,7 @@ class LayoutTests(unittest.TestCase):
                          [(0x18f7, 0), (0x18f0, 0)])
 
     def test_gravity_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('gravity data', 0x4e680, 0x4e69c)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         symbols = self.map_entries(83)
@@ -1893,7 +1910,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x3540:ds+0x354c], b'GRAVITY.ITF\0')
 
     def test_gravity_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 41216
         for region, offset in [('code', 0x43), ('code', 0x40e), ('code', 1162),
                                ('fixups', 1163), ('padding', 1247)]:
@@ -1904,8 +1921,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_part_info_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(59, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 59), (52, 0))
         self.assertEqual(check_overlay(self.image, linked, 59), (965, 41, 9))
         stub = word(linked, 8) * 16 + 0x45590
@@ -1929,7 +1945,7 @@ class LayoutTests(unittest.TestCase):
                          [(0x3ec, 21*8), (0x1dd, 21*8), (0x309, 21*8)])
 
     def test_part_info_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('part info data', 0x4e69c, 0x4e6c2)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         symbols = self.map_entries(83)
@@ -1943,7 +1959,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x3554:ds+0x3572], b'INFO.ITF\0INFO.RES\0INFO%d.ANM\0\0')
 
     def test_part_info_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 42464
         for region, offset in [('code', 0x14f), ('code', 0x225), ('code', 964),
                                ('fixups', 965), ('padding', 1055)]:
@@ -1954,8 +1970,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_help_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(60, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 60), (92, 0))
         self.assertEqual(check_overlay(self.image, linked, 60), (4743, 180, 33))
         stub = word(linked, 8) * 16 + 0x455d0
@@ -1992,7 +2007,7 @@ class LayoutTests(unittest.TestCase):
                              tuple(steps.get(i, default) for i in range(1, 17)))
 
     def test_help_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('help data', 0x4e6c2, 0x4e722)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         symbols = self.map_entries(83)
@@ -2010,7 +2025,7 @@ class LayoutTests(unittest.TestCase):
                          b'HELP.ITF\0PROFESOR.RES\0HELP.RES\0HELP.RES\0PUZB%04d.TIM\0rb\0')
 
     def test_help_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 43520
         for region, offset in [('code', 0x152), ('code', 0xa13), ('code', 4742),
                                ('fixups', 4743), ('padding', 5135)]:
@@ -2021,8 +2036,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_programmable_part_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(61, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 61), (67, 0))
         self.assertEqual(check_overlay(self.image, linked, 61), (4104, 100, 32))
         stub = word(linked, 8) * 16 + 0x45630
@@ -2054,7 +2068,7 @@ class LayoutTests(unittest.TestCase):
                          (0xda5,) + (0xdbe,)*6 + (0xda5, 0xdbe, 0xdbe, 0xd91, 0xd91))
 
     def test_programmable_part_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('programmable part data', 0x4e722, 0x4e86a)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         symbols = self.map_entries(83)
@@ -2076,7 +2090,7 @@ class LayoutTests(unittest.TestCase):
                          b'PROG%d.ITF\0PROGPART.ANM\0RMN8_40.FNT\0PROGPART.RES\0%d\0%c\0\0')
 
     def test_programmable_part_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 48656
         for region, offset in [('code', 0x1bc), ('code', 0xad0), ('code', 4103),
                                ('fixups', 4104), ('padding', 4335)]:
@@ -2087,8 +2101,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_hint_lock_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(62, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 62), (42, 0))
         self.assertEqual(check_overlay(self.image, linked, 62), (284, 16, 4))
         stub = word(linked, 8) * 16 + 0x45680
@@ -2114,7 +2127,7 @@ class LayoutTests(unittest.TestCase):
                          [(0x2a, 54*8), (0x25, 54*8), (0x70, 65*8)])
 
     def test_hint_lock_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('hint and lock data', 0x4e86a, 0x4e882)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         names = self.map_entries(83)
@@ -2124,7 +2137,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x3726:ds+0x3732], b'HTLOCK.ITF\0\0')
 
     def test_hint_lock_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 52992
         for region, offset in [('code', 0x6a), ('code', 0x8c), ('code', 283),
                                ('fixups', 284), ('padding', 319)]:
@@ -2135,8 +2148,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_professor_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(63, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 63), (77, 0))
         self.assertEqual(check_overlay(self.image, linked, 63), (2653, 85, 25))
         stub = word(linked, 8) * 16 + 0x456b0
@@ -2165,7 +2177,7 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(pos + 3 + unpack_from('<h', code, pos+1)[0], entries[slot])
 
     def test_professor_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('professor data', 0x4e882, 0x4e9ba)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         symbols = self.map_entries(83)
@@ -2189,7 +2201,7 @@ class LayoutTests(unittest.TestCase):
                          b'PROFESR3.BMP\0\0rb\0\0')
 
     def test_professor_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 53312
         for region, offset in [('code', 0xf9), ('code', 0x105), ('code', 2652),
                                ('fixups', 2653), ('padding', 2847)]:
@@ -2200,8 +2212,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_solution_editor_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(64, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 64), (142, 0))
         self.assertEqual(check_overlay(self.image, linked, 64), (10536, 323, 130))
         stub = word(linked, 8) * 16 + 0x45700
@@ -2241,7 +2252,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(actions[button-19002], target)
 
     def test_solution_editor_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         compare(self.image, linked, [('solution editor data', 0x4e9ba, 0x4ea46)])
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         symbols = self.map_entries(83)
@@ -2259,7 +2270,7 @@ class LayoutTests(unittest.TestCase):
                          b'solve.res\0' + b'%d\0'*8 + b'solve.res\0')
 
     def test_solution_editor_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 56160
         for region, offset in [('code', 0x194), ('code', 0x1191), ('code', 0x233b),
                                ('code', 10535), ('fixups', 10536), ('padding', 11311)]:
@@ -2270,8 +2281,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_hint_editor_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(65, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 65), (117, 0))
         self.assertEqual(check_overlay(self.image, linked, 65), (5689, 209, 37))
         stub = word(linked, 8) * 16 + 0x45790
@@ -2304,7 +2314,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(unpack_from('<4H', code, 0x11ad), (0x1041, 0x1058, 0x106f, 0x1085))
 
     def test_hint_editor_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'hint editor data',
                                              0x4ea46, 0x4ea96), (80, 1))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2322,7 +2332,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x393c:ds+0x3946], b'HINT.ITF\0\0')
 
     def test_hint_editor_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 67472
         for region, offset in [('code', 0x1b7), ('code', 0x3c3), ('code', 0x11ad),
                                ('code', 5688), ('fixups', 5689), ('padding', 6143)]:
@@ -2333,8 +2343,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_screen_capture_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(66, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 66), (37, 0))
         self.assertEqual(check_overlay(self.image, linked, 66), (33, 3, 9))
         base = word(linked, 8) * 16
@@ -2356,7 +2365,7 @@ class LayoutTests(unittest.TestCase):
                          [(0x68, 0x327b, 0x9a, 0x20, 66*8), (0x68, 0x3284, 0x9a, 0x20, 66*8)])
 
     def test_screen_capture_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 73616
         for region, offset in [('code', 14), ('code', 32), ('fixups', 33), ('padding', 47)]:
             with self.subTest(offset=offset):
@@ -2366,8 +2375,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_progress_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(67, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 67), (162, 0))
         self.assertEqual(check_overlay(self.image, linked, 67), (3743, 207, 19))
         stub = word(linked, 8) * 16 + 0x45840
@@ -2401,7 +2409,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(saves, [0xcb, 0x7b5, 0x7f0, 0x8ef, 0xa0e, 0xad2, 0xe79])
 
     def test_progress_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'progress data',
                                              0x4ea96, 0x4eb1e), (136, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2420,7 +2428,7 @@ class LayoutTests(unittest.TestCase):
                          b'%s%d.LEV\0rb\0tim%02d.sav\0rb\0rb\0r+b\0\0')
 
     def test_progress_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 73664
         for region, offset in [('code', 0x4a), ('code', 0x7f0), ('code', 3742),
                                ('fixups', 3743), ('padding', 4175)]:
@@ -2431,8 +2439,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_part_loader_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(68, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 68), (47, 0))
         self.assertEqual(check_overlay(self.image, linked, 68), (1433, 34, 19))
         base = word(linked, 8) * 16
@@ -2460,7 +2467,7 @@ class LayoutTests(unittest.TestCase):
                              (0x9a, slot, 0x458f))
 
     def test_part_loader_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'part loader data',
                                              0x4eb1e, 0x4eb3e), (32, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2471,7 +2478,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(b''.join(stores), bytes.fromhex('36 38 3a 3c 40 32 34 2e 30 42 44'))
 
     def test_part_loader_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 77840
         for region, offset in [('code', 0xa9), ('code', 0x464), ('code', 0x4f7),
                                ('code', 1432), ('fixups', 1433), ('padding', 1519)]:
@@ -2482,8 +2489,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_level_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(69, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 69), (77, 0))
         self.assertEqual(check_overlay(self.image, linked, 69), (5075, 163, 23))
         stub = word(linked, 8) * 16 + 0x45920
@@ -2508,14 +2514,14 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(unpack_from('<HBH', code, 0x13ae), (261, 0x05, 0x678))
 
     def test_level_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'level data',
                                              0x4eb3e, 0x4eb56), (24, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         self.assertEqual(linked[ds+0x39ee:ds+0x3a06], b'rb\0wb\0rb\0LEVELS.INF\0rb\0\0')
 
     def test_level_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 79360
         for region, offset in [('code', 0xdd), ('code', 0x9bd), ('code', 0xfc7),
                                ('code', 5074), ('fixups', 5075), ('padding', 5423)]:
@@ -2526,8 +2532,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_tools_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(70, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 70), (142, 0))
         self.assertEqual(check_overlay(self.image, linked, 70), (7981, 154, 63))
         base = word(linked, 8) * 16
@@ -2560,7 +2565,7 @@ class LayoutTests(unittest.TestCase):
                              (0x9a, 0x89, 70*8))
 
     def test_tools_dispatch(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         start = fbov_directory(linked)[0] + 16 + 84784
         code = linked[start:start+7981]
         self.assertEqual(unpack_from('<17H', code, 0x4ac), (
@@ -2576,7 +2581,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(pos+5+unpack_from('<h', code, pos+3)[0], target)
 
     def test_tools_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 84784
         for region, offset in [('code', 0x47d), ('code', 0x4ac), ('code', 0x1614),
                                ('code', 7980), ('fixups', 7981), ('padding', 8351)]:
@@ -2587,8 +2592,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_intro_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(71, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 71), (42, 0))
         self.assertEqual(check_overlay(self.image, linked, 71), (1268, 71, 14))
         base = word(linked, 8) * 16
@@ -2615,7 +2619,7 @@ class LayoutTests(unittest.TestCase):
                              (0x9a, slot, 71*8))
 
     def test_intro_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'intro data',
                                              0x4eb56, 0x4ebbc), (102, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2624,7 +2628,7 @@ class LayoutTests(unittest.TestCase):
                          b'TTLMED.PAL\0TTLLITE.PAL\0TITLE2.ANM\0TITLE.ANM\0\0')
 
     def test_intro_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 93136
         for region, offset in [('code', 0), ('code', 0x249), ('code', 0x4ea),
                                ('code', 1267), ('fixups', 1268), ('padding', 1423)]:
@@ -2635,8 +2639,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_backdrop_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(72, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 72), (47, 0))
         self.assertEqual(check_overlay(self.image, linked, 72), (512, 6, 4))
         base = word(linked, 8) * 16
@@ -2663,7 +2666,7 @@ class LayoutTests(unittest.TestCase):
                              (0x9a, slot, 72*8))
 
     def test_backdrop_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'backdrop data',
                                              0x4ebbc, 0x4ebc0), (4, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2673,7 +2676,7 @@ class LayoutTests(unittest.TestCase):
                          ['BACKDROP_ACTIVE', 'BACKDROP_BITMAP', 'BACKDROP_FRAME', 'BACKDROP_WIDGET'])
 
     def test_backdrop_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 94560
         for region, offset in [('code', 0), ('code', 0x49), ('code', 0x6c),
                                ('code', 511), ('fixups', 512), ('padding', 527)]:
@@ -2684,8 +2687,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_signin_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(73, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 73), (62, 0))
         self.assertEqual(check_overlay(self.image, linked, 73), (2505, 110, 11))
         base = word(linked, 8) * 16
@@ -2712,7 +2714,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(unpack_from('<BHH', linked, payload+site), (0x9a, 0x39, 73*8))
 
     def test_signin_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'sign-in data',
                                              0x4ebc0, 0x4ec04), (68, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2723,7 +2725,7 @@ class LayoutTests(unittest.TestCase):
                          b'wb\0TIM*.SAV\0SIGNIN.ITF\0sign_in.bmp\0wt\0\n\0 \0\0')
 
     def test_signin_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 95088
         for region, offset in [('code', 0), ('code', 0x304), ('code', 2504),
                                ('fixups', 2505), ('padding', 2735)]:
@@ -2734,8 +2736,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_loadsave_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(74, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 74), (42, 0))
         self.assertEqual(check_overlay(self.image, linked, 74), (208, 8, 0))
         stub = word(linked, 8) * 16 + 0x45aa0
@@ -2755,7 +2756,7 @@ class LayoutTests(unittest.TestCase):
             (0x9a, 0x503, 9*8), (0x9a, 0x15ec, 22*8), (0x9a, 0xa, 23*8), (0x9a, 0x1233, 10*8)])
 
     def test_loadsave_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'load/save data',
                                              0x4ec04, 0x4ec1a), (22, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2764,7 +2765,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(self.map_entries(83)[0x7ca2], 'LOADSAVE_RESULT')
 
     def test_loadsave_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 97824
         for region, offset in [('code', 0), ('code', 0xa2), ('code', 207),
                                ('fixups', 208), ('fixups', 223)]:
@@ -2775,8 +2776,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_tour_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(75, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 75), (52, 0))
         self.assertEqual(check_overlay(self.image, linked, 75), (692, 36, 4))
         stub = word(linked, 8) * 16 + 0x45ad0
@@ -2800,7 +2800,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(unpack_from('<8H', linked, start+0x279), (0x24a, 0x267) + (0x26d,)*6)
 
     def test_tour_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'tour data',
                                              0x4ec1a, 0x4ec54), (58, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2812,7 +2812,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual((names[0x7ca4], names[0x7ca6]), ('TOUR_RESULT', 'TOUR_PATH'))
 
     def test_tour_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 98048
         for region, offset in [('code', 0), ('code', 0x279), ('code', 691),
                                ('fixups', 692), ('padding', 767)]:
@@ -2823,8 +2823,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_preferences_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(76, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 76), (47, 0))
         self.assertEqual(check_overlay(self.image, linked, 76), (876, 42, 16))
         stub = word(linked, 8) * 16 + 0x45b10
@@ -2849,7 +2848,7 @@ class LayoutTests(unittest.TestCase):
             29015: 0x2cf, 29017: 0x28f, 29020: 0x2ea, 29021: 0x300})
 
     def test_preferences_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'preferences data',
                                              0x4ec54, 0x4ecbc), (104, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2862,7 +2861,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual((names[0x7cf6], names[0x7cf8]), ('ORIGINAL_LANGUAGE', 'CURRENT_LANGUAGE'))
 
     def test_preferences_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 98816
         for region, offset in [('code', 0), ('code', 0xaf), ('code', 0x240), ('code', 875),
                                ('fixups', 876), ('padding', 975)]:
@@ -2873,7 +2872,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_system_strings_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 77), (37, 0))
         self.assertEqual(check_overlay(self.image, linked, 77), (397, 15, 5))
         stub = word(linked, 8) * 16 + 0x45b40
@@ -2896,7 +2895,7 @@ class LayoutTests(unittest.TestCase):
                              (0x68, path, 0x9a, 0x20, 0x45b4))
 
     def test_system_strings_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'system strings data',
                                              0x4ecbc, 0x4ecf2), (54, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2911,7 +2910,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[ds+0x3b82:ds+0x3ba2], b'SYSTEM.RES\0rb\0rb\0SYSERR: 82594\n\0')
 
     def test_system_strings_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 99792
         for region, offset in [('code', 0), ('code', 396), ('fixups', 397), ('padding', 431)]:
             with self.subTest(offset=offset):
@@ -2921,8 +2920,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_credits_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(78, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 78), (57, 0))
         self.assertEqual(check_overlay(self.image, linked, 78), (1089, 38, 3))
         base = word(linked, 8) * 16
@@ -2948,7 +2946,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(unpack_from('<BHH', linked, payload+0x4f90+0x2c3), (0x9a, 0x34, 78*8))
 
     def test_credits_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'credits data',
                                              0x4ecf2, 0x4ed22), (48, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -2961,7 +2959,7 @@ class LayoutTests(unittest.TestCase):
                          ['CREDITS_TICKS', 'CREDITS_DONE', 'CREDITS_SCROLL'])
 
     def test_credits_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 100224
         for region, offset in [('code', 0), ('code', 0x1ee), ('code', 1088),
                                ('fixups', 1089), ('padding', 1167)]:
@@ -2972,8 +2970,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_bin_completion_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(79, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 79), (42, 0))
         self.assertEqual(check_overlay(self.image, linked, 79), (282, 19, 0))
         stub = word(linked, 8) * 16 + 0x45bb0
@@ -2997,7 +2994,7 @@ class LayoutTests(unittest.TestCase):
                          (0x68, 6000, 0x9a, 0x4bb, 20*8))
 
     def test_bin_completion_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'bin completion data',
                                              0x4ed22, 0x4ed3c), (26, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -3006,7 +3003,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual((names[0x7d14], names[0x7e12]), ('BIN_MESSAGE', 'BIN_SOLVED_DONE'))
 
     def test_bin_completion_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 101392
         for region, offset in [('code', 0), ('code', 0x107), ('code', 281),
                                ('fixups', 282), ('fixups', 319)]:
@@ -3017,8 +3014,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_puzzle_title_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(80, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 80), (47, 0))
         self.assertEqual(check_overlay(self.image, linked, 80), (593, 30, 3))
         stub = word(linked, 8) * 16 + 0x45be0
@@ -3040,7 +3036,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(unpack_from('<BHH', linked, payload+site), (0x9a, 0x2a, 80*8))
 
     def test_puzzle_title_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'puzzle title data',
                                              0x4ed3c, 0x4ed50), (20, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -3050,7 +3046,7 @@ class LayoutTests(unittest.TestCase):
                          ['PUZZLE_BOX', 'PUZZLE_LABEL', 'PUZZLE_TITLE_DONE'])
 
     def test_puzzle_title_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 101712
         for region, offset in [('code', 0), ('code', 0x13d), ('code', 0x155),
                                ('code', 592), ('fixups', 593), ('padding', 655)]:
@@ -3061,8 +3057,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_split_screen_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(81, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 81), (37, 0))
         self.assertEqual(check_overlay(self.image, linked, 81), (114, 6, 2))
         base = word(linked, 8) * 16
@@ -3086,7 +3081,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(unpack_from('<BHH', linked, payload+site), (0x9a, 0x20, 81*8))
 
     def test_split_screen_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 102368
         for region, offset in [('code', 0), ('code', 113), ('fixups', 114),
                                ('fixups', 125), ('padding', 126), ('padding', 127)]:
@@ -3097,8 +3092,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_device_overlay(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
-        self.assertNotIn(82, CODE)
+        linked = self.linked
         self.assertEqual(check_segment(self.image, linked, 82), (262, 0))
         self.assertEqual(check_overlay(self.image, linked, 82), (9842, 65, 44))
         base = word(linked, 8) * 16
@@ -3130,7 +3124,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(unpack_from('<BHH', linked, payload+site), (0x9a, slot, 82*8))
 
     def test_device_data(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'device data',
                                              0x4ed50, 0x4edc2), (114, 0))
         ds = word(linked, 8) * 16 + self.image.segments[83].base
@@ -3141,7 +3135,7 @@ class LayoutTests(unittest.TestCase):
                          ['DRAWING_LASER', 'LASER_FRAMES', 'MIXER_FRAMES', 'MIXER_END'])
 
     def test_device_overlay_corruption(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         start = fbov_directory(linked)[0] + 16 + 102496
         for region, offset in [('code', 0), ('code', 0x1085), ('code', 9841),
                                ('fixups', 9842), ('fixups', 9971), ('padding', 9972),
@@ -3153,7 +3147,7 @@ class LayoutTests(unittest.TestCase):
                 linked[start+offset] ^= 1
 
     def test_dgroup(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         seg = self.image.segments[83]
         self.assertEqual((seg.paragraph, seg.start, seg.end, seg.flags), (0x45d5, 0, 0x906c, 0))
         self.assertEqual(check_segment(self.image, linked, 83), (36972, 1147))
@@ -3174,12 +3168,12 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(names[offset], name)
 
     def test_conversion_vector(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         member = self.image.segments[84]
         self.assertEqual(member, (0x4bee, 0x000d, 4, 0x000e))
         self.assertEqual(check_segment(self.image, linked, 84), (2, 0))
-        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        symbols = self.symbols
         self.assertRegex(symbols, r'4BEEEH\s+4BEEFH\s+00002H\s+_CVTSEG\s+DATA')
         ds = base + self.image.segments[83].base
         vector = base + member.base + member.start
@@ -3200,7 +3194,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(self.map_entries(0)[0x143a], 'ABORT')
 
     def test_conversion_vector_extent(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         base = word(linked, 8) * 16
         for offset in (0x4beed, 0x4bef0):
             linked[base+offset] ^= 1
@@ -3212,9 +3206,9 @@ class LayoutTests(unittest.TestCase):
             check_segment(self.image, linked, 84)
 
     def test_dgroup_members(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         _, table, _ = fbov_directory(linked)
-        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        symbols = self.symbols
         # TLINK gives zero-length markers the same start as the next
         # member. Only their own FBOV row and its relocation belong to them.
         for index, (name, size) in DGROUP_PARTS.items():
@@ -3236,7 +3230,7 @@ class LayoutTests(unittest.TestCase):
                 linked[table+8*index] ^= 1
 
     def test_scan_vectors(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         ds = base + self.image.segments[83].base
         self.assertEqual(self.map_entries(83)[0x61a0], '_SCANTODVECTOR')
@@ -3246,7 +3240,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[prefix:prefix+5], b' scan')
 
     def test_initial_stack(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         self.assertEqual(self.image.segments[93], (0x4edc, 0x80, 0, 0))
         self.assertEqual(unpack_from('<HH', linked, 14), (0x4edc, 0x80))
         self.assertEqual(check_segment(self.image, linked, 93), (128, 0))
@@ -3259,7 +3253,7 @@ class LayoutTests(unittest.TestCase):
             linked[pos] ^= 1
 
     def test_part_descriptors(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         ds = word(linked, 8) * 16 + self.image.segments[83].base
         for i, pointer in enumerate(unpack_from('<281H', linked, ds+0x4ba)):
             if i in (203, 205, 271, 280):
@@ -3285,7 +3279,7 @@ class LayoutTests(unittest.TestCase):
                                  if para == 0x45d5 and 0x6ec <= off < 0x30d4})
 
     def test_complete_overlay_set(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         end, table, count = fbov_directory(linked)
         self.assertEqual(list(OVERLAYS), list(self.image.overlays))
         self.assertEqual(linked[table:table+8*count],
@@ -3297,7 +3291,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linked[end+16:], self.image.data[self.image.fbov+16:])
 
     def test_overlay_payload_extent(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         end = fbov_directory(linked)[0]
         # A self-consistent FBOV length must still match TIM2's last overlay.
         linked.extend(bytes(16))
@@ -3306,7 +3300,7 @@ class LayoutTests(unittest.TestCase):
             check_overlay(self.image, linked, 82)
 
     def test_medium_model_runtime(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         self.assertEqual(check_ordered_range(self.image, linked, 'CM.LIB', 0x67f1, 0xf5f6),
                          (36357, 109))
         # CM.LIB repeats THEADR names for near and far string operations.
@@ -3322,7 +3316,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(calls, [0x3bfb] * 6)
 
     def test_cpp_string_runtime(self):
-        linked = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        linked = self.linked
         base = word(linked, 8) * 16
         seg = self.image.segments[30]
         code = linked[base+seg.base:base+seg.base+seg.end]
@@ -3331,7 +3325,7 @@ class LayoutTests(unittest.TestCase):
             0x005, 0x0d3, 0x2c2, 0x32c, 0x3ce, 0x470, 0x510, 0x5c5, 0x612,
             0x671, 0x6ca, 0x718, 0x755, 0x8a7, 0x8c4, 0x8e1, 0x8fe, 0x91b, 0x945,
         ])
-        symbols = (ROOT / 'build' / 'PARTIAL.MAP').read_text(encoding='cp437')
+        symbols = self.symbols
         public = {int(off, 16): name for off, name in
                   re.findall(r'417F:([0-9A-F]{4}) +(\S+::[^ (]+)', symbols)}
         self.assertEqual(sorted(public), entries)
@@ -3351,7 +3345,7 @@ class LayoutTests(unittest.TestCase):
                          pack('<6H', 1, 0, 1, 63, 64, 63) + b'String reference out of range\0'*3)
 
     def test_cross_segment_relocations(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         check_relocation_order(self.image, linked)
         # The last draw_leaf fixup is immediately followed by the two
         # VQT callbacks in DGROUP. Swap across this boundary so that
@@ -3367,9 +3361,10 @@ class LayoutTests(unittest.TestCase):
             check_relocation_order(self.image, linked)
 
     def test_reordered_relocations(self):
-        original = (ROOT / 'build' / 'PARTIAL.EXE').read_bytes()
+        original = self.linked
         table = word(original, 24)
-        for index, paragraph in [(0, 0), (1, 0x0a1f), (2, 0x0a83), (4, 0x0add), (8, 0x1436),
+        for index, paragraph in [(0, 0), (1, 0x0a1f), (2, 0x0a83), (4, 0x0add),
+                                 (5, 0x131d), (6, 0x1358), (8, 0x1436),
                                  (9, 0x1562), (10, 0x1a31),
                                  (11, 0x1fad), (13, 0x226e), (14, 0x2354),
                                  (16, 0x2f91), (17, 0x3087), (18, 0x30fc), (19, 0x336b),
@@ -3387,7 +3382,7 @@ class LayoutTests(unittest.TestCase):
                     check_segment(self.image, linked, index)
 
     def test_segment_boundaries(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         base = word(linked, 8) * 16
         for index, paragraph, first, last in [
             (0, '0000', 0x5400, 0xf5f5),
@@ -3395,6 +3390,8 @@ class LayoutTests(unittest.TestCase):
             (2, '0A83', 0xfc31, 0xff24),
             (3, '0AB2', 0xff25, 0x101d5),
             (4, '0ADD', 0x101d6, 0x185d3),
+            (5, '131D', 0x185d4, 0x18983),
+            (6, '1358', 0x18984, 0x19669),
             (7, '1426', 0x1966a, 0x19765),
             (9, '1562', 0x1aa22, 0x1f716),
             (10, '1A31', 0x1f717, 0x24ed5),
@@ -3481,7 +3478,7 @@ class LayoutTests(unittest.TestCase):
                     linked[site] ^= 1
 
     def test_compare(self):
-        linked = bytearray((ROOT / 'build' / 'PARTIAL.EXE').read_bytes())
+        linked = bytearray(self.linked)
         ranges = [('main', 0x19766, 0x1980f)]
         compare(self.image, linked, ranges)
         site = word(linked, 8) * 16 + 0x19766 - self.image.header

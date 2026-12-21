@@ -20,7 +20,7 @@ extern void far *audio_driver;
 
 int open_resources(void);
 int load_cd_data(char *);
-void init_1358(int, int, int, int, int);
+int init_resources(unsigned, unsigned, unsigned, unsigned long);
 int init_events(unsigned, unsigned, unsigned);
 void init_text_styles(void);
 int grow_pool(int);
@@ -60,7 +60,7 @@ void init_game(void)
     *(unsigned char far *)0x417L &= 0x8f;
     open_resources();
     load_cd_data("CDROM.DAT");
-    init_1358(640, 10, 640, 0, 0);
+    init_resources(640, 10, 640, 0L);
     init_strings(10, 4);
     init_events(5, 800, 0);
     init_text_styles();
@@ -141,7 +141,7 @@ void clear_all(void);
 int free_bitmap(int);
 void free_animation(int);
 void close_mouse(void);
-void close_1358(int);
+void close_resource_table(int);
 void close_events(void);
 
 void cleanup_game(void)
@@ -166,6 +166,6 @@ void cleanup_game(void)
     free_palette(game_palette);
     close_mouse();
     close_strings();
-    close_1358(0);
+    close_resource_table(0);
     close_events();
 }

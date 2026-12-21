@@ -21,6 +21,6 @@ void far *map_ems_offset(int, unsigned long);
 void far *map_ems_upper(int, unsigned long);
 void prepare_ems(int);
 void release_default_ems(void);
-void restore_ems(void);
+int restore_ems(void);
 
 #endif

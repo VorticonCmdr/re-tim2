@@ -35,7 +35,10 @@ StreamMethod stream_methods[] = {
     {128, 0x3ab3, 0, decode_lzw,        0,         0, init_lzw},
     {128, 0x2163, 0, decompress_lzh,    0,         0, init_lzh_reader}
 };
-char install_strings[] = "INSTALL.EXE\0rb\0INSTALL.EXE\0rb\0INSTALL.EXE";
+/* The startup prompt and retry keep separate copies of the literals. */
+char install_probe[] = "INSTALL.EXE", probe_mode[] = "rb";
+char install_retry[] = "INSTALL.EXE", retry_mode[] = "rb";
+char install_program[] = "INSTALL.EXE";
 unsigned char key_indices[] = {0, 1, 6, 7};
 unsigned char key_weights[] = "RichRayl@JTP";
 char map_name[] = "RESOURCE.MAP";

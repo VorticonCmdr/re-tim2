@@ -1,6 +1,7 @@
 # The Incredible Machine 2 — DOS reconstruction
 
-The target is the installed `game/TIM2.EXE`, 457,168 bytes, SHA-256
+The Borland C++ 4.0 rebuild matches all 457,168 bytes of the installed
+`game/TIM2.EXE`. Both files have SHA-256
 `028237bc6cd24026b9ea61c08b451992fce30ee82e157ecf90be4ed02bf5a071`.
 The copy on the local CD differs in 35 bytes at file offsets
 `0x42F73..0x42F95`. Keep the installed version as the reference.
@@ -39,22 +40,16 @@ objects from `CM.LIB` on disk 18 and the resident overlay manager from
 and data from `C0.ASM` and `RULES.ASI` on disk 21.
 TLINK writes `tim.exe` using the DOS guest date
 November 8, 1994 to reproduce the embedded name and date. The batch file
-renames the output to `PARTIAL.EXE` inside the temporary directory.
+renames the output to TIM2.EXE inside the temporary directory.
 
-The verifier compares code and data against the target at load-relative offsets,
-accounting for MZ header size. It also checks object lengths and the
-locations of DOS relocation words. It checks every byte and the encoding
-and order of each relocation record across twenty-six complete code
-segments, nine far data segments, the overlay information in 44D7
-and all of DGROUP in 45D5. For all 34 overlays (49 through 82) it checks the
-resident stubs, separate overlay code, ordered fixups and padding. A mismatch
-fails the build.
-
-**Do not run build/PARTIAL.EXE.** This is a comparison artifact with empty
-reservations for missing code. Its companion PARTIAL.MAP lists
-both recovered symbols and unresolved routines represented by address
-labels. The build reads the target for layout and comparison only. It
-does not fill gaps with original code or patch the linked bytes.
+The verifier checks object lengths, all 28 nonempty resident code segments,
+nine far data segments, overlay information and DGROUP. For all 34 overlays
+it checks the resident stubs, separate code, ordered fixups and padding.
+It then compares the complete executable, including both headers and all
+alignment bytes. Only a successful build writes `build/TIM2.EXE` and
+`build/TIM2.MAP`. The installed executable supplies layout information
+and reference bytes for comparison. No original code is copied into the
+build and no linked bytes are patched.
 
 ## Verified regions
 
@@ -68,6 +63,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/cdaudio.c | 0FC31–0FF24 | 8 | 756 |
 | src/mscdex.asm | 0FF25–101D5 | 10 | 689 |
 | [src/video](src/video) driver and stream routines | 101D6–185D3 | 185 | 33,790 |
+| [src/memory.c](src/memory.c) | 185D4–18983 | 4 | 944 |
+| [src/resmgr.c](src/resmgr.c) | 18984–19669 | 17 | 3,302 |
 | src/toggle.c | 1966A–19765 | 2 | 252 |
 | src/main.c | 19766–1980E | 1 | 169 |
 | src/init.c | 1980F–19BE4 | 2 | 982 |
@@ -208,13 +205,13 @@ Offsets below are inclusive file offsets in the installed executable.
 | src/ignite.c (overlay 82) | 6E20C–6E334 | 1 | 297 |
 | src/gears.c (overlay 82) | 6E335–6E9AD | 9 | 1,657 |
 | src/lasers.c (overlay 82) | 6E9AE–6F921 | 16 | 3,956 |
-| **Game code segments, including tables** | | **1,481** | **327,868** |
+| **Game code segments, including tables** | | **1,502** | **332,114** |
 | Borland C0.ASM code | 05400–056A2 | | 675 |
 | OVERLAY.LIB resident manager | 459A2–46BF4 | | 4,691 |
 | OVERLAY.LIB error handler and far return | 067BC–067F0 | | 53 |
 | CM.LIB C++ string runtime | 46BF5–476A1 | 19 | 2,733 |
 | CM.LIB resident runtime | 067F1–0F5F5 | | 36,357 |
-| **Code segments including overlay and Borland runtimes** | | | **372,377** |
+| **Code segments including overlay and Borland runtimes** | | | **376,623** |
 | src/cursors.c | 476B0–4777F | | 208 |
 | src/classes.c | 47780–477EF | | 112 |
 | src/fxstyle.c | 477F0–4782F | | 64 |
@@ -396,10 +393,8 @@ Offsets below are inclusive file offsets in the installed executable.
 | Application and runtime BSS | 51332–541BB | | 11,914 |
 | Stack alignment and initial stack | 541BC–5423F | | 132 |
 
-All 4,146 MZ relocation records and all 3,070 overlay fixups in the
-partial link match. After checking the set of sites, the verifier compares
-the entire MZ sequence with the corresponding records from the original
-4,206, including their order across segments. See the
+All 4,206 MZ relocation records and 3,070 overlay fixups match, including
+their encoding and order across segments. See the
 [compiler probes](tools/bc40/README.md) for the separate runtime library
 comparisons. The totals count only fully linked matches. The preliminary
 library scans that skip linker operands are separate.
@@ -411,7 +406,7 @@ preserves the original compiler's behavior, including legacy file handling
 and a calibration loop that reads uninitialized stack bytes. This source
 is for the 16-bit Borland target.
 
-## Address map and next work
+## Address map
 
 The resident image starts at 0x5400. C0M calls 1436:0006 at 0x5547.
 The FBOV directory at 0x54240 points to 94 segment records at 0x4A310.
@@ -427,8 +422,11 @@ then the code references resume. [The link order](tools/layout.py)
 preserves these boundaries while the initial segment declarations
 keep the load addresses fixed.
 
-The two remaining code segments, 131D and 1358, account for 4,246 bytes
-and 60 MZ relocations.
+TLINK sizes the MZ header before shortening far calls within a segment.
+The sequencer in [seq.asm](src/seq.asm) emits 49 far calls with symbolic
+targets. TLINK converts them to NOP, PUSH CS and a near CALL. Assembling
+the shortened forms directly reduces the MZ header from 5400h to 5200h
+and shifts the FBOV file pointer by 512 bytes.
 
 ### Segment 0000 is complete
 
@@ -595,6 +593,35 @@ Huffman streams with synthetic inputs. It also decoded the BIN chunks
 of SIERRA.SCR and TITLE.SCR in reads of up to 4,093 bytes. The 153,600
 and 120,640 output bytes matched an independent LZW decoder.
 
+### Segment 131D is complete
+
+[memory.c](src/memory.c) covers 131D:0004–03B3. All 944 bytes and 39
+ordered MZ relocations match. The startup check measures the largest DOS
+block and available EMS pages. If either budget falls short, the prompt
+offers to run INSTALL.EXE or quit.
+
+The allocator reads its two 16-bit policy arguments as a single mask.
+Bits 0, 3 and 2 of the low word select EMS, the local heap and the near
+heap in that order. DOS paragraphs are the fallback. Bit 1 allows a
+retry after reclaiming a resource. The high word requests zero filling
+through bit 0. The EMS path also checks the byte at 0ADD:4BAE for an
+INT 3 breakpoint. The [keyboard handler](src/video/keyirq.asm) exports
+the address of that instruction.
+
+### Segment 1358 is complete
+
+[resmgr.c](src/resmgr.c) covers 1358:0004–0CE9. All 3,302 bytes and 21
+ordered MZ relocations match. The 17 routines manage one-based handles
+in linked blocks of 18-byte entries. Each entry holds path and filename
+tags, a release handler index, an access timestamp, reference and lock
+counts, and either a far data pointer or a 16-bit index. Startup requests
+640 entries and ten handler slots.
+
+When allocation fails, the manager selects the oldest unlocked entry.
+A release attempt advances its timestamp even if the handler declines.
+The search stops once the oldest candidate is newer than the clock value
+at the start of the pass.
+
 ### Segment 1426 is complete
 
 [toggle.c](src/toggle.c) rebuilds the two type 3 widget routines at
@@ -654,7 +681,7 @@ the only difference when those routines shared an object.
 
 The ten entry points called directly from segment 1436 are listed below.
 The names describe the inferred behavior. The remaining entry points are
-in `build/PARTIAL.MAP`.
+in `build/TIM2.MAP`.
 
 | Entry | Routine | File offset | Bytes |
 | --- | --- | --- | ---: |
@@ -1211,7 +1238,6 @@ dispatch, volume clamping, timer ticks and both DAC entry points. A
 synthetic score with out-of-order tracks exercised device selection,
 sorting, copying, cleanup and rejection of unsupported devices. The
 timer and stream services link to segment 0ADD.
-The partial executable is still for comparison only.
 
 ### Segment 405A is complete
 
@@ -1516,8 +1542,7 @@ Two relocations adjust the handler at 405A:04F1 and the default hook at
 0000:13F0. The remaining 94 adjust the first word of each directory row.
 TLINK encodes those sites relative to 44F1 in ascending order. The
 [verifier](tools/rebuild.py) also follows the FBOV trailer's file pointer.
-The directory starts at file offset 4A310 in TIM2.EXE and 4A110 in the
-current partial link. Both resolve to load offset 44F10.
+The directory starts at file offset 4A310, corresponding to load offset 44F10.
 
 The [layout generator](tools/layout.py) keeps the directory length stable
 by aligning existing segments and merging empty C code sections into
@@ -3164,10 +3189,7 @@ The complete overlay list follows FBOV order in `OVERLAYS`.
 compilation units. Preserve the order of their initialized data before
 the part tables.
 
-For resident code, add a C module to src/ and its file interval
-to UNITS in tools/layout.py. Remove any superseded CODE labels. The
-generator emits OMF reservations and public addresses for the remaining
-gaps. Fragments sharing a code segment are compiled under a common DOS
-source filename. When recovering a module with initialized data,
-replace its existing DGROUP contribution in place. Check the first differing byte before changing
-compiler options or introducing a new reservation.
+For resident code, UNITS in tools/layout.py lists contiguous file
+intervals. The generator rejects missing or overlapping contributions.
+Fragments sharing a code segment are compiled under a common DOS source
+filename. Keep initialized data in DGROUP order when splitting a module.

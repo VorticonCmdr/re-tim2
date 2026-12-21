@@ -1,4 +1,4 @@
-"""Compile recovered TIM2 modules and check their linked bytes."""
+"""Rebuild TIM2.EXE and verify every byte against the installed target."""
 import argparse
 import os
 from pathlib import Path
@@ -29,7 +29,7 @@ def prepare(work, image, tasm):
     install_compiler(work)
     shutil.copyfile(tasm, work / 'TASM.EXE')
     objects = generate(work, image)
-    dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',tim,partial\n')
+    dos_text(work / 'LINK.RSP', '+\n'.join(objects) + ',tim,tim2\n')
     for header in (ROOT / 'src').glob('*.h'):
         dos_text(work / header.name.upper(), header.read_text())
     for file in ('gfxdata.asm', 'inputdat.asm', 'video/video.inc'):
@@ -123,9 +123,9 @@ def link(work, emulator):
                 'bankio', 'fontfile', 'vidload', 'framebuf', 'scrfile', 'bmpfile'):
         order_video_object(work / (obj.upper() + '.OBJ'))
     # TLINK embeds the output name and the DOS date in _EXEINFO_.
-    # Set only the temporary guest clock, then rename the comparison file.
+    # Set only the temporary guest clock, then restore the installed filename.
     commands = ['@echo off', 'date 11/08/1994 > date.log', 'tlink /m @link.rsp > link.log',
-                'if errorlevel 1 goto done', 'ren tim.exe partial.exe', ':done', 'exit']
+                'if errorlevel 1 goto done', 'ren tim.exe tim2.exe', ':done', 'exit']
     dos_text(work / 'BUILD.BAT', '\n'.join(commands)+'\n')
     run_batch(work, emulator)
 
@@ -191,8 +191,7 @@ def check_segment(image, linked, index):
             raise ValueError(f'Unknown group member size for FBOV entry {index}')
         end = seg.start + GROUP_PARTS[index][1]
     if index in (42, 93) or index in GROUP_PARTS:
-        # TLINK points into 44D7 from outside the MZ image. The absolute
-        # file offsets differ because the partial link has a smaller header.
+        # TLINK points into 44D7 from outside the MZ image.
         _, table, count = fbov_directory(linked)
         relative = table - word(linked, 8) * 16
         if relative != image.table - image.header or count != len(image.segments):
@@ -244,7 +243,7 @@ def check_overlay(image, linked, index):
 
 
 def check(work, image):
-    linked = (work / 'PARTIAL.EXE').read_bytes()
+    linked = (work / 'TIM2.EXE').read_bytes()
     ranges = []
     total = 0
     # TLINK supplies the INT 3Fh instruction in _STUB_ and leaves the
@@ -321,17 +320,15 @@ def check(work, image):
         ('stack', 0x541c0, 0x54240),
     ])
     count = compare(image, linked, ranges)
-    # Require every partial-link relocation to fall in a checked region.
+    # Every MZ relocation must fall in a checked region.
     checked = sum(any(first <= image.header + r < last for _, first, last in ranges)
                   for r in image.relocs)
-    if count != checked:
-        raise ValueError('Unexpected relocation outside the recovered regions')
+    if count != checked or count != len(image.relocs):
+        raise ValueError('MZ relocation coverage differs')
     check_relocation_order(image, linked)
     for name, first, last in ranges:
         print(f'{name:10} {first:05x}..{last-1:05x}  {last-first:4} bytes exact')
-    for index in (0, 1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-                  29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, *OVRINFO_PARTS, 83,
-                  *DGROUP_PARTS, 93):
+    for index in (*UNITS, 42, *OVRINFO_PARTS, 83, *DGROUP_PARTS, 93):
         size, records = check_segment(image, linked, index)
         paragraph = image.segments[index].paragraph
         name = f' {GROUP_PARTS[index][0]}' if index in GROUP_PARTS else ''
@@ -349,6 +346,12 @@ def check(work, image):
         print(f'Overlay {paragraph:04X}: {size} bytes, {fixups} ordered fixups and {padding} padding bytes exact')
         total += size
     print(f'{total} code segment bytes, {count} ordered MZ relocation records verified')
+    # Also cover the MZ header, FBOV header and all inter-segment padding.
+    if linked != image.data:
+        offset = next((i for i, (a, b) in enumerate(zip(linked, image.data)) if a != b),
+                      min(len(linked), len(image.data)))
+        raise ValueError(f'TIM2.EXE differs at file offset {offset:#x}')
+    print(f'TIM2.EXE matches all {len(linked):,} bytes of the installed executable')
 
 
 def main():
@@ -375,12 +378,12 @@ def main():
             text = log.read_text(encoding='cp437').strip()
             if log.stem in ('MAIN', 'LINK') or 'Warning' in text or 'Error' in text:
                 print(text)
-        if not (work / 'PARTIAL.EXE').exists():
+        if not (work / 'TIM2.EXE').exists():
             raise SystemExit('Compile or link failed')
         check(work, image)
         output = ROOT / 'build'
         output.mkdir(exist_ok=True)
-        for name in ['PARTIAL.EXE', 'PARTIAL.MAP']:
+        for name in ['TIM2.EXE', 'TIM2.MAP']:
             shutil.copyfile(work / name, output / name)
 
 

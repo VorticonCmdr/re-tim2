@@ -123,10 +123,10 @@ channel_number macro dest
     smart
 endm
 
-; Preserve the five-byte call slots used for far entries in this CS.
+; TLINK reserves relocation space before relaxing these far calls.
 call_local macro target
-    nop
-    call target
+    db 09ah
+    dd target
 endm
 
 ; Driver function in BP, packed MIDI parameters in AX and CX.
