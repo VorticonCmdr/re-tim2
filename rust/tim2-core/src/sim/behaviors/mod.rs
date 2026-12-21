@@ -38,6 +38,184 @@ pub fn reset_all_links(world: &mut SimWorld) {
     electric_light::trace_all_lasers(world);
 }
 
+/// Complete per-type flip/rotate callbacks ported from `src/partdefs.c` (`flip_*`).
+pub fn flip_part_behavior(world: &mut SimWorld, id: PartId, dir: u16) {
+    let (ptype, frame, flags2) = match world.part(id) {
+        Some(p) => (p.part_type, p.frame, p.flags2),
+        None => return,
+    };
+    match ptype {
+        // Diagonal walls / inclines (`src/walls.c:flip_wall`).
+        2 | 99 | 100 | 101 | 102 | 126 => {
+            if let Some(p) = world.part_mut(id) {
+                if dir != 0 {
+                    p.flags2 ^= 0x10;
+                    p.saved_flags2 = p.flags2;
+                }
+            }
+        }
+        // Teeter-totters (`3`, `139`): mirror tilt frame `0 <-> 2`.
+        3 | 139 => {
+            if let Some(p) = world.part_mut(id) {
+                if dir != 0 {
+                    p.flags2 ^= 0x10;
+                    p.frame = (2 - p.frame).clamp(0, 2);
+                    p.saved_frame = p.frame;
+                    p.saved_flags2 = p.flags2;
+                }
+            }
+        }
+        // Electric Switch (`21` — `src/behavior/type21.c:flip_21`).
+        21 => {
+            if let Some(p) = world.part_mut(id) {
+                p.frame = if p.frame < 4 { 4 } else { 0 };
+                p.saved_frame = p.frame;
+            }
+        }
+        // Cannon (`18` — `src/behavior/type18.c:flip_18`): 6 aim angles.
+        18 => {
+            if dir == 15 {
+                let starts: [i32; 6] = [
+                    world.anim_start(18, 1),
+                    world.anim_start(18, 4),
+                    world.anim_start(18, 7),
+                    world.anim_start(18, 34),
+                    world.anim_start(18, 41),
+                    world.anim_start(18, 47),
+                ];
+                let idx = starts.iter().position(|&s| s == frame).unwrap_or(0);
+                // Match DOS rotation cycle: 0->1->4->3->5->2->0
+                let next_idx = match idx {
+                    0 => 1,
+                    1 => 4,
+                    4 => 3,
+                    3 => 5,
+                    5 => 2,
+                    _ => 0,
+                };
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = starts[next_idx];
+                    p.saved_frame = p.frame;
+                }
+            } else if dir == 1 {
+                if let Some(p) = world.part_mut(id) {
+                    p.flags2 ^= 0x10;
+                    p.saved_flags2 = p.flags2;
+                }
+            }
+        }
+        // Curved Pipe Wall (`47`) & Large Curved Pipe (`57`): `0->2->3->1->0`.
+        47 | 57 => {
+            if dir == 15 {
+                let nf = match frame {
+                    0 => 2,
+                    1 => 0,
+                    2 => 3,
+                    _ => 1,
+                };
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = nf;
+                    p.saved_frame = nf;
+                }
+            }
+        }
+        // Thumb Tack (`53` — `src/behavior/type53.c:flip_53`): 4 orientations.
+        53 => {
+            if dir == 15 {
+                let s0 = world.anim_start(53, 6);
+                let s1 = world.anim_start(53, 8);
+                let s2 = world.anim_start(53, 11);
+                let s3 = world.anim_start(53, 13);
+                let nf = if frame < s1 {
+                    s3
+                } else if frame < s2 {
+                    s2
+                } else if frame < s3 {
+                    s0
+                } else {
+                    s1
+                };
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = nf;
+                    p.saved_frame = nf;
+                }
+            }
+        }
+        // Lasers (`91..93`) & Angled Mirror (`94`): 4 orientations `0..3`.
+        91 | 92 | 93 | 94 => {
+            if dir == 15 {
+                let nf = (frame + 1) & 3;
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = nf;
+                    p.saved_frame = nf;
+                }
+            }
+        }
+        // Laser Mixer (`95`): cycle 4 orientation idle sequences.
+        95 => {
+            if dir == 15 {
+                let nf = (frame + 8) % world.anim_count(95).max(1) as i32;
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = nf;
+                    p.saved_frame = nf;
+                }
+            }
+        }
+        // Rocket (`36`) & Missile (`70`): cycle up -> right -> left -> up.
+        36 | 70 => {
+            if let Some(p) = world.part_mut(id) {
+                if dir == 15 {
+                    if (flags2 & 0x30) == 0 {
+                        p.flags2 |= 0x10;
+                    } else if (flags2 & 0x10) != 0 {
+                        p.flags2 = (p.flags2 & !0x10) | 0x20;
+                    } else {
+                        p.flags2 &= !0x30;
+                    }
+                } else if dir == 1 {
+                    p.flags2 ^= 0x10;
+                } else if dir == 2 {
+                    p.flags2 ^= 0x20;
+                }
+                p.saved_flags2 = p.flags2;
+            }
+        }
+        // Accelerator Tube (`88`): cycle H/V and flip direction.
+        88 => {
+            if let Some(p) = world.part_mut(id) {
+                if dir == 1 {
+                    p.flags2 ^= 0x10;
+                } else if dir == 2 {
+                    p.flags2 ^= 0x20;
+                } else if dir == 15 {
+                    std::mem::swap(&mut p.size.0, &mut p.size.1);
+                    p.default_size = p.size;
+                    p.extent = p.size;
+                    p.flags2 ^= 0x10;
+                }
+                p.saved_flags2 = p.flags2;
+            }
+        }
+        // Standard H-flip / V-flip parts.
+        _ => {
+            if let Some(p) = world.part_mut(id) {
+                if dir == 1 {
+                    p.flags2 ^= 0x10;
+                } else if dir == 2 {
+                    p.flags2 ^= 0x20;
+                } else if dir == 15 {
+                    if (p.flags & 0x400) != 0 {
+                        p.flags2 ^= 0x10;
+                    } else if (p.flags & 0x200) != 0 {
+                        p.flags2 ^= 0x20;
+                    }
+                }
+                p.saved_flags2 = p.flags2;
+            }
+        }
+    }
+}
+
 /// Collision hook for interactive part types (`src/behavior/type*.c`, `src/gears.c`, `src/pipes.c`).
 /// Returns `true` to perform default bounce response, or `false` to suppress it (e.g. springboard,
 /// switch, pipe entry, pool pocket).
@@ -123,6 +301,15 @@ pub fn update_all_behaviors(world: &mut SimWorld) {
         .chain(world.static_ids.iter())
         .copied()
         .collect();
+
+    // Clear per-tick gear visitation flags (`flags2 & 0x40`, matching `src/gears.c`).
+    for &id in &ids {
+        if let Some(p) = world.part_mut(id) {
+            if matches!(p.part_type, 14 | 86) {
+                p.flags2 &= !0x40;
+            }
+        }
+    }
 
     // Update electrical power sources first so connected appliances see live power this tick.
     for &id in &ids {

@@ -7,6 +7,14 @@ use crate::res::level::{LevelData, PartRecord, BELT, MATERIAL, PULLEY, ROPE};
 use crate::res::part_par::ParAsset;
 use std::collections::HashMap;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResizeEdge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
 #[derive(Clone, Debug)]
 pub struct BinSlot {
     pub part_type: u16,
@@ -918,54 +926,247 @@ impl SimWorld {
     }
 
     pub fn flip_part(&mut self, id: PartId, dir: u16, anims: &HashMap<u16, AnimAsset>) {
-        if let Some(p) = self.part_mut(id) {
-            if (p.flags & 0x8000) != 0 {
-                return;
-            }
-            if dir == 1 {
-                p.flags2 ^= 0x10;
-            } else if dir == 2 {
-                p.flags2 ^= 0x20;
-            } else if dir == 15 {
-                // Rotate (mirrors/lasers/pipes/inclines).
-                if matches!(p.part_type, 91 | 92 | 93 | 94 | 57 | 3) {
-                    p.frame = (p.frame + 1) % 4;
-                    p.saved_frame = p.frame;
-                } else {
-                    p.flags2 ^= 0x10;
-                }
-            }
-            p.saved_flags2 = p.flags2;
+        let locked = self
+            .part(id)
+            .map(|p| (p.flags & 0x8000) != 0)
+            .unwrap_or(true);
+        if locked {
+            return;
         }
+        super::behaviors::flip_part_behavior(self, id, dir);
         self.reset_part(id, anims);
         super::behaviors::reset_all_links(self);
+        super::belts_ropes::update_all_belts_and_ropes(self);
     }
 
-    pub fn resize_part(&mut self, id: PartId, dw: i32, dh: i32, anims: &HashMap<u16, AnimAsset>) {
-        let mt = match self.part(id) {
-            Some(p) if (p.flags & 0x8000) == 0 && (p.flags2 & 0x80) != 0 => mapped_type(p.part_type),
-            _ => return,
+    /// Snap a world-space drag position to the authentic DOS TIM2 grid (`src/tools.c:436-464`).
+    pub fn snap_part_pos(&self, ptype: u16, flags3: u16, wx: i32, wy: i32) -> (i32, i32) {
+        if (flags3 & 8) != 0 {
+            (wx, wy)
+        } else if matches!(ptype, 3 | 14 | 86 | 139) {
+            (wx & !7, wy & !7)
+        } else {
+            let oy = if matches!(ptype, 57 | 88 | 97 | 98) { 3 } else { 8 };
+            ((wx & !15) + 8, (wy & !15) + oy)
+        }
+    }
+
+    /// Edge-anchored resizing ported from `src/tools.c:646-822`, `src/rectvert.c:59-79`,
+    /// `src/walls.c:23-28`, `src/behavior/type5.c:248-259`, and `src/behavior/type97.c:135-150`.
+    pub fn resize_part_to_edge(
+        &mut self,
+        id: PartId,
+        edge: ResizeEdge,
+        target_coord: i32,
+        anims: &HashMap<u16, AnimAsset>,
+    ) -> bool {
+        let (ptype, orig_pos, orig_size, orig_frame, flags, flags2) = match self.part(id) {
+            Some(p) => (p.part_type, p.pos, p.size, p.frame, p.flags, p.flags2),
+            None => return false,
         };
-        let min_s = self.part_types[mt].min_size;
-        let max_s = self.part_types[mt].max_size;
-        if let Some(p) = self.part_mut(id) {
-            if matches!(p.part_type, 2 | 99 | 100 | 101 | 102 | 126) {
-                let nw = (p.size.0 + dw).clamp(min_s.0.max(16), max_s.0.max(64));
-                let step = (nw / 16).clamp(1, 4);
-                p.size.0 = step * 16;
-                p.size.1 = step * 16;
-                p.default_size = p.size;
-                p.frame = step - 1;
-                p.saved_frame = p.frame;
-            } else {
-                let nw = ((p.size.0 + dw) / 16) * 16;
-                let nh = ((p.size.1 + dh) / 16) * 16;
-                p.size.0 = nw.clamp(min_s.0.max(16), max_s.0.max(320));
-                p.size.1 = nh.clamp(min_s.1.max(16), max_s.1.max(240));
-                p.default_size = p.size;
+        if (flags & 0x8000) != 0 {
+            return false;
+        }
+        let can_h = (flags2 & 0x80) != 0;
+        let can_v = (flags2 & 0x100) != 0;
+        if matches!(edge, ResizeEdge::Left | ResizeEdge::Right) && !can_h {
+            return false;
+        }
+        if matches!(edge, ResizeEdge::Top | ResizeEdge::Bottom) && !can_v {
+            return false;
+        }
+        let mt = mapped_type(ptype);
+        let is_incline = matches!(ptype, 2 | 99 | 100 | 101 | 102 | 126);
+        let is_conveyor = ptype == 5;
+        let is_pipe97 = ptype == 97;
+        let is_pool_wall = ptype == 118;
+        let min_x = if is_conveyor {
+            32
+        } else if is_incline {
+            16
+        } else {
+            self.part_types[mt].min_size.0.max(16)
+        };
+        let max_x = if is_conveyor {
+            96
+        } else if is_incline {
+            64
+        } else {
+            self.part_types[mt].max_size.0.max(min_x)
+        };
+        let min_y = if is_pipe97 {
+            38
+        } else if is_pool_wall {
+            32
+        } else {
+            self.part_types[mt].min_size.1.max(16)
+        };
+        let max_y = self.part_types[mt].max_size.1.max(min_y);
+
+        let snapped_x = (target_coord & !15) + 8;
+        let snapped_y = (target_coord & !15) + if is_pipe97 { 3 } else { 8 };
+
+        let (mut new_pos, mut new_size) = (orig_pos, orig_size);
+        match edge {
+            ResizeEdge::Left => {
+                let mut pos_x = snapped_x;
+                let mut size_x = orig_size.0 + (orig_pos.0 - pos_x);
+                if size_x > max_x {
+                    pos_x += size_x - max_x;
+                    size_x = max_x;
+                } else if size_x < min_x {
+                    pos_x -= min_x - size_x;
+                    size_x = min_x;
+                }
+                new_pos.0 = pos_x;
+                new_size.0 = size_x;
+                if is_incline {
+                    new_size.1 = size_x;
+                } else if is_pipe97 {
+                    new_size.1 = 38;
+                } else if is_pool_wall {
+                    new_size.1 = 32;
+                } else if !is_conveyor {
+                    new_size.1 = 16;
+                }
+            }
+            ResizeEdge::Right => {
+                let mut size_x = snapped_x - orig_pos.0;
+                size_x = ((size_x + 8) / 16) * 16;
+                size_x = size_x.clamp(min_x, max_x);
+                new_size.0 = size_x;
+                if is_incline {
+                    new_size.1 = size_x;
+                } else if is_pipe97 {
+                    new_size.1 = 38;
+                } else if is_pool_wall {
+                    new_size.1 = 32;
+                } else if !is_conveyor {
+                    new_size.1 = 16;
+                }
+            }
+            ResizeEdge::Top => {
+                let mut pos_y = snapped_y;
+                let mut size_y = orig_size.1 + (orig_pos.1 - pos_y);
+                if size_y > max_y {
+                    pos_y += size_y - max_y;
+                    size_y = max_y;
+                } else if size_y < min_y {
+                    pos_y -= min_y - size_y;
+                    size_y = min_y;
+                }
+                new_pos.1 = pos_y;
+                new_size.1 = size_y;
+                if is_pipe97 {
+                    new_size.0 = 38;
+                } else if is_pool_wall {
+                    new_size.0 = 32;
+                } else {
+                    new_size.0 = 16;
+                }
+            }
+            ResizeEdge::Bottom => {
+                let mut size_y = snapped_y - orig_pos.1;
+                size_y = ((size_y + 8) / 16) * 16;
+                size_y = size_y.clamp(min_y, max_y);
+                new_size.1 = size_y;
+                if is_pipe97 {
+                    new_size.0 = 38;
+                } else if is_pool_wall {
+                    new_size.0 = 32;
+                } else {
+                    new_size.0 = 16;
+                }
             }
         }
-        self.reset_part(id, anims);
+
+        if new_pos == orig_pos && new_size == orig_size {
+            return false;
+        }
+
+        // Apply candidate, stepping back in 16px increments if it overlaps another part (`src/tools.c:708-717`).
+        loop {
+            if let Some(p) = self.part_mut(id) {
+                p.pos = new_pos;
+                p.saved_pos = new_pos;
+                p.sync_fixed_from_pos();
+                p.size = new_size;
+                p.default_size = new_size;
+                p.extent = new_size;
+                if is_incline {
+                    let step = (new_size.0 / 16).clamp(1, 4);
+                    p.frame = step - 1;
+                    p.saved_frame = p.frame;
+                } else if is_conveyor {
+                    let idx = ((new_size.0 - 32) / 16).clamp(0, 4);
+                    p.frame = idx * 5;
+                    p.saved_frame = p.frame;
+                }
+            }
+            self.reset_part(id, anims);
+            if !self.check_overlap(id) {
+                super::belts_ropes::update_all_belts_and_ropes(self);
+                return true;
+            }
+            // Step back by 16px along the active axis.
+            let mut backed_out = false;
+            match edge {
+                ResizeEdge::Left => {
+                    new_pos.0 += 16;
+                    new_size.0 -= 16;
+                    if new_size.0 < min_x { backed_out = true; }
+                    if is_incline { new_size.1 = new_size.0; }
+                }
+                ResizeEdge::Right => {
+                    new_size.0 -= 16;
+                    if new_size.0 < min_x { backed_out = true; }
+                    if is_incline { new_size.1 = new_size.0; }
+                }
+                ResizeEdge::Top => {
+                    new_pos.1 += 16;
+                    new_size.1 -= 16;
+                    if new_size.1 < min_y { backed_out = true; }
+                }
+                ResizeEdge::Bottom => {
+                    new_size.1 -= 16;
+                    if new_size.1 < min_y { backed_out = true; }
+                }
+            }
+            if backed_out {
+                if let Some(p) = self.part_mut(id) {
+                    p.pos = orig_pos;
+                    p.saved_pos = orig_pos;
+                    p.sync_fixed_from_pos();
+                    p.size = orig_size;
+                    p.default_size = orig_size;
+                    p.extent = orig_size;
+                    p.frame = orig_frame;
+                    p.saved_frame = orig_frame;
+                }
+                self.reset_part(id, anims);
+                return false;
+            }
+        }
+    }
+
+    /// Keyboard grow/shrink (`+`/`-`) ported from `src/tools.c:521-550`.
+    pub fn grow_or_shrink_part(
+        &mut self,
+        id: PartId,
+        delta: i32,
+        anims: &HashMap<u16, AnimAsset>,
+    ) -> bool {
+        let Some(p) = self.part(id) else { return false };
+        if (p.flags & 0x8000) != 0 {
+            return false;
+        }
+        let is_incline = matches!(p.part_type, 2 | 99 | 100 | 101 | 102 | 126);
+        let horizontal = p.size.1 <= p.size.0 || is_incline || p.part_type == 5;
+        if horizontal {
+            self.resize_part_to_edge(id, ResizeEdge::Right, p.pos.0 + p.size.0 + delta, anims)
+        } else {
+            self.resize_part_to_edge(id, ResizeEdge::Bottom, p.pos.1 + p.size.1 + delta, anims)
+        }
     }
 
     pub fn begin_run(&mut self) {

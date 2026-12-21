@@ -533,4 +533,161 @@ mod tests {
         assert_ne!(engine.world.part(plug).unwrap().state, 0, "Red Laser (91) should power red Plug (96)");
         engine.world.end_run();
     }
+
+    #[test]
+    fn test_icons_handles_resizing_belts_flips_and_carry() {
+        use super::game::{KeyAction, Tim2Engine};
+        use super::sim::belts_ropes::{connect_belt, connect_rope};
+        use super::sim::world::ResizeEdge;
+
+        let arch = load_game_archive();
+        let mut engine = Tim2Engine::new(arch).expect("create engine");
+
+        // 1. Original Parts Bin icons (`ICONS1..10.BMP`), `HANDLES.ANM`, `INFO.RES`, `PROGPART.RES`.
+        assert_eq!(engine.assets.icon_banks.len(), 10, "expected all 10 ICONS*.BMP sheets");
+        for ty in [0u16, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 17, 21, 24, 39, 76, 97, 136] {
+            let icon = engine.assets.part_icon(ty).unwrap_or_else(|| panic!("missing icon for type {}", ty));
+            assert!(icon.width > 0 && icon.height > 0, "empty icon for type {}", ty);
+        }
+        assert!(engine.assets.ui_anims.contains_key("HANDLES.ANM"), "HANDLES.ANM must be loaded");
+        assert!(engine.assets.part_info.len() >= 149, "INFO.RES must have >=149 entries");
+        assert!(engine.assets.prog_choices.contains_key(&4), "PROGPART.RES must contain balloon choices");
+
+        // 2. Full Wall / Incline / Conveyor / Pipe edge-anchored resizing & overlap rejection.
+        engine.start_workshop();
+        let wall = engine.world.spawn_created_part(1, 104, 104, Some(true));
+        if let Some(w) = engine.world.part_mut(wall) {
+            w.size = (32, 16);
+            w.default_size = (32, 16);
+        }
+        engine.world.reset_part(wall, &engine.assets.part_anims);
+        assert!(engine.world.resize_part_to_edge(wall, ResizeEdge::Right, 104 + 80, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(wall).unwrap().size, (80, 16), "brick wall horizontal resize must keep h=16");
+        assert!(engine.world.resize_part_to_edge(wall, ResizeEdge::Bottom, 104 + 64, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(wall).unwrap().size.0, 16, "brick wall vertical resize must snap w=16");
+        assert!(engine.world.part(wall).unwrap().size.1 >= 48, "brick wall height must grow");
+
+        // Overlap rejection prevents resizing through another part.
+        let blocker = engine.world.spawn_created_part(1, 184, 104, Some(true));
+        if let Some(b) = engine.world.part_mut(blocker) {
+            b.size = (32, 16);
+            b.default_size = (32, 16);
+        }
+        let wall2 = engine.world.spawn_created_part(1, 104, 104, Some(true));
+        if let Some(w) = engine.world.part_mut(wall2) {
+            w.size = (32, 16);
+            w.default_size = (32, 16);
+        }
+        let _ = engine.world.resize_part_to_edge(wall2, ResizeEdge::Right, 260, &engine.assets.part_anims);
+        let w2 = engine.world.part(wall2).unwrap();
+        assert!(w2.pos.0 + w2.size.0 <= 188, "resize must stop before overlapping blocker");
+
+        // Incline (`2`): square 16..64 with frame 0..3.
+        let inc = engine.world.spawn_created_part(2, 200, 200, Some(true));
+        if let Some(i) = engine.world.part_mut(inc) { i.size = (32, 32); i.default_size = (32, 32); }
+        engine.world.reset_part(inc, &engine.assets.part_anims);
+        assert!(engine.world.resize_part_to_edge(inc, ResizeEdge::Right, 200 + 64, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(inc).unwrap().size, (64, 64));
+        assert_eq!(engine.world.part(inc).unwrap().frame, 3);
+
+        // Conveyor Belt (`5`): 32..96 updates frame = idx*5 and hub.
+        let conv = engine.world.spawn_created_part(5, 200, 300, Some(true));
+        if let Some(c) = engine.world.part_mut(conv) { c.size = (48, 16); c.default_size = (48, 16); }
+        engine.world.reset_part(conv, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(conv).unwrap().frame, 5);
+        assert!(engine.world.resize_part_to_edge(conv, ResizeEdge::Right, 200 + 96, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(conv).unwrap().size.0, 96);
+        assert_eq!(engine.world.part(conv).unwrap().frame, 20);
+        assert_eq!(engine.world.part(conv).unwrap().hub, (47, 9));
+
+        // Large Pipe (`97`): keeps 38px cross-section.
+        let pipe = engine.world.spawn_created_part(97, 300, 104, Some(true));
+        if let Some(p) = engine.world.part_mut(pipe) { p.size = (48, 38); p.default_size = (48, 38); }
+        assert!(engine.world.resize_part_to_edge(pipe, ResizeEdge::Right, 300 + 96, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(pipe).unwrap().size, (96, 38));
+
+        // 3. Full Motor -> Belt -> Meshed Gears -> Belt -> Conveyor chain (`src/gears.c` + `type5.c`).
+        engine.start_workshop();
+        let cage = engine.world.spawn_created_part(6, 100, 200, Some(true));
+        engine.world.reset_part(cage, &engine.assets.part_anims);
+        let g1 = engine.world.spawn_created_part(14, 180, 200, Some(true));
+        engine.world.reset_part(g1, &engine.assets.part_anims);
+        let g2 = engine.world.spawn_created_part(14, 212, 200, Some(true));
+        engine.world.reset_part(g2, &engine.assets.part_anims);
+        let conv2 = engine.world.spawn_created_part(5, 300, 200, Some(true));
+        if let Some(c) = engine.world.part_mut(conv2) { c.size = (48, 16); c.default_size = (48, 16); }
+        engine.world.reset_part(conv2, &engine.assets.part_anims);
+        crate::sim::behaviors::reset_all_links(&mut engine.world);
+        assert_eq!(engine.world.part(g1).unwrap().links[1], Some(g2), "gears 32px apart must mesh");
+        assert!(connect_belt(&mut engine.world, cage, g1).is_some(), "belt cage->g1");
+        assert!(connect_belt(&mut engine.world, g2, conv2).is_some(), "belt g2->conveyor");
+        let ball = engine.world.spawn_created_part(0, 108, 130, Some(false));
+        engine.world.reset_part(ball, &engine.assets.part_anims);
+
+        engine.world.begin_run();
+        let mut g1_spun = false;
+        let mut g2_opp = false;
+        let mut conv_animated = false;
+        for _ in 0..50 {
+            engine.world.step();
+            let s1 = engine.world.part(g1).unwrap().span_b[0];
+            let s2 = engine.world.part(g2).unwrap().span_b[0];
+            if s1 != 0 { g1_spun = true; }
+            if s1 != 0 && s2 == -s1 { g2_opp = true; }
+            if engine.world.part(conv2).unwrap().frame != engine.world.part(conv2).unwrap().saved_frame {
+                conv_animated = true;
+            }
+        }
+        engine.world.end_run();
+        assert!(g1_spun, "Gear 1 must spin via belt from Mouse Motor");
+        assert!(g2_opp, "Meshed Gear 2 must spin opposite to Gear 1");
+        assert!(conv_animated, "Conveyor Belt must animate when driven through meshed gear chain");
+
+        // 4. Multi-orientation flip callbacks (`18`, `21`, `47`, `53`, `57`, `91`, `94`, `3`).
+        engine.start_workshop();
+        let cannon = engine.world.spawn_created_part(18, 100, 100, Some(true));
+        let f0 = engine.world.part(cannon).unwrap().frame;
+        engine.world.flip_part(cannon, 15, &engine.assets.part_anims);
+        assert_ne!(engine.world.part(cannon).unwrap().frame, f0, "Cannon must rotate on flip(15)");
+
+        let mirror = engine.world.spawn_created_part(94, 150, 100, Some(true));
+        engine.world.flip_part(mirror, 15, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(mirror).unwrap().frame, 1, "Mirror rotates 0->1");
+
+        let sw = engine.world.spawn_created_part(21, 200, 100, Some(true));
+        engine.world.flip_part(sw, 1, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(sw).unwrap().frame, 4, "Switch flips 0->4");
+
+        let tt = engine.world.spawn_created_part(3, 250, 100, Some(true));
+        if let Some(t) = engine.world.part_mut(tt) { t.frame = 0; t.saved_frame = 0; }
+        engine.world.flip_part(tt, 1, &engine.assets.part_anims);
+        assert_eq!(engine.world.part(tt).unwrap().frame, 2, "Teeter-totter mirrors 0->2");
+
+        // 5. Bucket container carry (`src/carry.c`): ball inside Bucket (17) moves with bucket.
+        engine.start_workshop();
+        let bucket = engine.world.spawn_created_part(17, 200, 200, Some(false));
+        engine.world.reset_part(bucket, &engine.assets.part_anims);
+        let cleat = engine.world.spawn_created_part(23, 200, 120, Some(true));
+        let _ = connect_rope(&mut engine.world, 10, cleat, 0, &[], bucket, 0);
+        let inside_ball = engine.world.spawn_created_part(44, 210, 208, Some(false));
+        engine.world.reset_part(inside_ball, &engine.assets.part_anims);
+        engine.world.begin_run();
+        for _ in 0..8 {
+            engine.world.step();
+        }
+        let by = engine.world.part(bucket).unwrap().pos.1;
+        let iy = engine.world.part(inside_ball).unwrap().pos.1;
+        assert!((iy - by).abs() < 40, "Ball inside bucket should ride with it (by={}, iy={})", by, iy);
+        engine.world.end_run();
+
+        // 6. Keyboard grow/shrink works on selected unlocked wall.
+        engine.start_workshop();
+        let kw = engine.world.spawn_created_part(1, 104, 104, Some(true));
+        if let Some(w) = engine.world.part_mut(kw) { w.size = (32, 16); w.default_size = (32, 16); }
+        engine.selected = Some(kw);
+        engine.on_key(KeyAction::Grow);
+        assert_eq!(engine.world.part(kw).unwrap().size.0, 48, "KeyAction::Grow should widen wall by 16px");
+        engine.on_key(KeyAction::Shrink);
+        assert_eq!(engine.world.part(kw).unwrap().size.0, 32, "KeyAction::Shrink should narrow wall by 16px");
+    }
 }

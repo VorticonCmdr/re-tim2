@@ -144,9 +144,11 @@ pub fn step_machine(world: &mut SimWorld) {
         }
     }
 
-    // 3. Belts & ropes constraint propagation.
+    // 3. Belts & ropes constraint propagation + bucket contents carry (`src/carry.c`).
+    let bucket_prev: Vec<(PartId, (i32, i32), Vec<PartId>)> = collect_bucket_contents(world);
     super::belts_ropes::transfer_belt_drives(world);
     super::belts_ropes::constrain_ropes(world);
+    move_bucket_contents(world, &bucket_prev);
     super::belts_ropes::update_all_belts_and_ropes(world);
 
     // 4. Per-part behaviors (rolling, gears, motors, conveyors, fans, rockets, switches, lasers, creatures, pipes).
@@ -482,5 +484,80 @@ pub fn check_goals(world: &mut SimWorld) -> i32 {
         }
     } else {
         1
+    }
+}
+
+/// Ported from `src/carry.c:collect_contents`.
+fn collect_bucket_contents(world: &mut SimWorld) -> Vec<(PartId, (i32, i32), Vec<PartId>)> {
+    let mut out = Vec::new();
+    let buckets: Vec<(PartId, (i32, i32), (i32, i32), (i32, i32))> = world
+        .dynamic_ids
+        .iter()
+        .filter_map(|&id| {
+            let p = world.part(id)?;
+            if matches!(p.part_type, 17 | 108) && (p.flags2 & 0x2000) == 0 {
+                Some((id, p.prev_pos, p.pos, p.size))
+            } else {
+                None
+            }
+        })
+        .collect();
+    for (bid, bprev, bpos, bsize) in buckets {
+        let left = bprev.0 + 4;
+        let right = left + 28;
+        let top = bprev.1;
+        let bottom = top + bsize.1.max(32);
+        let surface = bpos.1 + 20;
+        let mut riders = Vec::new();
+        for &qid in &world.dynamic_ids {
+            if qid == bid {
+                continue;
+            }
+            let Some(q) = world.part(qid) else { continue };
+            if (q.flags2 & 0x2000) != 0 || (q.flags3 & 0x4000) != 0 || q.part_type == 11 {
+                continue;
+            }
+            let (qx, qy) = match q.part_type {
+                36 => (q.prev_pos.0 + 42, q.prev_pos.1 + 61),
+                70 => (q.prev_pos.0 + 47, q.prev_pos.1 + 74),
+                _ => (q.prev_pos.0 + q.size.0 / 2, q.prev_pos.1 + q.size.1),
+            };
+            let inside = (q.contact_part == Some(bid) && q.vel.1 > 0 && qx > left && qx < right)
+                || (qx > left && qx < right && top + 20 < qy && qy - 4 < bottom);
+            if inside {
+                riders.push(qid);
+            }
+        }
+        let bvel = world.part(bid).map(|b| b.vel).unwrap_or((0, 0));
+        for &rid in &riders {
+            if let Some(rp) = world.part_mut(rid) {
+                rp.flags3 |= 0x10;
+                rp.vel = bvel;
+                rp.span_a[0] = surface;
+            }
+        }
+        out.push((bid, bpos, riders));
+    }
+    out
+}
+
+/// Ported from `src/carry.c:move_contents`.
+fn move_bucket_contents(world: &mut SimWorld, entries: &[(PartId, (i32, i32), Vec<PartId>)]) {
+    for &(bid, old_pos, ref riders) in entries {
+        let Some(new_pos) = world.part(bid).map(|b| b.pos) else {
+            continue;
+        };
+        let dx = new_pos.0 - old_pos.0;
+        let dy = new_pos.1 - old_pos.1;
+        if dx == 0 && dy == 0 {
+            continue;
+        }
+        for &rid in riders {
+            if let Some(rp) = world.part_mut(rid) {
+                rp.pos.0 += dx;
+                rp.pos.1 += dy;
+                rp.sync_fixed_from_pos();
+            }
+        }
     }
 }

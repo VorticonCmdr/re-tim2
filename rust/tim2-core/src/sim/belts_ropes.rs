@@ -15,6 +15,22 @@ pub fn link_slot(world: &SimWorld, p: PartId, q: PartId) -> i32 {
     -1
 }
 
+/// Find the belt owner part ID (`type == 8`) attached to `id`, if any.
+pub fn belt_owner_of(world: &SimWorld, id: PartId) -> Option<PartId> {
+    for &bid in &world.static_ids {
+        let Some(bp) = world.part(bid) else { continue };
+        if bp.part_type != 8 || (bp.flags2 & 0x2000) != 0 {
+            continue;
+        }
+        if let Some(b) = &bp.belt {
+            if b.first == Some(id) || b.last == Some(id) {
+                return Some(bid);
+            }
+        }
+    }
+    None
+}
+
 /// Find the belt partner of part `id` (searching all active belt parts `type == 8`).
 pub fn belt_partner(world: &SimWorld, id: PartId) -> Option<PartId> {
     for &bid in &world.static_ids {
@@ -34,16 +50,12 @@ pub fn belt_partner(world: &SimWorld, id: PartId) -> Option<PartId> {
     None
 }
 
-/// Maximum distance a belt can stretch (matching `src/links.c` / `belt_active`).
+/// Exact distance check from `src/edit.c:259-265` (`belt_in_range`).
 pub fn belt_distance_ok(c1: (i32, i32), c2: (i32, i32)) -> bool {
-    let dx = (c2.0 - c1.0).abs();
-    let dy = (c2.1 - c1.1).abs();
-    let approx = if dy > dx {
-        (dx >> 2) + (dx >> 3) + dy
-    } else {
-        (dy >> 2) + (dy >> 3) + dx
-    };
-    approx > 8 && approx <= 320
+    let dx = c1.0 - c2.0;
+    let dy = c1.1 - c2.1;
+    let dist_sq = (dx as i64) * (dx as i64) + (dy as i64) * (dy as i64);
+    dist_sq > 64 && dist_sq < 140 * 140
 }
 
 /// Check if a part can accept a new belt connection (`flags2 & 1` and not already belted).

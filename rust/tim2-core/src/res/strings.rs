@@ -124,3 +124,49 @@ pub fn parse_part_names_from_solve(data: &[u8]) -> Vec<String> {
         })
         .collect()
 }
+
+/// Entry parsed from `INFO.RES`: `(title, description)` indexed by part type `0..148`.
+pub fn parse_info_res(data: &[u8]) -> Vec<(String, String)> {
+    parse_res_lines(data)
+        .into_iter()
+        .map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            let _num = parts.next();
+            let title = parts.next().unwrap_or("").trim().to_string();
+            let desc = parts.next().unwrap_or("").trim().to_string();
+            (title, desc)
+        })
+        .collect()
+}
+
+/// Entry parsed from `PROGPART.RES` (`src/progpart.c:234-247`).
+#[derive(Clone, Debug)]
+pub struct ProgChoice {
+    pub frame_tag: i32,
+    pub preview_tag: i32,
+    pub label: String,
+}
+
+/// Parse `PROGPART.RES` into choices grouped by part type ID.
+pub fn parse_progpart_res(data: &[u8]) -> HashMap<u16, Vec<ProgChoice>> {
+    let mut map: HashMap<u16, Vec<ProgChoice>> = HashMap::new();
+    for line in parse_res_lines(data) {
+        if line.starts_with('>') || line.trim().is_empty() || line.len() < 12 {
+            continue;
+        }
+        let Ok(ptype) = line[0..4].trim().parse::<u16>() else {
+            continue;
+        };
+        let Ok(frame_tag) = line[4..8].trim().parse::<i32>() else {
+            continue;
+        };
+        let preview_tag = line[8..12].trim().parse::<i32>().unwrap_or(0);
+        let label = line[12..].trim().to_string();
+        map.entry(ptype).or_default().push(ProgChoice {
+            frame_tag,
+            preview_tag,
+            label,
+        });
+    }
+    map
+}

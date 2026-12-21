@@ -1,5 +1,5 @@
 use crate::res::anim::AnimAsset;
-use crate::res::bitmap::BitmapAsset;
+use crate::res::bitmap::{BitmapAsset, BitmapFrame};
 use crate::res::font::FontAsset;
 use crate::res::iface::InterfaceAsset;
 use crate::res::level::LevelData;
@@ -8,8 +8,8 @@ use crate::res::part_par::ParAsset;
 use crate::res::screen::ScreenImage;
 use crate::res::sound::load_raw_sfx;
 use crate::res::strings::{
-    parse_cursor_points, parse_levels_inf, parse_part_names_from_solve, parse_res_id_map,
-    parse_res_lines, LevelText,
+    parse_cursor_points, parse_info_res, parse_levels_inf, parse_part_names_from_solve,
+    parse_progpart_res, parse_res_id_map, parse_res_lines, LevelText, ProgChoice,
 };
 use crate::res::ResourceArchive;
 use std::collections::HashMap;
@@ -36,6 +36,9 @@ pub struct AssetCache {
     pub descript_res: HashMap<u32, String>,
     pub credits_lines: Vec<String>,
     pub part_names: Vec<String>,
+    pub icon_banks: Vec<BitmapAsset>,
+    pub part_info: Vec<(String, String)>,
+    pub prog_choices: HashMap<u16, Vec<ProgChoice>>,
 }
 
 impl AssetCache {
@@ -141,6 +144,34 @@ impl AssetCache {
             }
         }
 
+        // Preload `HANDLES.ANM` and its referenced bitmaps (`src/handles.c`).
+        if let Some(ad) = archive.get("HANDLES.ANM") {
+            if let Ok(anm) = AnimAsset::from_bytes(ad) {
+                for bn in &anm.bitmap_names {
+                    let bk = bn.to_ascii_uppercase();
+                    if !bitmaps.contains_key(&bk) {
+                        if let Some(bd) = archive.get(&bk) {
+                            if let Ok(bmp) = BitmapAsset::from_bytes(bd) {
+                                bitmaps.insert(bk, bmp);
+                            }
+                        }
+                    }
+                }
+                ui_anims.insert("HANDLES.ANM".to_string(), anm);
+            }
+        }
+
+        // Preload original Parts Bin icon sheets `ICONS1.BMP`..`ICONS10.BMP` (`src/partbin.c:576-601`).
+        let mut icon_banks = Vec::with_capacity(10);
+        for i in 1..=10 {
+            let name = format!("ICONS{}.BMP", i);
+            if let Some(bd) = archive.get(&name) {
+                if let Ok(bmp) = BitmapAsset::from_bytes(bd) {
+                    icon_banks.push(bmp);
+                }
+            }
+        }
+
         let cursor_points = archive
             .get("CURSOR.RES")
             .map(parse_cursor_points)
@@ -160,6 +191,14 @@ impl AssetCache {
         let part_names = archive
             .get("SOLVE.RES")
             .map(parse_part_names_from_solve)
+            .unwrap_or_default();
+        let part_info = archive
+            .get("INFO.RES")
+            .map(parse_info_res)
+            .unwrap_or_default();
+        let prog_choices = archive
+            .get("PROGPART.RES")
+            .map(parse_progpart_res)
             .unwrap_or_default();
 
         Ok(Self {
@@ -182,6 +221,9 @@ impl AssetCache {
             descript_res,
             credits_lines,
             part_names,
+            icon_banks,
+            part_info,
+            prog_choices,
         })
     }
 
@@ -217,9 +259,23 @@ impl AssetCache {
     }
 
     pub fn part_name(&self, part_type: u16) -> String {
-        self.part_names
+        self.part_info
             .get(part_type as usize)
-            .cloned()
+            .map(|(t, _)| t.clone())
+            .filter(|s| !s.is_empty())
+            .or_else(|| self.part_names.get(part_type as usize).cloned())
             .unwrap_or_else(|| format!("Part {}", part_type))
+    }
+
+    /// Return the original parts bin icon matching `src/partbin.c:576-601`.
+    pub fn part_icon(&self, part_type: u16) -> Option<&BitmapFrame> {
+        let mut idx = part_type as usize;
+        for bank in &self.icon_banks {
+            if idx < bank.frames.len() {
+                return Some(&bank.frames[idx]);
+            }
+            idx -= bank.frames.len();
+        }
+        self.icon_banks.first().and_then(|b| b.frames.first())
     }
 }

@@ -15,6 +15,8 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
                 let idx = ((p.default_size.0 - 32) / 16).clamp(0, 4) as usize;
                 p.hub = CONVEYOR_HUBS[idx];
                 p.radius = CONVEYOR_RADII[idx];
+                p.frame = (idx as i32) * 5;
+                p.saved_frame = p.frame;
             }
         }
         6 => {
@@ -174,13 +176,18 @@ pub fn on_collide(
     _impact_angle: i32,
 ) -> bool {
     match target_type {
-        // Conveyor Belt (`5`): pushes contacting object horizontally.
+        // Conveyor Belt (`5` — `src/behavior/type5.c:collide_5`): push top in `+state`, bottom in `-state`.
         5 => {
             let state = world.part(target_id).map(|p| p.state).unwrap_or(0);
-            if edge == 0 && state != 0 {
+            if state != 0 && (edge == 0 || edge == 4) {
+                let step = state.abs() << 11;
+                let dir = if edge == 0 { state.signum() } else { -state.signum() };
                 if let Some(mp) = world.part_mut(mover_id) {
-                    let push = if state > 0 { 0x600 } else { -0x600 };
-                    mp.vel.0 = (mp.vel.0 + push).clamp(-0x1200, 0x1200);
+                    if dir > 0 {
+                        mp.vel.0 = (mp.vel.0 + step).min(step);
+                    } else {
+                        mp.vel.0 = (mp.vel.0 - step).max(-step);
+                    }
                 }
             }
             true
@@ -268,22 +275,39 @@ pub fn on_pull(world: &mut SimWorld, target_id: PartId, target_type: u16, direct
 /// Per-tick updates for motors, conveyors, gears, jack-in-the-box, generator, mandrill, pinwheel.
 pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
     match ptype {
-        // Conveyor belt (`5`).
+        // Conveyor belt (`5` — `src/behavior/type5.c:update_5`).
         5 => {
+            // Stop conveyor if connected gear stopped rotating.
+            if let Some(partner) = belt_partner(world, id) {
+                if let Some(pp) = world.part(partner) {
+                    if matches!(pp.part_type, 14 | 86) && pp.prev_frame == pp.old_frame && pp.state == 0 {
+                        if let Some(p) = world.part_mut(id) {
+                            p.state = 0;
+                        }
+                    }
+                }
+            }
             let count = world.anim_count(5).max(1) as i32;
-            let (state, saved_frame) = match world.part(id) {
-                Some(p) => (p.state, p.saved_frame),
+            let (state, size_w) = match world.part(id) {
+                Some(p) => (p.state, p.size.0),
                 None => return,
             };
             if state != 0 {
+                let idx = ((size_w - 32) / 16).clamp(0, 4);
+                let idle_f = idx * 5;
+                let run_start = (idle_f + 1).min(count - 1);
+                let run_end = (idle_f + 5).min(count);
                 if let Some(p) = world.part_mut(id) {
-                    let base = saved_frame;
-                    let step = if state > 0 { 1 } else { -1 };
-                    let mut nf = p.frame + step;
-                    if nf < base || nf >= (base + 4).min(count) {
-                        nf = base;
+                    if state > 0 {
+                        p.frame += 1;
+                        if p.frame < run_start || p.frame >= run_end {
+                            p.frame = run_start;
+                        }
+                    } else if p.frame <= run_start || p.frame >= run_end {
+                        p.frame = (run_end - 1).max(idle_f);
+                    } else {
+                        p.frame -= 1;
                     }
-                    p.frame = nf;
                 }
                 // Continuously push dynamic parts resting on top of the conveyor.
                 let (cx0, cy0, cx1, _cy1) = world.part(id).unwrap().bounds();
@@ -383,47 +407,26 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
                 }
             }
         }
-        // Gears (`14`, `86` — `src/gears.c:update_gear`).
+        // Gears (`14`, `86` — recursive `propagate_gear` + `animate_gear` with jam detection from `src/gears.c:112-192`).
         14 | 86 => {
-            let (state, links, my_type) = match world.part(id) {
-                Some(p) => (p.state, [p.links[0], p.links[1], p.links[2], p.links[3]], p.part_type),
+            let (state, visited, links) = match world.part(id) {
+                Some(p) => (p.state, (p.flags2 & 0x40) != 0, [p.links[0], p.links[1], p.links[2], p.links[3]]),
                 None => return,
             };
-            if state != 0 {
-                for l in links.into_iter().flatten() {
-                    if let Some(np) = world.part_mut(l) {
-                        if (np.flags2 & 0x800) != 0 {
-                            continue;
-                        }
-                        let mut spin = -state;
-                        if np.part_type != my_type {
-                            if my_type == 14 && spin.abs() < 4 {
-                                spin <<= 1;
-                            } else if my_type == 86 && spin.abs() > 1 {
-                                spin >>= 1;
-                            }
-                        }
-                        if np.state == 0 {
-                            np.state = spin;
-                        }
-                    }
-                }
-                if let Some(partner) = belt_partner(world, id) {
-                    if let Some(pp) = world.part_mut(partner) {
-                        if pp.state == 0 && (pp.flags2 & 0x800) == 0 {
-                            pp.state = state;
-                        }
-                    }
-                }
+            if state != 0 && !visited {
                 if let Some(p) = world.part_mut(id) {
-                    if p.state > 0 {
-                        p.frame = if p.frame >= 4 || p.frame == 0 { 1 } else { p.frame + 1 };
-                    } else {
-                        p.frame = if p.frame <= 1 { 4 } else { p.frame - 1 };
-                    }
-                    p.span_b[0] = p.state;
-                    p.state = 0;
+                    p.flags2 |= 0x40;
                 }
+                let mut jam = false;
+                for l in links.into_iter().flatten() {
+                    jam = propagate_gear(world, id, l, false, jam);
+                }
+                if jam {
+                    if let Some(p) = world.part_mut(id) {
+                        p.state = 0;
+                    }
+                }
+                animate_gear(world, id, jam);
             }
         }
         // Generator (`26` — `src/behavior/type26.c:update_26`).
@@ -569,5 +572,95 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
             }
         }
         _ => {}
+    }
+}
+
+/// Ported from `src/gears.c:propagate_gear`.
+fn propagate_gear(world: &mut SimWorld, from_id: PartId, to_id: PartId, belt_drive: bool, mut jam: bool) -> bool {
+    let (p_type, p_state) = match world.part(from_id) {
+        Some(p) => (p.part_type, p.state),
+        None => return jam,
+    };
+    let (q_type, q_state, q_flags2, q_links) = match world.part(to_id) {
+        Some(q) => (q.part_type, q.state, q.flags2, [q.links[0], q.links[1], q.links[2], q.links[3]]),
+        None => return jam,
+    };
+    let q_is_gear = matches!(q_type, 14 | 86);
+    let mut spin = if belt_drive { p_state } else { -p_state };
+    if !belt_drive && q_is_gear && q_type != p_type {
+        if p_type == 14 && spin.abs() != 4 {
+            spin <<= 1;
+        } else if p_type == 86 && spin.abs() != 1 {
+            spin >>= 1;
+        }
+    }
+    if q_state != 0 {
+        if q_is_gear && q_state != spin {
+            jam = true;
+        }
+    } else if let Some(qp) = world.part_mut(to_id) {
+        qp.state = spin;
+    }
+    if q_is_gear && (q_flags2 & 0x40) == 0 {
+        if let Some(qp) = world.part_mut(to_id) {
+            qp.flags2 |= 0x40;
+        }
+        for next in q_links.into_iter().flatten() {
+            let skip = world
+                .part(next)
+                .map(|n| (n.flags2 & 0x40) != 0 || (n.flags2 & 0x800) != 0)
+                .unwrap_or(true);
+            if !skip {
+                jam = propagate_gear(world, to_id, next, false, jam);
+            }
+        }
+        if let Some(partner) = belt_partner(world, to_id) {
+            let skip = world
+                .part(partner)
+                .map(|n| (n.flags2 & 0x40) != 0 || (n.flags2 & 0x800) != 0)
+                .unwrap_or(true);
+            if !skip {
+                jam = propagate_gear(world, to_id, partner, true, jam);
+            }
+        }
+    }
+    jam
+}
+
+/// Ported from `src/gears.c:animate_gear`.
+fn animate_gear(world: &mut SimWorld, id: PartId, jam: bool) {
+    let (state, links) = match world.part_mut(id) {
+        Some(p) => {
+            if p.state > 0 {
+                p.frame = if p.frame == 0 { 2 } else if p.frame >= 4 { 1 } else { p.frame + 1 };
+            } else if p.state < 0 {
+                p.frame = if p.frame <= 1 { 4 } else { p.frame - 1 };
+            }
+            let st = p.state;
+            p.span_b[0] = st;
+            p.state = 0;
+            (st, [p.links[0], p.links[1], p.links[2], p.links[3]])
+        }
+        None => return,
+    };
+    let _ = state;
+    let mut neighbors: Vec<PartId> = links.into_iter().flatten().collect();
+    if let Some(bp) = belt_partner(world, id) {
+        neighbors.push(bp);
+    }
+    for qid in neighbors {
+        let info = world.part(qid).map(|q| (q.part_type, q.state, q.flags2));
+        if let Some((qtype, qstate, qflags2)) = info {
+            if qstate != 0 && (qflags2 & 0x800) == 0 {
+                if jam {
+                    if let Some(qp) = world.part_mut(qid) {
+                        qp.state = 0;
+                    }
+                }
+                if matches!(qtype, 14 | 86) {
+                    animate_gear(world, qid, jam);
+                }
+            }
+        }
     }
 }
