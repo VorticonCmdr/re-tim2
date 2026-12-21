@@ -38,10 +38,31 @@ pub fn reset_all_links(world: &mut SimWorld) {
     electric_light::trace_all_lasers(world);
 }
 
+/// Compute the 4 idle start frames for Laser Mixer (`95`) matching `src/lasers.c:152-174`.
+pub fn mixer_idle_frames(world: &SimWorld) -> [i32; 4] {
+    let mut out = [0i32; 4];
+    let mut f = 0i32;
+    let count = world.anim_count(95) as i32;
+    for side in 0..4 {
+        for seq in 0..8 {
+            if seq == 0 {
+                out[side] = f;
+            }
+            loop {
+                f += 1;
+                if f >= count || world.frame_end(95, f) != 0 {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Complete per-type flip/rotate callbacks ported from `src/partdefs.c` (`flip_*`).
 pub fn flip_part_behavior(world: &mut SimWorld, id: PartId, dir: u16) {
-    let (ptype, frame, flags2) = match world.part(id) {
-        Some(p) => (p.part_type, p.frame, p.flags2),
+    let (ptype, frame, saved_frame, flags, flags2) = match world.part(id) {
+        Some(p) => (p.part_type, p.frame, p.saved_frame, p.flags, p.flags2),
         None => return,
     };
     match ptype {
@@ -54,14 +75,13 @@ pub fn flip_part_behavior(world: &mut SimWorld, id: PartId, dir: u16) {
                 }
             }
         }
-        // Teeter-totters (`3`, `139`): mirror tilt frame `0 <-> 2`.
+        // Teeter-totters (`3`, `139` — `src/behavior/type3.c:flip_3`):
+        // toggle tilt frame `0 <-> 2` ONLY (never set `flags2 & 0x10`!).
         3 | 139 => {
             if let Some(p) = world.part_mut(id) {
                 if dir != 0 {
-                    p.flags2 ^= 0x10;
-                    p.frame = (2 - p.frame).clamp(0, 2);
+                    p.frame = if p.frame != 0 { 0 } else { 2 };
                     p.saved_frame = p.frame;
-                    p.saved_flags2 = p.flags2;
                 }
             }
         }
@@ -72,7 +92,16 @@ pub fn flip_part_behavior(world: &mut SimWorld, id: PartId, dir: u16) {
                 p.saved_frame = p.frame;
             }
         }
-        // Cannon (`18` — `src/behavior/type18.c:flip_18`): 6 aim angles.
+        // Boat Cleat (`23`) & Roto-Trans Converter (`90`): V-flip only (`flags2 ^= 0x20`).
+        23 | 90 => {
+            if let Some(p) = world.part_mut(id) {
+                if dir != 0 {
+                    p.flags2 ^= 0x20;
+                    p.saved_flags2 = p.flags2;
+                }
+            }
+        }
+        // Cannon (`18` — `src/behavior/type18.c:flip_18`): 6 aim angles, rotate only.
         18 => {
             if dir == 15 {
                 let starts: [i32; 6] = [
@@ -97,10 +126,38 @@ pub fn flip_part_behavior(world: &mut SimWorld, id: PartId, dir: u16) {
                     p.frame = starts[next_idx];
                     p.saved_frame = p.frame;
                 }
-            } else if dir == 1 {
+            }
+        }
+        // Rocket (`36` — `src/behavior/type36.c:flip_36`): cycle 3 orientation frames.
+        36 => {
+            if dir == 15 {
+                let s0 = world.anim_start(36, 2);
+                let s1 = world.anim_start(36, 12);
+                let s2 = world.anim_start(36, 25);
+                let nf = if frame == s0 {
+                    s1
+                } else if frame == s1 {
+                    s2
+                } else {
+                    s0
+                };
                 if let Some(p) = world.part_mut(id) {
-                    p.flags2 ^= 0x10;
-                    p.saved_flags2 = p.flags2;
+                    p.frame = nf;
+                    p.saved_frame = nf;
+                }
+            }
+        }
+        // Missile (`70` — `src/behavior/type70.c:flip_70`): cycle 3 orientation frames.
+        70 => {
+            if dir == 15 {
+                let s0 = world.anim_start(70, 2);
+                let s1 = world.anim_start(70, 13);
+                let s2 = world.anim_start(70, 18);
+                let orient = usize::from(saved_frame >= s1) + usize::from(saved_frame >= s2);
+                let nf = [s0, s1, s2][(orient + 1) % 3];
+                if let Some(p) = world.part_mut(id) {
+                    p.frame = nf;
+                    p.saved_frame = nf;
                 }
             }
         }
@@ -141,6 +198,29 @@ pub fn flip_part_behavior(world: &mut SimWorld, id: PartId, dir: u16) {
                 }
             }
         }
+        // Accelerator Tube (`88` — `src/behavior/type88.c:flip_88`).
+        88 => {
+            if dir == 15 {
+                let s_vert = world.anim_start(88, 21).max(1);
+                if let Some(p) = world.part_mut(id) {
+                    if p.frame < s_vert {
+                        p.frame = s_vert;
+                        if (p.flags2 & 0x20) == 0 {
+                            p.flags2 |= 0x10;
+                        }
+                        p.flags2 &= !0x20;
+                    } else {
+                        p.frame = 0;
+                        if (p.flags2 & 0x10) != 0 {
+                            p.flags2 |= 0x20;
+                        }
+                        p.flags2 &= !0x10;
+                    }
+                    p.saved_frame = p.frame;
+                    p.saved_flags2 = p.flags2;
+                }
+            }
+        }
         // Lasers (`91..93`) & Angled Mirror (`94`): 4 orientations `0..3`.
         91 | 92 | 93 | 94 => {
             if dir == 15 {
@@ -151,64 +231,71 @@ pub fn flip_part_behavior(world: &mut SimWorld, id: PartId, dir: u16) {
                 }
             }
         }
-        // Laser Mixer (`95`): cycle 4 orientation idle sequences.
+        // Laser Mixer (`95` — `src/lasers.c:flip_mixer`).
         95 => {
             if dir == 15 {
-                let nf = (frame + 8) % world.anim_count(95).max(1) as i32;
+                let mf = mixer_idle_frames(world);
+                let nf = if frame == mf[0] {
+                    mf[1]
+                } else if frame == mf[1] {
+                    mf[2]
+                } else if frame == mf[2] {
+                    mf[3]
+                } else {
+                    mf[0]
+                };
                 if let Some(p) = world.part_mut(id) {
                     p.frame = nf;
                     p.saved_frame = nf;
                 }
             }
         }
-        // Rocket (`36`) & Missile (`70`): cycle up -> right -> left -> up.
-        36 | 70 => {
-            if let Some(p) = world.part_mut(id) {
-                if dir == 15 {
-                    if (flags2 & 0x30) == 0 {
-                        p.flags2 |= 0x10;
-                    } else if (flags2 & 0x10) != 0 {
-                        p.flags2 = (p.flags2 & !0x10) | 0x20;
-                    } else {
-                        p.flags2 &= !0x30;
-                    }
-                } else if dir == 1 {
-                    p.flags2 ^= 0x10;
-                } else if dir == 2 {
-                    p.flags2 ^= 0x20;
+        // Type 117 (`src/behavior/type117.c:flip_117`).
+        117 => {
+            if dir == 15 {
+                if let Some(p) = world.part_mut(id) {
+                    let nf = (p.frame + 7) % 56;
+                    p.frame = nf;
+                    p.saved_frame = nf;
                 }
-                p.saved_flags2 = p.flags2;
             }
         }
-        // Accelerator Tube (`88`): cycle H/V and flip direction.
-        88 => {
-            if let Some(p) = world.part_mut(id) {
-                if dir == 1 {
-                    p.flags2 ^= 0x10;
-                } else if dir == 2 {
-                    p.flags2 ^= 0x20;
-                } else if dir == 15 {
-                    std::mem::swap(&mut p.size.0, &mut p.size.1);
-                    p.default_size = p.size;
-                    p.extent = p.size;
-                    p.flags2 ^= 0x10;
+        // Type 119 (`src/behavior/type119.c:flip_119`).
+        119 => {
+            if dir == 15 {
+                if let Some(p) = world.part_mut(id) {
+                    let nf = (p.frame + 1) % 8;
+                    p.frame = nf;
+                    p.saved_frame = nf;
                 }
-                p.saved_flags2 = p.flags2;
             }
         }
-        // Standard H-flip / V-flip parts.
+        // Standard H-flip / V-flip parts (`src/defaults.c:default_flip`).
         _ => {
             if let Some(p) = world.part_mut(id) {
-                if dir == 1 {
-                    p.flags2 ^= 0x10;
-                } else if dir == 2 {
-                    p.flags2 ^= 0x20;
-                } else if dir == 15 {
-                    if (p.flags & 0x400) != 0 {
-                        p.flags2 ^= 0x10;
-                    } else if (p.flags & 0x200) != 0 {
-                        p.flags2 ^= 0x20;
+                match dir {
+                    1 if (flags & 0x400) != 0 => p.flags2 ^= 0x10,
+                    2 if (flags & 0x200) != 0 => p.flags2 ^= 0x20,
+                    15 => {
+                        if (flags & 0x600) == 0x600 {
+                            if (flags2 & 0x10) != 0 {
+                                if (flags2 & 0x20) != 0 {
+                                    p.flags2 ^= 0x10;
+                                } else {
+                                    p.flags2 ^= 0x20;
+                                }
+                            } else if (flags2 & 0x20) != 0 {
+                                p.flags2 ^= 0x20;
+                            } else {
+                                p.flags2 ^= 0x10;
+                            }
+                        } else if (flags & 0x400) != 0 {
+                            p.flags2 ^= 0x10;
+                        } else if (flags & 0x200) != 0 {
+                            p.flags2 ^= 0x20;
+                        }
                     }
+                    _ => {}
                 }
                 p.saved_flags2 = p.flags2;
             }

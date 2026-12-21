@@ -789,16 +789,39 @@ impl SimWorld {
         }
 
         if !td.shared_outlines.is_empty() {
-            let outline_frame = match ptype {
-                2 | 99 | 100 | 101 | 102 | 126 => frame.max(0) as usize,
-                5 => ((size.0 - 32) / 16).clamp(0, 4) as usize,
-                21 => usize::from(frame >= 4),
-                22 => usize::from(frame != 0),
-                47 => 0,
-                71 => self.part(id).map(|p| p.saved_frame.max(0) as usize).unwrap_or(0),
-                _ => frame.max(0) as usize,
-            };
-            self.set_part_outline(id, outline_frame);
+            if ptype == 47 {
+                // Curved Pipe (`src/behavior/type47.c:reset_47`): 4 outlines indexed directly by `frame`.
+                let fidx = (frame.clamp(0, 3) as usize).min(td.shared_outlines.len() - 1);
+                let verts: Vec<Vertex> = td.shared_outlines[fidx]
+                    .iter()
+                    .map(|v| Vertex {
+                        x: v.x as i32,
+                        y: v.y as i32,
+                        angle: v.angle as i32,
+                    })
+                    .collect();
+                if let Some(p) = self.part_mut(id) {
+                    p.vertices = verts;
+                    p.recompute_vertex_angles();
+                }
+            } else {
+                let outline_frame = match ptype {
+                    2 | 99 | 100 | 101 | 102 | 126 => frame.max(0) as usize,
+                    5 => ((size.0 - 32) / 16).clamp(0, 4) as usize,
+                    21 => usize::from(frame >= 4),
+                    22 => usize::from(frame != 0),
+                    71 => self.part(id).map(|p| p.saved_frame.max(0) as usize).unwrap_or(0),
+                    88 => usize::from(frame >= self.anim_start(88, 21).max(1)),
+                    95 => {
+                        let mf = super::behaviors::mixer_idle_frames(self);
+                        mf.iter().position(|&s| s == frame).unwrap_or(0)
+                    }
+                    117 => (frame / 7).clamp(0, 7) as usize,
+                    119 => frame.clamp(0, 7) as usize,
+                    _ => frame.max(0) as usize,
+                };
+                self.set_part_outline(id, outline_frame);
+            }
         } else if td.vertex_count == 4 || ptype == 97 {
             if let Some(p) = self.part_mut(id) {
                 p.set_rect_vertices();
@@ -1002,18 +1025,39 @@ impl SimWorld {
         super::belts_ropes::update_all_belts_and_ropes(self);
     }
 
-    pub fn flip_part(&mut self, id: PartId, dir: u16, anims: &HashMap<u16, AnimAsset>) {
-        let locked = self
-            .part(id)
-            .map(|p| (p.flags & 0x8000) != 0)
-            .unwrap_or(true);
-        if locked {
-            return;
+    pub fn flip_part(&mut self, id: PartId, dir: u16, anims: &HashMap<u16, AnimAsset>) -> bool {
+        let (ptype, flags) = match self.part(id) {
+            Some(p) => (p.part_type, p.flags),
+            None => return false,
+        };
+        let flip_mask = flags & 0x600;
+        if (flags & 0x8000) != 0 || flip_mask == 0 || dir == 0 {
+            return false;
         }
-        super::behaviors::flip_part_behavior(self, id, dir);
-        self.reset_part(id, anims);
+        let rotate_only = matches!(
+            ptype,
+            18 | 36 | 47 | 53 | 57 | 70 | 88 | 91 | 92 | 93 | 94 | 95 | 117 | 119
+        );
+        let effective_dir = if rotate_only {
+            15
+        } else if flip_mask == 0x400 {
+            1
+        } else if flip_mask == 0x200 {
+            2
+        } else {
+            dir
+        };
+        let max_tries = if effective_dir == 15 { 8 } else { 1 };
+        for _ in 0..max_tries {
+            super::behaviors::flip_part_behavior(self, id, effective_dir);
+            self.reset_part(id, anims);
+            if effective_dir != 15 || !self.check_overlap(id) {
+                break;
+            }
+        }
         super::behaviors::reset_all_links(self);
         super::belts_ropes::update_all_belts_and_ropes(self);
+        true
     }
 
     /// Snap a world-space drag position to the authentic DOS TIM2 grid (`src/tools.c:436-464`).

@@ -824,9 +824,7 @@ impl Tim2Engine {
                 KeyAction::Flip => {
                     if let Some(id) = self.selected {
                         if !self.world.running {
-                            let locked = self.world.part(id).map(|p| (p.flags & 0x8000) != 0).unwrap_or(true);
-                            if !locked {
-                                self.world.flip_part(id, 1, &self.assets.part_anims);
+                            if self.world.flip_part(id, 1, &self.assets.part_anims) {
                                 self.sound_queue.push(SoundEvent::PlaySfx(3608));
                             } else {
                                 self.sound_queue.push(SoundEvent::PlaySfx(3620));
@@ -837,9 +835,7 @@ impl Tim2Engine {
                 KeyAction::FlipV => {
                     if let Some(id) = self.selected {
                         if !self.world.running {
-                            let locked = self.world.part(id).map(|p| (p.flags & 0x8000) != 0).unwrap_or(true);
-                            if !locked {
-                                self.world.flip_part(id, 2, &self.assets.part_anims);
+                            if self.world.flip_part(id, 2, &self.assets.part_anims) {
                                 self.sound_queue.push(SoundEvent::PlaySfx(3608));
                             } else {
                                 self.sound_queue.push(SoundEvent::PlaySfx(3620));
@@ -850,9 +846,7 @@ impl Tim2Engine {
                 KeyAction::Rotate => {
                     if let Some(id) = self.selected {
                         if !self.world.running {
-                            let locked = self.world.part(id).map(|p| (p.flags & 0x8000) != 0).unwrap_or(true);
-                            if !locked {
-                                self.world.flip_part(id, 15, &self.assets.part_anims);
+                            if self.world.flip_part(id, 15, &self.assets.part_anims) {
                                 self.sound_queue.push(SoundEvent::PlaySfx(3608));
                             } else {
                                 self.sound_queue.push(SoundEvent::PlaySfx(3620));
@@ -1641,8 +1635,9 @@ impl Tim2Engine {
                         } else {
                             2
                         };
-                        self.world.flip_part(sel_id, dir, &self.assets.part_anims);
-                        self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                        if self.world.flip_part(sel_id, dir, &self.assets.part_anims) {
+                            self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                        }
                         return;
                     }
                     // Bottom-right: `?` Part Info modal (shifted when scenery z-order handles occupy bottom-right).
@@ -1662,8 +1657,9 @@ impl Tim2Engine {
                         }
                     }
                     if right_button && wx >= p.pos.0 && wx <= p.pos.0 + w && wy >= p.pos.1 && wy <= p.pos.1 + h {
-                        self.world.flip_part(sel_id, 15, &self.assets.part_anims);
-                        self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                        if self.world.flip_part(sel_id, 15, &self.assets.part_anims) {
+                            self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                        }
                         return;
                     }
                 }
@@ -1707,7 +1703,9 @@ impl Tim2Engine {
             self.h2h.record_edit_part(hit_id);
             self.selected = Some(hit_id);
             if right_button {
-                self.world.flip_part(hit_id, 15, &self.assets.part_anims);
+                if self.world.flip_part(hit_id, 15, &self.assets.part_anims) {
+                    self.sound_queue.push(SoundEvent::PlaySfx(3608));
+                }
             } else if let Some(p) = self.world.part(hit_id) {
                 self.drag = DragMode::MovingPart(hit_id, wx - p.pos.0, wy - p.pos.1);
             }

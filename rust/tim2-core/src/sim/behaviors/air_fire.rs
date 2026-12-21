@@ -79,10 +79,33 @@ pub fn reset(world: &mut SimWorld, id: PartId, ptype: u16) {
                 p.anchors[0] = (17, 82);
             }
         }
-        36 | 70 => {
-            if let Some(p) = world.part_mut(id) {
-                p.contact = (p.size.0 / 2, p.size.1);
-            }
+        36 => {
+            // Rocket (`src/behavior/type36.c:reset_36`).
+            const CONTACTS_36: [(i32, i32); 3] = [(42, 80), (4, 42), (80, 42)];
+            let s1 = world.anim_start(36, 12);
+            let s2 = world.anim_start(36, 25);
+            let orient = if let Some(p) = world.part_mut(id) {
+                let o = usize::from(p.saved_frame >= s1) + usize::from(p.saved_frame >= s2);
+                p.contact = CONTACTS_36[o.min(2)];
+                o
+            } else {
+                return;
+            };
+            world.set_part_outline(id, orient);
+        }
+        70 => {
+            // Missile (`src/behavior/type70.c:reset_70`).
+            const CONTACTS_70: [(i32, i32); 3] = [(47, 92), (2, 47), (94, 47)];
+            let s1 = world.anim_start(70, 13);
+            let s2 = world.anim_start(70, 18);
+            let orient = if let Some(p) = world.part_mut(id) {
+                let o = usize::from(p.saved_frame >= s1) + usize::from(p.saved_frame >= s2);
+                p.contact = CONTACTS_70[o.min(2)];
+                o
+            } else {
+                return;
+            };
+            world.set_part_outline(id, orient);
         }
         _ => {}
     }
@@ -499,8 +522,8 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
         }
         // Rocket (`36`) & Missile (`70`).
         36 | 70 => {
-            let (state, span_b, flags2) = match world.part(id) {
-                Some(p) => (p.state, p.span_b[0], p.flags2),
+            let (state, span_b, saved_frame) = match world.part(id) {
+                Some(p) => (p.state, p.span_b[0], p.saved_frame),
                 None => return,
             };
             if state == 0 && span_b > 20 {
@@ -510,17 +533,21 @@ pub fn update(world: &mut SimWorld, id: PartId, ptype: u16) {
             }
             let state = world.part(id).map(|p| p.state).unwrap_or(0);
             if state != 0 {
+                let (s1, s2) = if ptype == 36 {
+                    (world.anim_start(36, 12), world.anim_start(36, 25))
+                } else {
+                    (world.anim_start(70, 13), world.anim_start(70, 18))
+                };
+                let orient = usize::from(saved_frame >= s1) + usize::from(saved_frame >= s2);
                 let count = world.anim_count(ptype).max(2) as i32;
                 if let Some(p) = world.part_mut(id) {
                     p.state = 2;
                     p.frame = (p.frame + 1).max(1) % count;
-                    // Fly straight up, or left/right if flipped.
-                    if (flags2 & 0x10) != 0 {
-                        p.vel.0 = (p.vel.0 + 0x280).min(0x2000);
-                    } else if (flags2 & 0x20) != 0 {
-                        p.vel.0 = (p.vel.0 - 0x280).max(-0x2000);
-                    } else {
-                        p.vel.1 = (p.vel.1 - 0x300).max(-0x2200);
+                    // Thrust by DOS orientation (`0` = up, `1` = right, `2` = left).
+                    match orient {
+                        1 => p.vel.0 = (p.vel.0 + 0x280).min(0x2000),
+                        2 => p.vel.0 = (p.vel.0 - 0x280).max(-0x2000),
+                        _ => p.vel.1 = (p.vel.1 - 0x300).max(-0x2200),
                     }
                 }
                 super::activate_nearby(world, id, -10, 42, -10, 54);

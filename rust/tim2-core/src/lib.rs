@@ -650,15 +650,15 @@ mod tests {
         engine.world.flip_part(cannon, 15, &engine.assets.part_anims);
         assert_ne!(engine.world.part(cannon).unwrap().frame, f0, "Cannon must rotate on flip(15)");
 
-        let mirror = engine.world.spawn_created_part(94, 150, 100, Some(true));
+        let mirror = engine.world.spawn_created_part(94, 240, 100, Some(true));
         engine.world.flip_part(mirror, 15, &engine.assets.part_anims);
         assert_eq!(engine.world.part(mirror).unwrap().frame, 1, "Mirror rotates 0->1");
 
-        let sw = engine.world.spawn_created_part(21, 200, 100, Some(true));
+        let sw = engine.world.spawn_created_part(21, 300, 100, Some(true));
         engine.world.flip_part(sw, 1, &engine.assets.part_anims);
         assert_eq!(engine.world.part(sw).unwrap().frame, 4, "Switch flips 0->4");
 
-        let tt = engine.world.spawn_created_part(3, 250, 100, Some(true));
+        let tt = engine.world.spawn_created_part(3, 380, 100, Some(true));
         if let Some(t) = engine.world.part_mut(tt) { t.frame = 0; t.saved_frame = 0; }
         engine.world.flip_part(tt, 1, &engine.assets.part_anims);
         assert_eq!(engine.world.part(tt).unwrap().frame, 2, "Teeter-totter mirrors 0->2");
@@ -1251,5 +1251,93 @@ mod tests {
         assert_eq!(t7, 0, "TT7 should tip from frame 2 to 0 via steel cable #8");
         assert!(b21.pos.0 < 400 && b21.pos.1 > 240, "Ball 21 should catapult left into basket area, got {:?}", b21.pos);
         assert!(b23.pos.0 > 180, "Ball 23 should catapult right across bridge, got {:?}", b23.pos);
+    }
+
+    #[test]
+    fn test_flip_and_rotate_all_part_types() {
+        use super::game::Tim2Engine;
+        use super::sim::belts_ropes::connect_rope;
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.start_workshop();
+
+        // 1. Teeter-Totters (`3`, `139`): toggle frame 0 <-> 2 ONLY, never set `flags2 & 0x10`!
+        for ptype in [3u16, 139u16] {
+            let tt = engine.world.spawn_created_part(ptype, 200, 200, Some(true));
+            if let Some(p) = engine.world.part_mut(tt) {
+                p.frame = 0;
+                p.saved_frame = 0;
+                p.flags2 &= !0x30;
+            }
+            engine.world.reset_part(tt, &engine.assets.part_anims);
+            let cleat = engine.world.spawn_created_part(23, 205, 100, Some(true));
+            let rid = connect_rope(&mut engine.world, 10, cleat, 0, &[], tt, 0).expect("rope");
+            let end_f0 = engine.world.part(rid).unwrap().ropes[0].as_ref().unwrap().ends[1];
+            let v0 = engine.world.part(tt).unwrap().vertices[0];
+            assert_eq!(engine.world.part(tt).unwrap().anchors, [(5, 26), (72, 2)]);
+
+            assert!(engine.world.flip_part(tt, 1, &engine.assets.part_anims));
+            let p_after = engine.world.part(tt).unwrap();
+            assert_eq!(p_after.frame, 2, "type {ptype} should toggle 0 -> 2");
+            assert_eq!(p_after.saved_frame, 2);
+            assert_eq!(p_after.flags2 & 0x10, 0, "type {ptype} must NOT set flags2 H-flip!");
+            assert_eq!(p_after.anchors, [(10, 2), (78, 26)]);
+            assert_ne!(p_after.vertices[0].y, v0.y, "type {ptype} outline must update on flip");
+            let end_f2 = engine.world.part(rid).unwrap().ropes[0].as_ref().unwrap().ends[1];
+            assert_ne!(end_f2, end_f0, "attached rope endpoint must track flipped teeter-totter");
+
+            assert!(engine.world.flip_part(tt, 15, &engine.assets.part_anims));
+            assert_eq!(engine.world.part(tt).unwrap().frame, 0, "type {ptype} should toggle 2 -> 0");
+            assert_eq!(engine.world.part(tt).unwrap().flags2 & 0x10, 0);
+            engine.world.return_part_to_bin(tt);
+            engine.world.return_part_to_bin(cleat);
+        }
+
+        // 2. Non-flippable part (Bowling Ball `0`) returns false and stays untouched.
+        let ball = engine.world.spawn_created_part(0, 100, 100, Some(false));
+        let bf2 = engine.world.part(ball).unwrap().flags2;
+        assert!(!engine.world.flip_part(ball, 1, &engine.assets.part_anims));
+        assert!(!engine.world.flip_part(ball, 15, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(ball).unwrap().flags2, bf2);
+
+        // 3. Rocket (`36`) & Missile (`70`): cycle 3 frames without changing `flags2`.
+        for ptype in [36u16, 70u16] {
+            let r = engine.world.spawn_created_part(ptype, 300, 100, Some(false));
+            let f0 = engine.world.part(r).unwrap().frame;
+            let fl2 = engine.world.part(r).unwrap().flags2;
+            assert!(engine.world.flip_part(r, 15, &engine.assets.part_anims));
+            let f1 = engine.world.part(r).unwrap().frame;
+            assert_ne!(f1, f0, "type {ptype} rotates to orientation 1");
+            assert_eq!(engine.world.part(r).unwrap().flags2, fl2, "type {ptype} must not touch flags2");
+            assert!(engine.world.flip_part(r, 15, &engine.assets.part_anims));
+            let f2 = engine.world.part(r).unwrap().frame;
+            assert_ne!(f2, f1);
+            assert!(engine.world.flip_part(r, 15, &engine.assets.part_anims));
+            assert_eq!(engine.world.part(r).unwrap().frame, f0, "type {ptype} cycles back after 3 rotates");
+            engine.world.return_part_to_bin(r);
+        }
+
+        // 4. Boat Cleat (`23`) & Roto-Trans Converter (`90`): V-flip (`0x20`), never H-flip (`0x10`).
+        for ptype in [23u16, 90u16] {
+            let p = engine.world.spawn_created_part(ptype, 400, 100, Some(true));
+            let orig = engine.world.part(p).unwrap().flags2;
+            assert!(engine.world.flip_part(p, 1, &engine.assets.part_anims));
+            let after = engine.world.part(p).unwrap().flags2;
+            assert_eq!(after ^ orig, 0x20, "type {ptype} must toggle V-flip (0x20) only");
+            engine.world.return_part_to_bin(p);
+        }
+
+        // 5. Curved Pipe (`47`): frame cycles 0->2->3->1->0 and collision vertices update.
+        let pipe47 = engine.world.spawn_created_part(47, 500, 100, Some(true));
+        let pv0 = engine.world.part(pipe47).unwrap().vertices.clone();
+        assert!(engine.world.flip_part(pipe47, 15, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(pipe47).unwrap().frame, 2);
+        let pv2 = engine.world.part(pipe47).unwrap().vertices.clone();
+        assert_ne!((pv0[0].x, pv0[0].y), (pv2[0].x, pv2[0].y), "pipe 47 outline must update on rotate");
+        assert!(engine.world.flip_part(pipe47, 15, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(pipe47).unwrap().frame, 3);
+        assert!(engine.world.flip_part(pipe47, 15, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(pipe47).unwrap().frame, 1);
+        assert!(engine.world.flip_part(pipe47, 15, &engine.assets.part_anims));
+        assert_eq!(engine.world.part(pipe47).unwrap().frame, 0);
     }
 }
