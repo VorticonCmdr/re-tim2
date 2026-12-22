@@ -642,6 +642,21 @@ impl SimWorld {
     }
 
     fn move_parts_to_bin(&mut self, mut to_bin: Vec<PartId>) {
+        // Expand `22` / `55` pairs so both halves always move together (`src/level.c:556`, `src/tools.c:596-612`).
+        let mut extra_paired: Vec<PartId> = Vec::new();
+        for &id in &to_bin {
+            if let Some(p) = self.part(id) {
+                if matches!(p.part_type, 22 | 55) {
+                    if let Some(partner_id) = p.links[1] {
+                        if !to_bin.contains(&partner_id) && !extra_paired.contains(&partner_id) {
+                            extra_paired.push(partner_id);
+                        }
+                    }
+                }
+            }
+        }
+        to_bin.extend(extra_paired);
+
         // If any pulley is unlocked, also remove the rope attached to it (`src/level.c:518-537`).
         let mut extra_ropes: Vec<PartId> = Vec::new();
         for &id in &to_bin {
@@ -1413,6 +1428,11 @@ impl SimWorld {
             Some(idx) => self.parts.remove(idx),
             None => return,
         };
+        let paired_partner = if matches!(p.part_type, 22 | 55) {
+            p.links[1]
+        } else {
+            None
+        };
         self.static_ids.retain(|&x| x != id);
         self.dynamic_ids.retain(|&x| x != id);
 
@@ -1516,7 +1536,7 @@ impl SimWorld {
             }
         }
 
-        if !self.workshop_mode {
+        if !self.workshop_mode && p.part_type != 55 {
             let is_goal_part = self.goals.iter().any(|g| g.part_id == Some(id));
             if let Some(slot) = self.bin_slots.iter_mut().find(|s| s.part_type == p.part_type) {
                 slot.count += 1;
@@ -1535,6 +1555,11 @@ impl SimWorld {
                     saved_flags2: d.desc.flags2,
                     saved_ids: if is_goal_part { vec![id] } else { Vec::new() },
                 });
+            }
+        }
+        if let Some(partner_id) = paired_partner {
+            if partner_id != id && self.part(partner_id).is_some() {
+                self.return_part_to_bin(partner_id);
             }
         }
         super::behaviors::reset_all_links(self);

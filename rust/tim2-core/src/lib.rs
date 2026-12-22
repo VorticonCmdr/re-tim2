@@ -4502,4 +4502,118 @@ mod tests {
             "MLEV21.LEV (#087 Blow Up) must solve in mode 9"
         );
     }
+
+    #[test]
+    fn level_42_remote_control_pairing_bin_placement_detonation_and_removal() {
+        use super::game::Tim2Engine;
+
+        let mut engine = Tim2Engine::new(load_game_archive()).expect("create engine");
+        engine.enhanced_mode = true;
+        engine.puzzle_splash_ticks = 0;
+
+        // 1. Load Level #42 ("Yellow Brick Path", ELEV2.LEV, index 41) in Puzzle mode.
+        engine.load_puzzle(41, true).expect("load level #42");
+        engine.puzzle_splash_ticks = 0;
+        let rc_slot = engine
+            .world
+            .bin_slots
+            .iter()
+            .position(|s| s.part_type == 22)
+            .expect("Remote Control (22) must be in bin");
+        assert_eq!(engine.world.bin_slots[rc_slot].count, 1);
+        assert!(
+            engine.world.bin_slots.iter().all(|s| s.part_type != 55),
+            "RC Explosives (55) must NEVER appear as a standalone item in the Parts Bin"
+        );
+
+        // 2. Live-drag Remote Control (22) from bin, move to (520, 240), and drop it.
+        assert!(engine.begin_live_bin_drag(rc_slot, 520, 240));
+        // While dragging 22, paired 55 must NOT be spawned yet.
+        assert!(
+            !engine.world.parts.iter().any(|p| p.part_type == 55),
+            "paired 55 must not spawn while still dragging 22"
+        );
+        engine.on_mouse_move(520, 240);
+        engine.on_mouse_up(520, 240);
+
+        // Dropping 22 must immediately spawn a paired 55 and enter `place_paired`.
+        assert_eq!(
+            engine.drag_kind_str(),
+            "place_paired",
+            "dropping 22 must enter follow-up placement mode for paired 55"
+        );
+        let rc_id = engine
+            .world
+            .parts
+            .iter()
+            .find(|p| p.part_type == 22)
+            .map(|p| p.id)
+            .expect("placed 22");
+        let exp_id = engine
+            .world
+            .parts
+            .iter()
+            .find(|p| p.part_type == 55)
+            .map(|p| p.id)
+            .expect("spawned paired 55");
+        let rc = engine.world.part(rc_id).unwrap();
+        let ex = engine.world.part(exp_id).unwrap();
+        assert_eq!(rc.links[1], Some(exp_id), "22.links[1] must reference paired 55");
+        assert_eq!(ex.links[1], Some(rc_id), "55.links[1] must reference paired 22");
+        assert_eq!(ex.flags & 0x0010, 0, "paired 55 must not keep transient spawn flag");
+
+        // Moving cursor without holding mouse button repositions paired 55; clicking places it.
+        engine.on_mouse_move(400, 120);
+        let moved_pos = engine.world.part(exp_id).unwrap().pos;
+        engine.on_mouse_down(400, 120, false);
+        assert_eq!(engine.drag_kind_str(), "none");
+        assert_eq!(engine.world.part(exp_id).unwrap().pos, moved_pos);
+
+        // 3. Dropping cheese (52) straight onto placed Remote Control (22) detonates paired 55!
+        let rc_pos = engine.world.part(rc_id).unwrap().pos;
+        let cheese = engine.world.spawn_part_by_type(52, rc_pos.0 + 4, rc_pos.1 - 24, &engine.assets.part_anims);
+        assert!(engine.world.part(cheese).is_some());
+        engine.world.begin_run();
+        for _ in 0..120 {
+            engine.world.step();
+        }
+        let rc_after = engine.world.part(rc_id).unwrap();
+        let ex_after = engine.world.part(exp_id).unwrap();
+        let ch_after = engine.world.part(cheese).unwrap();
+        assert_ne!(
+            ex_after.flags2 & 0x2000,
+            0,
+            "paired RC Explosives (55) must detonate when cheese drops onto Remote Control (22): rc=pos{:?} s={} f={} l1={:?}, ex=pos{:?} s={} f={} f2={:#x}, cheese=pos{:?} c={:?}",
+            rc_after.pos, rc_after.state, rc_after.frame, rc_after.links[1],
+            ex_after.pos, ex_after.state, ex_after.frame, ex_after.flags2,
+            ch_after.pos, ch_after.contact_part
+        );
+        engine.world.end_run();
+        engine.world.return_part_to_bin(cheese);
+
+        // 4. Deleting paired 55 removes BOTH 55 and 22, returning 1x 22 (and 0x 55) to the bin.
+        engine.world.return_part_to_bin(exp_id);
+        assert!(engine.world.part(exp_id).is_none());
+        assert!(engine.world.part(rc_id).is_none());
+        assert_eq!(
+            engine.world.bin_slots.iter().filter(|s| s.part_type == 22).map(|s| s.count).sum::<i32>(),
+            1,
+            "removing paired 55 must return 1x Remote Control (22) to the bin"
+        );
+        assert!(
+            engine.world.bin_slots.iter().all(|s| s.part_type != 55),
+            "removing paired 55 must never add 55 to the bin"
+        );
+
+        // 5. #087 (MLEV21.LEV) in Puzzle mode also keeps 55 out of the bin (while 22 is unlocked/paired).
+        engine.load_puzzle(86, true).expect("load #087");
+        assert!(
+            engine.world.bin_slots.iter().all(|s| s.part_type != 55),
+            "#087 Puzzle mode bin must never contain standalone RC Explosives (55)"
+        );
+        assert!(
+            engine.world.bin_slots.iter().any(|s| s.part_type == 22),
+            "#087 Puzzle mode bin must contain paired Remote Control (22)"
+        );
+    }
 }

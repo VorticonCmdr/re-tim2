@@ -180,7 +180,7 @@ const TIPS: Record<number, string> = {
   18: "Rotate to 6 aim angles. Light the fuse with heat/sparks to fire a cannonball.",
   19: "Fuse-lit explosive that blasts nearby parts and carves brick walls.",
   21: "Plug appliances in and bump the switch lever to toggle electrical power.",
-  22: "Hit straight from above to detonate its paired Remote Control Explosives.",
+  22: "Placing the Remote Control lets you immediately place its paired RC Explosives. Drop a weight straight onto the plunger to detonate!",
   23: "Fixed anchor pin for tying off ropes and hanging baskets or balloons.",
   24: "Plugged-in fan that blows lightweight objects, balloons, and extinguishes flames.",
   25: "Bump the top button to shine a light beam (powers Solar Panels).",

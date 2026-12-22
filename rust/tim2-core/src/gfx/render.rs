@@ -102,6 +102,18 @@ pub fn render_world(
                 } else {
                     fb.draw_marching_border(x, y, w, h, world.run_frames as i32, 0);
                 }
+                // Highlight paired Remote Control (22) <-> RC Explosives (55) partner (`src/redraw.c:130-132`).
+                if matches!(p.part_type, 22 | 55) {
+                    if let Some(partner_id) = p.links[1] {
+                        if let Some(partner) = world.part(partner_id) {
+                            if (partner.flags2 & 0x2000) == 0 {
+                                let (px, py, pw, ph) =
+                                    crate::sim::belts_ropes::part_selection_bounds(world, partner);
+                                fb.draw_border_style(px - origin_x, py - origin_y, pw, ph, 0);
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -272,6 +272,7 @@ export class EnhancedUI {
   private panOriginY = 0;
 
   private lastState: UiState | null = null;
+  private prevDragKind = "none";
   private lastBinKey = "";
   private lastWorkshopKey = "";
   private lastGoalKey = "";
@@ -1606,7 +1607,14 @@ export class EnhancedUI {
 
   private updateFloatingToolbar(state: UiState): void {
     const sel = state.selected;
-    if (!this.enhanced || state.mode !== "Playfield" || state.running || !sel || sel.locked) {
+    if (
+      !this.enhanced ||
+      state.mode !== "Playfield" ||
+      state.running ||
+      state.drag_kind === "place_paired" ||
+      !sel ||
+      sel.locked
+    ) {
       this.floatingBar.classList.add("hidden");
       this.floatingPartId = -1;
       return;
@@ -1763,6 +1771,15 @@ export class EnhancedUI {
       this.renderWorkshopDock(state);
     } else {
       this.renderBin(state);
+    }
+
+    if (state.drag_kind !== this.prevDragKind) {
+      if (state.drag_kind === "place_paired") {
+        this.showToast("Now click where to place the paired RC Explosives (Esc to cancel)", 3000);
+      } else if (this.prevDragKind === "place_paired" && state.drag_kind === "none") {
+        this.scheduleDraftSave();
+      }
+      this.prevDragKind = state.drag_kind;
     }
 
     // Playfield hover tooltip (shown only while holding Shift).

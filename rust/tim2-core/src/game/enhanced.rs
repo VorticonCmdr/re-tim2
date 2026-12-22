@@ -318,10 +318,11 @@ impl Tim2Engine {
             let is_dyn = (p.flags & 0x4000) == 0;
             let w = p.size.0.max(p.default_size.0).max(8);
             let h = p.size.1.max(p.default_size.1).max(8);
+            let l1 = p.links[1].map(|v| v as i64).unwrap_or(-1);
             let l4 = p.links[4].map(|v| v as i64).unwrap_or(-1);
             let l5 = p.links[5].map(|v| v as i64).unwrap_or(-1);
             parts_json.push_str(&format!(
-                "{{\"id\":{},\"t\":{},\"x\":{},\"y\":{},\"w\":{w},\"h\":{h},\"locked\":{locked},\"dyn\":{is_dyn},\"f2\":{},\"f3\":{},\"st\":{},\"fr\":{},\"cx\":{},\"cy\":{},\"hx\":{},\"hy\":{},\"l4\":{l4},\"l5\":{l5},\"beam\":[",
+                "{{\"id\":{},\"t\":{},\"x\":{},\"y\":{},\"w\":{w},\"h\":{h},\"locked\":{locked},\"dyn\":{is_dyn},\"f2\":{},\"f3\":{},\"st\":{},\"fr\":{},\"cx\":{},\"cy\":{},\"hx\":{},\"hy\":{},\"l1\":{l1},\"l4\":{l4},\"l5\":{l5},\"beam\":[",
                 p.id, p.part_type, p.pos.0, p.pos.1, p.flags2, p.flags3, p.state, p.frame, p.contact.0, p.contact.1, p.hub.0, p.hub.1
             ));
             for (bi, bp) in p.beam_path.iter().enumerate() {
@@ -626,6 +627,9 @@ impl Tim2Engine {
             self.world.workshop_mode = false;
             self.world.bin_slots.clear();
             for (pt, cnt) in remaining_bins {
+                if pt == 55 {
+                    continue;
+                }
                 if cnt > 0 {
                     let td = &self.world.part_types[crate::sim::part_defs::mapped_type(pt)];
                     let sz = (

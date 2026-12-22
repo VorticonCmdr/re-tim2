@@ -29,6 +29,7 @@ export interface OverlayPart {
   cy: number;
   hx: number;
   hy: number;
+  l1: number;
   l4: number;
   l5: number;
   beam: [number, number][];
@@ -311,8 +312,12 @@ export class PlayfieldOverlay {
       this.renderZones(ctx, tf, data.parts, partById, nowMs);
     }
 
-    // 4. Smart alignment guides while dragging a part.
-    if (!data.running && data.drag_kind === "moving" && data.selected_id !== null) {
+    // 4. Smart alignment guides while dragging a part (or placing paired RC Explosives).
+    if (
+      !data.running &&
+      (data.drag_kind === "moving" || data.drag_kind === "place_paired") &&
+      data.selected_id !== null
+    ) {
       const sel = partById.get(data.selected_id);
       if (sel) {
         const sxs = [sel.x, sel.x + sel.w * 0.5, sel.x + sel.w];
@@ -392,6 +397,42 @@ export class PlayfieldOverlay {
           ctx.setLineDash([6, 4]);
           ctx.strokeRect(x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 6);
           ctx.restore();
+        }
+      }
+
+      // Paired Remote Control (22) <-> RC Explosives (55) wireless RF link highlight.
+      const focusId =
+        data.drag_kind === "place_paired" && data.selected_id !== null
+          ? data.selected_id
+          : data.selected_id ?? data.hovered_id;
+      if (focusId !== null) {
+        const fp = partById.get(focusId);
+        if (fp && (fp.t === 22 || fp.t === 55) && fp.l1 >= 0) {
+          const partner = partById.get(fp.l1);
+          if (partner) {
+            const [ax, ay] = worldToScreen(tf, fp.x + fp.w * 0.5, fp.y + fp.h * 0.5);
+            const [bx, by] = worldToScreen(
+              tf,
+              partner.x + partner.w * 0.5,
+              partner.y + partner.h * 0.5
+            );
+            const [px0, py0] = worldToScreen(tf, partner.x, partner.y);
+            const [px1, py1] = worldToScreen(tf, partner.x + partner.w, partner.y + partner.h);
+            ctx.save();
+            ctx.strokeStyle = "rgba(251, 146, 60, 0.9)";
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 4]);
+            ctx.strokeRect(px0 - 2, py0 - 2, px1 - px0 + 4, py1 - py0 + 4);
+            ctx.lineDashOffset = -(nowMs * 0.035) % 9;
+            ctx.beginPath();
+            ctx.moveTo(ax, ay);
+            ctx.lineTo(bx, by);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.lineDashOffset = 0;
+            drawBadge(ctx, (ax + bx) * 0.5, (ay + by) * 0.5, "RF", "rgba(234,88,12,0.95)", "#fff");
+            ctx.restore();
+          }
         }
       }
     }
@@ -641,6 +682,25 @@ export class PlayfieldOverlay {
           ctx.stroke();
           ctx.setLineDash([]);
           ctx.lineDashOffset = 0;
+        }
+      }
+      // Wireless RF link from Remote Control (22) to its paired RC Explosives (55).
+      if (p.t === 22 && p.l1 >= 0) {
+        const target = partById.get(p.l1);
+        if (target) {
+          const [ax, ay] = worldToScreen(tf, cx, cy);
+          const [bx, by] = worldToScreen(tf, target.x + target.w * 0.5, target.y + target.h * 0.5);
+          ctx.strokeStyle = "rgba(251, 146, 60, 0.88)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 4]);
+          ctx.lineDashOffset = -(nowMs * 0.035) % 9;
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, by);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.lineDashOffset = 0;
+          drawBadge(ctx, (ax + bx) * 0.5, (ay + by) * 0.5, "RF", "rgba(234,88,12,0.92)", "#fff");
         }
       }
     }

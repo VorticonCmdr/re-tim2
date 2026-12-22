@@ -99,6 +99,8 @@ enum DragMode {
         first: Option<(PartId, u8)>,
         pulleys: Vec<PartId>,
     },
+    /// Follow-up placement for paired RC Explosives (`55`) after placing Remote Control (`22`) (`src/tools.c:486-495`).
+    PlacePaired(PartId),
 }
 
 pub struct Tim2Engine {
@@ -570,6 +572,7 @@ impl Tim2Engine {
             DragMode::FromBin(_) => "from_bin",
             DragMode::ConnectBelt(..) => "connect_belt",
             DragMode::ConnectRope { .. } => "connect_rope",
+            DragMode::PlacePaired(_) => "place_paired",
         }
     }
 
@@ -743,6 +746,11 @@ impl Tim2Engine {
     }
 
     pub fn cancel_drag(&mut self) {
+        if let DragMode::PlacePaired(exp_id) = self.drag {
+            self.world.return_part_to_bin(exp_id);
+            self.selected = None;
+            self.sound_queue.push(SoundEvent::PlaySfx(3610));
+        }
         self.drag = DragMode::None;
         self.drag_undo_pending = None;
         self.status_message.clear();
@@ -798,7 +806,13 @@ impl Tim2Engine {
             .world
             .spawn_part_from_bin(slot_idx, sx, sy, &self.assets.part_anims)?;
         self.finalize_spawned_part(id, ptype, flags3, sx, sy);
-        self.drag = DragMode::None;
+        if ptype == 22 {
+            if self.spawn_paired_explosives(id, true).is_none() {
+                self.drag = DragMode::None;
+            }
+        } else {
+            self.drag = DragMode::None;
+        }
         Some(id)
     }
 
@@ -819,7 +833,13 @@ impl Tim2Engine {
             .world
             .spawn_part_by_type(ptype, sx, sy, &self.assets.part_anims);
         self.finalize_spawned_part(id, ptype, flags3, sx, sy);
-        self.drag = DragMode::None;
+        if ptype == 22 {
+            if self.spawn_paired_explosives(id, true).is_none() {
+                self.drag = DragMode::None;
+            }
+        } else {
+            self.drag = DragMode::None;
+        }
         Some(id)
     }
 
@@ -923,21 +943,44 @@ impl Tim2Engine {
         self.mouse_down = false;
     }
 
-    fn finalize_spawned_part(&mut self, id: PartId, pt: u16, flags3: u16, wx: i32, wy: i32) {
+    pub(crate) fn spawn_paired_explosives(&mut self, remote_id: PartId, interactive: bool) -> Option<PartId> {
+        let (rx, ry, rw) = match self.world.part(remote_id) {
+            Some(p) if p.part_type == 22 && p.links[1].is_none() => {
+                (p.pos.0, p.pos.1, p.size.0.max(p.default_size.0).max(32))
+            }
+            _ => return None,
+        };
+        let raw_x = if rx + rw + 8 <= 540 {
+            rx + rw + 8
+        } else {
+            (rx - 64).max(8)
+        };
+        let exp_flags3 = crate::sim::part_defs::part_desc(55).flags3;
+        let (ex, ey) = self.world.snap_part_pos(55, exp_flags3, raw_x, ry);
+        let exp_id = self
+            .world
+            .spawn_part_by_type(55, ex, ey, &self.assets.part_anims);
+        if let Some(rc) = self.world.part_mut(remote_id) {
+            rc.links[1] = Some(exp_id);
+            rc.links[3] = Some(exp_id);
+        }
+        if let Some(ex_p) = self.world.part_mut(exp_id) {
+            ex_p.links[1] = Some(remote_id);
+            ex_p.links[3] = Some(remote_id);
+        }
+        if interactive {
+            self.selected = Some(exp_id);
+            self.drag = DragMode::PlacePaired(exp_id);
+            self.status_message = "Click to place paired RC Explosives (ESC to cancel)".into();
+        }
+        Some(exp_id)
+    }
+
+    fn finalize_spawned_part(&mut self, id: PartId, pt: u16, flags3: u16, _wx: i32, _wy: i32) {
         if (flags3 & 1) != 0 {
             crate::sim::belts_ropes::attach_socket(&mut self.world, id);
         }
-        if pt == 22 {
-            let exp_id = self.world.spawn_created_part(55, wx + 48, wy, Some(true));
-            if let Some(rc) = self.world.part_mut(id) {
-                rc.links[1] = Some(exp_id);
-                rc.links[3] = Some(exp_id);
-            }
-            if let Some(ex) = self.world.part_mut(exp_id) {
-                ex.links[1] = Some(id);
-                ex.links[3] = Some(id);
-            }
-        } else if pt == 127 {
+        if pt == 127 {
             if let Some(p) = self.world.part_mut(id) {
                 if p.span_a[0] == 0 {
                     p.span_a[0] = 5;
@@ -1095,6 +1138,30 @@ impl Tim2Engine {
             } else {
                 None
             };
+            if !self.world.running {
+                if let DragMode::PlacePaired(exp_id) = self.drag {
+                    if in_field {
+                        let (flags3, pw, ph) = self
+                            .world
+                            .part(exp_id)
+                            .map(|p| {
+                                (
+                                    p.flags3,
+                                    p.size.0.max(p.default_size.0).max(16),
+                                    p.size.1.max(p.default_size.1).max(16),
+                                )
+                            })
+                            .unwrap_or((0, 62, 48));
+                        let snapped = self.world.snap_part_pos(55, flags3, wx - pw / 2, wy - ph / 2);
+                        if let Some(p) = self.world.part_mut(exp_id) {
+                            p.pos = snapped;
+                            p.saved_pos = snapped;
+                            p.sync_fixed_from_pos();
+                        }
+                    }
+                    return;
+                }
+            }
             if self.mouse_down && !self.world.running {
                 match self.drag {
                     DragMode::MovingPart(id, ox, oy) => {
@@ -1290,6 +1357,10 @@ impl Tim2Engine {
                             .spawn_part_from_bin(slot_idx, wx, wy, &self.assets.part_anims)
                         {
                             self.finalize_spawned_part(id, pt, flags3, wx, wy);
+                            if pt == 22 && self.spawn_paired_explosives(id, true).is_some() {
+                                self.drag_undo_pending = None;
+                                return;
+                            }
                         } else {
                             self.undo_stack.pop();
                         }
@@ -1341,6 +1412,15 @@ impl Tim2Engine {
                     }
                     crate::sim::behaviors::reset_all_links(&mut self.world);
                     crate::sim::belts_ropes::update_all_belts_and_ropes(&mut self.world);
+                    if self
+                        .world
+                        .part(id)
+                        .map(|p| p.part_type == 22 && p.links[1].is_none())
+                        .unwrap_or(false)
+                    {
+                        self.spawn_paired_explosives(id, true);
+                        return;
+                    }
                 }
             } else if matches!(self.drag, DragMode::ResizingEdge(..)) {
                 if let Some(snap) = self.drag_undo_pending.take() {
@@ -1351,8 +1431,11 @@ impl Tim2Engine {
                     self.redo_stack.clear();
                     self.editor_dirty = true;
                 }
-            } else if matches!(self.drag, DragMode::ConnectBelt(..) | DragMode::ConnectRope { .. }) {
-                // Stay in interactive connection mode across mouse up.
+            } else if matches!(
+                self.drag,
+                DragMode::ConnectBelt(..) | DragMode::ConnectRope { .. } | DragMode::PlacePaired(_)
+            ) {
+                // Stay in interactive connection / paired placement mode across mouse up.
                 return;
             }
         }
@@ -1436,6 +1519,11 @@ impl Tim2Engine {
                     } else if self.prog_part.is_some() {
                         self.prog_part = None;
                     } else if !matches!(self.drag, DragMode::None) {
+                        if let DragMode::PlacePaired(exp_id) = self.drag {
+                            self.world.return_part_to_bin(exp_id);
+                            self.selected = None;
+                            self.sound_queue.push(SoundEvent::PlaySfx(3610));
+                        }
                         self.drag = DragMode::None;
                         self.status_message.clear();
                     } else if self.show_gravity {
@@ -2046,8 +2134,41 @@ impl Tim2Engine {
         let wx = x - fl + self.origin_x;
         let wy = y - ft + self.origin_y;
 
-        // Handle interactive Belt / Rope connection clicks.
+        // Handle interactive Belt / Rope connection clicks and paired RC Explosives placement.
         match self.drag.clone() {
+            DragMode::PlacePaired(exp_id) => {
+                if right_button {
+                    self.world.return_part_to_bin(exp_id);
+                    self.selected = None;
+                    self.drag = DragMode::None;
+                    self.status_message.clear();
+                    self.sound_queue.push(SoundEvent::PlaySfx(3610));
+                    return;
+                }
+                let (flags3, pw, ph) = self
+                    .world
+                    .part(exp_id)
+                    .map(|p| {
+                        (
+                            p.flags3,
+                            p.size.0.max(p.default_size.0).max(16),
+                            p.size.1.max(p.default_size.1).max(16),
+                        )
+                    })
+                    .unwrap_or((0, 62, 48));
+                let snapped = self.world.snap_part_pos(55, flags3, wx - pw / 2, wy - ph / 2);
+                if let Some(p) = self.world.part_mut(exp_id) {
+                    p.pos = snapped;
+                    p.saved_pos = snapped;
+                    p.sync_fixed_from_pos();
+                }
+                self.selected = Some(exp_id);
+                self.drag = DragMode::None;
+                self.status_message.clear();
+                self.editor_dirty = true;
+                self.sound_queue.push(SoundEvent::PlaySfx(3611));
+                return;
+            }
             DragMode::ConnectBelt(slot_idx, first_opt) => {
                 if right_button {
                     self.drag = DragMode::None;

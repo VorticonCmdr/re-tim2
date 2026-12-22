@@ -263,11 +263,12 @@ impl Tim2Engine {
             return false;
         }
         if !self.world.workshop_mode {
+            let lookup_type = if orig.part_type == 55 { 22 } else { orig.part_type };
             let slot_idx = self
                 .world
                 .bin_slots
                 .iter()
-                .position(|s| s.part_type == orig.part_type);
+                .position(|s| s.part_type == lookup_type);
             let Some(si) = slot_idx else {
                 self.sound_queue.push(SoundEvent::PlaySfx(3620));
                 return false;
@@ -279,6 +280,9 @@ impl Tim2Engine {
                 &self.assets.part_anims,
             );
             if let Some(nid) = new_id {
+                if lookup_type == 22 {
+                    self.spawn_paired_explosives(nid, false);
+                }
                 self.selected = Some(nid);
                 self.h2h.record_bin_pick(nid);
                 self.sound_queue.push(SoundEvent::PlaySfx(3611));
@@ -287,23 +291,29 @@ impl Tim2Engine {
             return false;
         }
         let is_static = (orig.flags & 0x4000) != 0;
+        let spawn_type = if orig.part_type == 55 { 22 } else { orig.part_type };
         let nid = self.world.spawn_created_part(
-            orig.part_type,
+            spawn_type,
             orig.pos.0 + 16,
             orig.pos.1 + 16,
             Some(is_static),
         );
         if let Some(np) = self.world.part_mut(nid) {
-            np.size = orig.size;
-            np.default_size = orig.default_size;
-            np.extent = orig.extent;
-            np.frame = orig.frame;
-            np.saved_frame = orig.saved_frame;
-            np.flags2 = orig.flags2;
-            np.saved_flags2 = orig.saved_flags2;
-            np.span_a = orig.span_a;
+            if orig.part_type != 55 {
+                np.size = orig.size;
+                np.default_size = orig.default_size;
+                np.extent = orig.extent;
+                np.frame = orig.frame;
+                np.saved_frame = orig.saved_frame;
+                np.flags2 = orig.flags2;
+                np.saved_flags2 = orig.saved_flags2;
+                np.span_a = orig.span_a;
+            }
         }
         self.world.reset_part(nid, &self.assets.part_anims);
+        if spawn_type == 22 {
+            self.spawn_paired_explosives(nid, false);
+        }
         self.selected = Some(nid);
         self.sound_queue.push(SoundEvent::PlaySfx(3611));
         true
