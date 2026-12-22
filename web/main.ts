@@ -643,7 +643,7 @@ function openSourceModal(preBoot: boolean, initialError?: string) {
 
 async function fetchServerSourceInfo(): Promise<ServerSourceInfo | null> {
   try {
-    const resp = await fetch("/game-source.json", { cache: "no-store" });
+    const resp = await fetch("./game-source.json", { cache: "no-store" });
     if (!resp.ok) return null;
     return (await resp.json()) as ServerSourceInfo;
   } catch {

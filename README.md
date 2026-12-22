@@ -17,7 +17,17 @@ You can provide the original DOS game files either as a CD image or as an instal
 
 You can switch between a CD image and a folder at any time using the **Source** button in the top bar.
 
-## Setup and running
+## Play online (GitHub Pages)
+
+You can run the web port directly in your browser without installing Rust or Node.js:
+
+**<https://vorticoncmdr.github.io/re-tim2/>**
+
+When prompted, select your local CD image (`.bin` + `.cue` or `.iso`, or drag and drop it onto the page) or your local game folder. Everything runs locally in your browser; no game files are uploaded.
+
+You can append `?level=42` to jump straight to a puzzle (for example, `https://vorticoncmdr.github.io/re-tim2/game.html?level=42`).
+
+## Run locally
 
 Requirements:
 

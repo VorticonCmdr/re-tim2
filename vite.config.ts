@@ -211,6 +211,7 @@ function gzipWasmMiddleware(): Plugin {
 }
 
 export default defineConfig({
+  base: "./",
   plugins: [serveOriginalGameFiles(), gzipWasmMiddleware()],
   server: {
     host: true,
